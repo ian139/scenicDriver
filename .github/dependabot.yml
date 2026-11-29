@@ -21,6 +21,10 @@ updates:
       # pyproject.toml caps e.g. numpy<2.
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # torch/torchvision must equal the remote-training image's versions
+      # (docs/setup/vast-training.md); bump them together with that image.
+      - dependency-name: "torch"
+      - dependency-name: "torchvision"
 
   - package-ecosystem: npm
     directory: /tests/browser
