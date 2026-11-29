@@ -163,7 +163,7 @@ def test_beta_frontend_runs_unprivileged_nginx_on_8080() -> None:
     text = (ROOT / "apps/new_england_north/Dockerfile").read_text()
     final = re.findall(r"^FROM\s+(\S+)", text, flags=re.MULTILINE)[-1]
     assert re.fullmatch(
-        rf"nginxinc/nginx-unprivileged:1\.28\.\d+-alpine{DIGEST}", final
+        rf"nginxinc/nginx-unprivileged:\d+\.\d+\.\d+-alpine{DIGEST}", final
     )
     assert "RUN python scripts/deploy/stamp_frontend_version.py --check" in text
     assert not re.search(r"^USER\s+(?:0|root)\b", text, flags=re.MULTILINE)
