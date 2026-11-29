@@ -15,7 +15,24 @@ const LOCAL_ASSETS = new Map([
   ["https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js", ["maplibre-gl.js", "text/javascript"]],
   ["https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css", ["maplibre-gl.css", "text/css"]],
 ]);
-const BASEMAP_TILE = /^https:\/\/[abc]\.basemaps\.cartocdn\.com\/rastertiles\/voyager\/\d+\/\d+\/\d+\.png$/;
+const BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+const BASEMAP_TILE = /^https:\/\/tiles\.openfreemap\.org\/test-raster\/\d+\/\d+\/\d+\.png$/;
+// Minimal offline style: no glyphs, sprites or vector tiles.
+const BASEMAP_STYLE = {
+  version: 8,
+  sources: {
+    "test-raster": {
+      type: "raster",
+      tiles: ["https://tiles.openfreemap.org/test-raster/{z}/{x}/{y}.png"],
+      tileSize: 256,
+      attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © OpenStreetMap contributors',
+    },
+  },
+  layers: [
+    { id: "background", type: "background", paint: { "background-color": "#e8e8e8" } },
+    { id: "test-raster", type: "raster", source: "test-raster" },
+  ],
+};
 
 class TileGate {
   constructor() {
@@ -65,6 +82,14 @@ export const test = base.extend({
         if (asset) {
           const body = await fs.readFile(path.join(MAPLIBRE_DIST, asset[0]));
           return route.fulfill({ status: 200, contentType: asset[1], body });
+        }
+        if (url === BASEMAP_STYLE_URL) {
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            headers: { "access-control-allow-origin": "*" },
+            body: JSON.stringify(BASEMAP_STYLE),
+          });
         }
         if (BASEMAP_TILE.test(url)) return tiles.handle(route);
         blocked.push(url);

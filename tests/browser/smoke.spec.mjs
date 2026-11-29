@@ -84,7 +84,7 @@ test.describe("desktop", () => {
     expect(box.width).toBeGreaterThan(300);
     expect(box.height).toBeGreaterThan(300);
     await expect(page.locator(".maplibregl-ctrl-zoom-in")).toBeVisible();
-    await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("CARTO");
+    await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("OpenStreetMap");
     expect(tiles.served).toBeGreaterThan(0);
 
     await expect(page.locator("#apiStatus")).toHaveText("API: online");

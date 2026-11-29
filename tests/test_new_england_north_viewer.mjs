@@ -62,6 +62,10 @@ function makeRouteOutputHarness() {
     ROUTE_SCENIC: "route-scenic",
     ROUTE_ENDPOINT_SOURCE: "route-endpoint-source",
     ROUTE_ENDPOINT_CONNECTORS: "route-endpoint-connectors",
+    ROUTE_BASELINE_CASING: "route-baseline-casing",
+    ROUTE_SCENIC_CASING: "route-scenic-casing",
+    ROUTE_MARKER_SOURCE: "route-marker-source",
+    ROUTE_MARKERS: "route-markers",
   };
   vm.runInNewContext(
     `${formatterSource}
@@ -555,12 +559,13 @@ function makeRouteHarness() {
     },
     addSource(id, source) {
       operations.push(["add-source", id]);
-      sources.set(id, source);
+      sources.set(id, { ...source, setData(data) { this.data = data; } });
     },
     addLayer(layer) {
       operations.push(["add-layer", layer.id]);
       layers.set(layer.id, layer);
     },
+    moveLayer() {},
   };
   const context = {
     Array,
@@ -573,6 +578,10 @@ function makeRouteHarness() {
     ROUTE_SCENIC: "route-scenic",
     ROUTE_ENDPOINT_SOURCE: "route-endpoint-source",
     ROUTE_ENDPOINT_CONNECTORS: "route-endpoint-connectors",
+    ROUTE_BASELINE_CASING: "route-baseline-casing",
+    ROUTE_SCENIC_CASING: "route-scenic-casing",
+    ROUTE_MARKER_SOURCE: "route-marker-source",
+    ROUTE_MARKERS: "route-markers",
     map,
     removeLayer: (id) => {
       if (map.getLayer(id)) map.removeLayer(id);
@@ -627,8 +636,11 @@ test("route rendering preserves long road geometry and installs separate endpoin
       },
     },
   ]);
-  assert.equal(harness.layers.size, 3);
-  assert.equal(harness.layers.get("route-endpoint-connectors").paint["line-color"], "#f5c66b");
+  assert.equal(harness.layers.size, 6);
+  assert.equal(harness.layers.get("route-endpoint-connectors").paint["line-color"], "#d97706");
+  const markers = harness.sources.get("route-marker-source").data.features;
+  assert.deepEqual(Array.from(markers, (f) => f.properties.marker_kind), ["start", "end"]);
+  assert.deepEqual(Array.from(markers[1].geometry.coordinates), [-75.197, 40.043]);
   assert.deepEqual(
     JSON.parse(JSON.stringify(harness.fitted[0].features.slice(-2))),
     JSON.parse(JSON.stringify(connectorSource.data.features))
@@ -1260,6 +1272,8 @@ function makeStartupHarness(search = "") {
     addLayer(layer) { this.layers.set(layer.id, layer); }
     removeSource(id) { this.sources.delete(id); }
     removeLayer(id) { this.layers.delete(id); }
+    moveLayer() {}
+    getStyle() { return { layers: [] }; }
     fitBounds() {}
     jumpTo(camera) { this.camera = camera; }
   }
@@ -1396,7 +1410,7 @@ test("grid failure preserves image source and explicitly disables only the score
 test("startup constructs basemap and initiates independent resources concurrently with deadlines", async () => {
   const harness = makeStartupHarness();
   assert.ok(harness.map);
-  assert.equal(harness.map.options.style.sources.voyager.type, "raster");
+  assert.equal(harness.map.options.style, "https://tiles.openfreemap.org/styles/liberty");
   assert.deepEqual(Array.from(harness.map.options.center), [0, 0]);
   assert.equal(harness.map.options.zoom, 1);
   harness.map.emit("resize");

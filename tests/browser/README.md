@@ -39,8 +39,8 @@ Environment:
   follow `src/scenicdriver/app_api/main.py`. Route payloads are computed only
   from the request body.
 - `fixtures.mjs` routes every browser request. The unpkg MapLibre JS/CSS is
-  served from the pinned `node_modules/maplibre-gl` package, CARTO basemap
-  tiles get a local grey PNG, and any other off-origin request is aborted and
+  served from the pinned `node_modules/maplibre-gl` package, OpenFreeMap basemap
+  style is an offline stub and its tiles get a local grey PNG, and any other off-origin request is aborted and
   fails the test. Uncaught page errors also fail the test.
 
 ## Scenarios (`smoke.spec.mjs`)
