@@ -170,6 +170,21 @@ def _matches(path: Path, spec: ArtifactSpec) -> bool:
     return size == spec.size_bytes and digest == spec.sha256
 
 
+def _file_mode() -> int:
+    """Return the regular-file mode a default-umask ``open()`` would produce."""
+    current = os.umask(0)
+    os.umask(current)
+    return 0o666 & ~current
+
+
+def _ensure_readable(path: Path) -> None:
+    """Add missing umask-derived mode bits to an already-verified artifact."""
+    wanted = _file_mode()
+    mode = path.stat().st_mode & 0o7777
+    if mode & wanted != wanted:
+        os.chmod(path, mode | wanted)
+
+
 def _s3_key(prefix: str, source_key: str) -> str:
     return f"{prefix.strip('/')}/{source_key}" if prefix.strip("/") else source_key
 
@@ -215,6 +230,8 @@ def bootstrap(
     for spec in specs:
         destination = _safe_destination(root, spec.destination)
         if _matches(destination, spec):
+            if not check_only:
+                _ensure_readable(destination)
             statuses.append(f"ok: {spec.name}")
         else:
             missing_or_mismatched.append((spec, destination))
@@ -286,6 +303,7 @@ def bootstrap(
                     f"downloaded artifact {spec.name} does not match manifest "
                     f"(expected {spec.size_bytes} bytes/{spec.sha256}, got {size} bytes/{digest})"
                 )
+            os.chmod(candidate, _file_mode())
             os.replace(candidate, destination)
             statuses.append(f"downloaded: {spec.name}")
         finally:
