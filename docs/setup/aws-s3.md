@@ -70,7 +70,9 @@ The lifecycle config transitions tile images under the active acquisition root
 Both move to `STANDARD_IA` after 30 days and `GLACIER` after 180 days; restore
 GLACIER objects before S3-only thumbnail or annotator reads. `processed/` moves
 after 60 and 365 days. Other `raw/` keys, including the NAIP/3DEP `cache/` and
-`catalog/` snapshots, stay in `STANDARD`. It does not define a model retention
+`catalog/` snapshots, stay in `STANDARD`. No rule covers `raw/sources/mapbox_v1/`: that root holds only the
+`tile_manifest.csv` used for source-shift comparison, and the Mapbox-era image
+tiles are the legacy `raw/images/` root already listed above. It does not define a model retention
 policy.
 
 ## 7) S3 Report Thumbnail Reads

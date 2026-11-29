@@ -133,6 +133,18 @@ def test_beta_base_images_are_digest_pinned(dockerfile: str) -> None:
         assert re.fullmatch(rf"[\w./-]+:[\w.-]+{DIGEST}", image), image
 
 
+@pytest.mark.parametrize(
+    "dockerfile", ("Dockerfile.beta-api", "Dockerfile.remote-training")
+)
+def test_uv_image_is_declared_once_as_a_from_stage(dockerfile: str) -> None:
+    text = (ROOT / dockerfile).read_text()
+    assert len(re.findall(r"astral-sh/uv", text)) == 1
+    assert re.search(
+        rf"^FROM ghcr\.io/astral-sh/uv:[\w.-]+{DIGEST} AS uv$", text, flags=re.MULTILINE
+    )
+    assert re.findall(r"^COPY\s+--from=(\S+)", text, flags=re.MULTILINE).count("uv")
+
+
 def test_beta_api_runs_as_fixed_non_root_user() -> None:
     text = (ROOT / "Dockerfile.beta-api").read_text()
     runtime = text[text.index("AS runtime") :]

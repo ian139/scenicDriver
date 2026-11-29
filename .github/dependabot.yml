@@ -15,6 +15,12 @@ updates:
     groups:
       python:
         patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # Majors (numpy 2, pandas 3, starlette 1) are deliberate project work:
+      # pyproject.toml caps e.g. numpy<2.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /tests/browser
@@ -23,6 +29,11 @@ updates:
     groups:
       browser-tests:
         patterns: ["*"]
+    ignore:
+      # tests/browser/fixtures.mjs serves this local package in place of the
+      # unpkg maplibre-gl URLs in apps/new_england_north/index.html, so the pin
+      # must equal the viewer's and is bumped together with it by hand.
+      - dependency-name: "maplibre-gl"
 
   - package-ecosystem: docker
     directory: /
@@ -31,6 +42,16 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+    ignore:
+      # Python 3.11-3.12 is supported (numpy<2); 3.12 -> 3.15 is a "minor" bump.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # The remote-training torch/CUDA version is a documented contract
+      # (docs/setup/vast-training.md); only patch/digest updates flow.
+      - dependency-name: "pytorch/pytorch"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directory: /apps/new_england_north
@@ -39,3 +60,8 @@ updates:
     groups:
       docker-frontend:
         patterns: ["*"]
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

@@ -133,7 +133,10 @@ writable path is the contributor store `/app/data/processed/contrib`. The
 frontend uses `nginxinc/nginx-unprivileged` (UID `101`), listening on 8080 with
 its PID and temp files under `/tmp`. Every base image is pinned as
 `tag@sha256:<multi-arch index digest>`; Dependabot updates the `FROM` lines
-(tag and digest together), and the `COPY --from` uv image is bumped by hand.
+(tag and digest together). The uv image is declared once per Dockerfile as a
+`FROM ... AS uv` stage that later stages reference with `COPY --from=uv`, so it is
+tracked by Dependabot like the other base images. CI's `UV_VERSION` in
+`.github/workflows/ci.yml` is a separate manual pin.
 Because the API is not root, every mounted artifact must be readable by UID
 `10001`: the bootstrap writes artifacts with the umask-derived mode
 (world-readable under the default `022`) and creates directories with the

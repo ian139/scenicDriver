@@ -42,6 +42,9 @@ Environment:
   served from the pinned `node_modules/maplibre-gl` package, OpenFreeMap basemap
   style is an offline stub and its tiles get a local grey PNG, and any other off-origin request is aborted and
   fails the test. Uncaught page errors also fail the test.
+- `maplibre-gl` is excluded from Dependabot: the test pin must equal the
+  `unpkg.com/maplibre-gl@3.6.2` pin in `apps/new_england_north/index.html`, so
+  bump both together by hand.
 
 ## Scenarios (`smoke.spec.mjs`)
 
