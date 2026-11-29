@@ -2,21 +2,26 @@
 
 ## Local Paths
 
-- `data/raw/images/`: local tile cache (optional when using S3-first mode)
+- `data/raw/sources/naip_3dep_v1/images/`: active tile cache (optional when using S3-first mode)
+- `data/raw/images/`: legacy Mapbox tiles, historical inputs only
 - `data/raw/labels.csv`: weak labels from heuristic scoring
 - `data/raw/labels_human.csv`: manual annotations (`scenic_human`, confidence, notes)
 - `data/processed/`: reports, feature exports, run metadata, regression artifacts
 
 ## S3 Canonical Paths
 
-Keep tile keys under:
+`scripts/ingest/s3_sync.sh` mirrors `data/raw/` to `raw/` in the bucket, so tile
+keys follow the active acquisition contract below:
 
-- `raw/images/satellite/z{zoom}/{region}/{x}_{y}.png`
-- `raw/images/terrain/z{zoom}/{region}/{x}_{y}.png`
+- `raw/sources/naip_3dep_v1/images/satellite/z14/{region}/{x}_{y}.png`
+- `raw/sources/naip_3dep_v1/images/terrain/z14/{region}/{x}_{y}.png`
 
-No extra nested zoom folder under region.
+No extra nested zoom folder under region. Legacy Mapbox tiles keep their
+historical `raw/images/{satellite|terrain}/z{zoom}/{region}/{x}_{y}.png` keys;
+write no new tiles there.
 
-Lifecycle rules target the parent `raw/images/` prefix so both satellite and terrain tiles share the same raw image transition policy.
+Lifecycle rules (`config/s3_lifecycle.json`) give both image roots the same raw
+image transition policy; see [AWS/S3 setup](../docs/setup/aws-s3.md).
 
 ## Open-Data Acquisition Layout
 

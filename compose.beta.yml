@@ -1,11 +1,28 @@
 name: scenic-beta
 services:
+  # One-shot migration: releases before the non-root API created contrib-data as
+  # root. Hand the volume to the API user (UID/GID 10001) on every start; it only
+  # changes ownership, never contents, and is a no-op once migrated.
+  contrib-init:
+    image: ${SCENIC_IMAGE_PREFIX:-scenicdriver}/beta-api:${SCENIC_RELEASE_TAG:?Set SCENIC_RELEASE_TAG to a unique release tag}
+    user: "0:0"
+    entrypoint: ["chown", "-R", "10001:10001", "/app/data/processed/contrib"]
+    restart: "no"
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - contrib-data:/app/data/processed/contrib
   api:
     image: ${SCENIC_IMAGE_PREFIX:-scenicdriver}/beta-api:${SCENIC_RELEASE_TAG:?Set SCENIC_RELEASE_TAG to a unique release tag}
     build:
       context: .
       dockerfile: Dockerfile.beta-api
     restart: unless-stopped
+    depends_on:
+      contrib-init:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8080:8080"
     environment:
@@ -72,9 +89,9 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "127.0.0.1:80:80"
+      - "127.0.0.1:80:8080"
     healthcheck:
-      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1/index.html"]
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1:8080/index.html"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -13,23 +13,41 @@ import pytest
 from PIL import Image
 
 
-def test_lifecycle_rule_targets_canonical_raw_images_prefix() -> None:
+@pytest.mark.parametrize(
+    ("rule_id", "prefix"),
+    [
+        ("naip-3dep-v1-images-transition", "raw/sources/naip_3dep_v1/images/"),
+        ("raw-images-transition", "raw/images/"),
+    ],
+)
+def test_lifecycle_rules_target_current_and_legacy_image_prefixes(
+    rule_id: str, prefix: str
+) -> None:
     lifecycle = json.loads(Path("config/s3_lifecycle.json").read_text())
     enabled_rules = [
         rule for rule in lifecycle["Rules"] if rule.get("Status") == "Enabled"
     ]
 
-    raw_rules = [
-        rule for rule in enabled_rules if rule.get("ID") == "raw-images-transition"
-    ]
+    raw_rules = [rule for rule in enabled_rules if rule.get("ID") == rule_id]
 
     assert len(raw_rules) == 1
     raw_rule = raw_rules[0]
-    assert raw_rule["Filter"]["Prefix"] == "raw/images/"
+    assert raw_rule["Filter"]["Prefix"] == prefix
     assert raw_rule["Transitions"] == [
         {"Days": 30, "StorageClass": "STANDARD_IA"},
         {"Days": 180, "StorageClass": "GLACIER"},
     ]
+
+
+def test_lifecycle_image_rule_matches_acquisition_images_root() -> None:
+    contract = json.loads(
+        Path("config/data_sources/naip_3dep_v1.json").read_text(encoding="utf-8")
+    )
+    images_root = contract["storage"]["images_root"]
+    lifecycle = json.loads(Path("config/s3_lifecycle.json").read_text())
+    prefixes = {rule["Filter"]["Prefix"] for rule in lifecycle["Rules"]}
+    # s3_sync.sh mirrors data/raw/ to raw/ in the bucket.
+    assert images_root.removeprefix("data/") + "/" in prefixes
 
 
 def test_labeler_s3_prefix_from_local_dir_matches_data_contract() -> None:

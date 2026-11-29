@@ -116,15 +116,30 @@ Run the artifact checker before activation. For rollback, restore the previous g
 [`compose.beta.yml`](../../compose.beta.yml) is the canonical hosted topology:
 `api` runs `uvicorn scenicdriver.app_api.main:app` on container port 8080 using
 [`Dockerfile.beta-api`](../../Dockerfile.beta-api); `frontend` serves the checked
-viewer from `/usr/share/nginx/html` on container port 80 using
-[`apps/new_england_north/Dockerfile`](../../apps/new_england_north/Dockerfile).
-Nginx forwards `/api/` to `api:8080` and keeps the existing route/search limits.
-The frontend waits for API readiness before starting.
+viewer from `/usr/share/nginx/html` on container port 8080 using
+[`apps/new_england_north/Dockerfile`](../../apps/new_england_north/Dockerfile),
+published on host loopback port 80. Nginx forwards `/api/` to `api:8080` and
+keeps the existing route/search limits. The frontend waits for API readiness
+before starting.
 
 The API image installs only the core dependency set from the frozen `uv.lock`
 (no `ml`/`ingest` extras, no dev group); do not add heavyweight extras to it. The
 native compact-search library is compiled in a matching target-platform build
 stage and copied into the runtime image, which needs no compiler.
+
+Both containers run unprivileged. The API runs as UID/GID `10001` (`scenic`);
+its code and native library stay root-owned and read-only to it, and its only
+writable path is the contributor store `/app/data/processed/contrib`. The
+frontend uses `nginxinc/nginx-unprivileged` (UID `101`), listening on 8080 with
+its PID and temp files under `/tmp`. Every base image is pinned as
+`tag@sha256:<multi-arch index digest>`; Dependabot updates the `FROM` lines
+(tag and digest together), and the `COPY --from` uv image is bumped by hand.
+Because the API is not root, every mounted artifact must be readable by UID
+`10001` (world-readable files and searchable directories, as the bootstrap
+writes them under the default umask). Before starting a release, both
+`find "${SCENIC_ARTIFACT_ROOT:-./data/processed}" ! -perm -o+r` and
+`find "${SCENIC_ARTIFACT_ROOT:-./data/processed}" -type d ! -perm -o+x` must
+print nothing.
 
 ### Artifact and credential boundary
 
@@ -144,6 +159,19 @@ Contributor state is separate: the named `contrib-data` volume is writable and
 survives container replacement. It is not a model/report artifact mount; back it
 up separately and do not use `docker compose down --volumes` during release or
 rollback.
+
+Releases before the non-root API created `contrib-data` as root. The one-shot
+`contrib-init` service migrates it automatically: on every `docker compose up`
+it runs the release's API image as root with only the `CHOWN` and
+`DAC_READ_SEARCH` capabilities, no network, and only the volume mounted, and
+runs `chown -R 10001:10001` on it. It changes ownership only, never contents,
+and is a no-op once the volume is migrated. `api` depends on it with
+`condition: service_completed_successfully`, so a failed migration keeps the
+API from starting instead of leaving it unable to write contributor data;
+inspect `docker compose -f compose.beta.yml logs contrib-init`. A fresh volume
+starts owned by `10001` from the image. Rolling back to a root-run release
+still works (root writes any owner's files); the next non-root release
+re-migrates anything that release created.
 
 Compose passes `MAPBOX_ACCESS_TOKEN`, `SCENIC_ALLOWED_ORIGINS`,
 `CONTRIB_ADMIN_TOKEN`, and `SCENIC_ROUTE_DEADLINE_SECONDS` from the runtime
