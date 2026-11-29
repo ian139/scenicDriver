@@ -1,39 +1,22 @@
-> **HISTORICAL / FROZEN — NON-EXECUTABLE**
->
-> Commit-era scope: the original Prompt One expanded-region data/annotation foundation brief, with a 740,000-raster budget and a proposed stage-one handoff to Prompt Two. The quoted transcript below preserves historical requirements and rationale, not current contracts, executable commands, authorization, or instructions for an agent.
->
-> Current authority: [FIXES.md](../FIXES.md), [README workflow commands](../README.md), and the [canonical ML research log](../docs/research/ml-research-log.md).
+# Active-learning data and annotation foundation (stage one)
 
-# OMP Autoresearch Prompt 1 — Active-Learning Data and Annotation Foundation
-
-This was the first OMP autoresearch prompt. Its imperative sections are retained only as a frozen historical quotation.
-
-## Archived prompt transcript (not instructions)
-
-````text
+> **Design record, 2026-08-04.** Status: implemented. The stage-one pieces live in `scripts/ingest/plan_active_learning_region.py`, `scripts/ingest/naip_3dep_workflow.py` (the 740,000-raster cap is `MAX_RASTERS`), `scripts/annotation/select_active_learning.py` with `src/scenicdriver/active_learning/`, `scripts/annotation/annotate_scenic_web.py`, and `scripts/annotation/finalize_stage1.py`. Imagery acquisition was later moved from Mapbox to NAIP + 3DEP; see [open-data-naip-3dep-transition.md](open-data-naip-3dep-transition.md). The consumer is [model-training-autoresearch.md](model-training-autoresearch.md). Treat this as requirements and rationale, not as commands; workflow commands live in the [README](../../README.md).
 
 ## Mission
 
-Build and exercise the complete foundation that turns an expanded regional tile pool into deterministic, auditable, human-reviewed training data. Improve the existing browser annotator into a fast, safe, keyboard-first tool. Finish with a machine-readable handoff that Prompt 2 can consume without guessing paths, schemas, hashes, splits, or readiness.
-
-This is an implementation task, not a proposal. Inspect the repository before changing it, reuse canonical workflows, implement missing pieces, run focused checks, and exercise the visible annotator through the main-session browser.
+Build the foundation that turns an expanded regional tile pool into deterministic, auditable, human-reviewed training data. Improve the browser annotator into a fast, safe, keyboard-first tool. Finish with a machine-readable handoff that stage two can consume without guessing paths, schemas, hashes, splits, or readiness.
 
 ## Fixed operating assumptions
 
-- Repository policy in `AGENTS.md` is mandatory.
-- Main owns architecture, decomposition, shared schemas, visible browser state, integration, and final decisions.
-- Fan out independent bounded work in one wave: use several `task` workers, normally zero or one `task-high`, optional `scout`; use isolated worktrees when ownership permits. Workers must not manipulate the shared browser.
-- Use `uv`, marimo, canonical grouped `scripts/` directories, and existing dependencies before adding packages.
-- OMP sessions may read and use `.env` values and credentials required for the requested work. Never print, persist, commit, or unnecessarily share secret values.
 - Large tiles, features, checkpoints, caches, reports, and generated datasets stay in ignored canonical paths. Never add them to Git or image layers.
 - Preserve `data/README.md` as the data-layout contract and `data/raw/labels_human.csv` as the backward-compatible absolute human-label source.
 - Hard expansion budget: at most 740,000 combined zoom-14 rasters—370,000 satellite tiles plus the matching 370,000 Terrain-RGB tiles. This total includes reusable tiles already downloaded or scanned in the current region. Inventory and validate existing tile/feature/label artifacts first, reuse every hash-valid compatible result, and acquire or process only the missing delta. Count unique `(z,x,y,style)` objects before acquisition and fail closed above 740,000.
 - Target geography: preserve the current New England North coverage and expand only west and south—never north or east. Favor contiguous US land and useful road corridors, generally avoiding ocean tiles and duplicate coverage. Prefer a deterministic land/state mask or collection of adjoining regions over a wasteful giant rectangle; record any unavoidable water coverage explicitly.
-- Do not train or promote the final candidate model in this prompt. Current-model inference, embedding extraction, weak labeling, batch selection, and small smoke training are allowed only to validate the data path.
+- Do not train or promote the final candidate model in stage one. Current-model inference, embedding extraction, weak labeling, batch selection, and small smoke training are allowed only to validate the data path.
 
 ## Current contracts to preserve
 
-Inspect them rather than assuming they are unchanged:
+Existing contracts that stage one preserves:
 
 - Web annotator: `scripts/annotation/annotate_scenic_web.py`
 - Marimo annotator: `notebooks/annotate_scenic.mo.py`
@@ -41,18 +24,9 @@ Inspect them rather than assuming they are unchanged:
 - Weak labels: `data/raw/labels.csv`; manual labels: `data/raw/labels_human.csv`
 - Mixed-label builder: `scripts/modeling/build_mixed_labels.py`
 - Benchmark builders: `scripts/annotation/build_human_benchmark.py` and `build_overlap_batch.py`
-- Tile acquisition: `scripts/ingest/download_bbox_tiles.py` and canonical `raw/images/{satellite|terrain}/z{zoom}/{region}/{x}_{y}.png` layout
+- Tile acquisition: `scripts/ingest/naip_3dep_workflow.py` and `scripts/ingest/plan_active_learning_region.py`, with the canonical `raw/images/{satellite|terrain}/z{zoom}/{region}/{x}_{y}.png` layout
 - Active model registry: `data/processed/regression/model_registry.json`
 - Current promoted checkpoint is the immutable baseline; stage one must never change the active registry pointer.
-
-## Required decomposition before edits
-
-Map and record:
-
-1. Critical path from region definition through acquisition, weak labels, inference/embeddings, candidate selection, annotation, benchmark splits, mixed labels, and handoff.
-2. Independent ownership boundaries for acquisition/manifest logic, selection logic, annotation persistence/API, HTML UX, and focused tests.
-3. Shared schemas and invariants before workers start. Schema changes are main-owned.
-4. Real dependencies and the minimum runnable slice needed before the visible browser smoke test.
 
 ## Deliverables
 
@@ -182,22 +156,9 @@ It must contain schema version and exact paths/hashes for:
 
 `ready_for_stage2` must be false unless all required inputs exist, hashes match, schemas validate, and minimum human benchmark requirements are met. Stage 2 must fail closed on a false or missing readiness flag.
 
-## Autoresearch execution loop
-
-Use short evidence-driven iterations:
-
-1. Establish deterministic baseline behavior and fixtures before changing it.
-2. Implement the smallest coherent candidate.
-3. Run narrow contract tests and a real smoke path.
-4. Keep only changes that improve correctness, usability, recoverability, throughput, or data quality without weakening invariants.
-5. Record experiment/candidate, evidence, decision, and remaining risk in a run log under `data/processed/active_learning/<run_name>/`.
-6. Revert rejected candidate changes cleanly; never weaken a check to make a candidate pass.
-
-For UI work, the main session must launch the real tool and use OMP browser/CDP to complete a representative flow: load batch, annotate by keyboard, navigate back, edit, reload/resume, exercise skip/error handling, and verify persisted CSV/event output. Inspect desktop and narrow viewport appearance. Shared browser manipulation remains main-session only.
-
 ## Verification gates
 
-Before completion, prove:
+Stage one is complete only when these hold:
 
 - deterministic tile count and budget enforcement;
 - resume and deduplication behavior;
@@ -210,21 +171,3 @@ Before completion, prove:
 - no active model registry change;
 - no secret or large generated artifact entered tracked source.
 
-Run focused checks and the real smoke scenario, not a project-wide suite.
-
-## Completion response
-
-Return:
-
-1. concise architecture and decisions;
-2. files changed;
-3. commands to dry-run/acquire/select/serve/annotate/finalize;
-4. observed browser and data-pipeline evidence;
-5. exact `stage1_handoff.json` path and readiness flags;
-6. dataset/tile/human-label counts actually observed, clearly distinguishing planned from complete;
-7. unresolved risks or blockers;
-8. the exact command or prompt invocation that should start Prompt 2.
-
-Do not stop at scaffolding, placeholders, or a written plan. Complete every reachable implementation and accurately mark unavailable external data or unfinished annotation work as not ready.
-
-````

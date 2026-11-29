@@ -51,9 +51,7 @@ export SCENIC_S3_BUCKET=scenicdriver-data
 bash scripts/ingest/s3_sync.sh
 ```
 
-Notes:
-- Script may not be executable by default; `bash ...` avoids permission issues.
-- Keep tiles under `raw/images/{satellite|terrain}/z{zoom}/{region}/{x}_{y}.png`.
+The script syncs `data/raw/` (excluding `*.tif` and `*.npy`), `data/processed/`, and `models/` to `raw/`, `processed/`, and `models/` in the bucket. Set `DRY_RUN=1` to preview. Use `bash ...` so the script's executable bit does not matter. The local tile layout is defined in the [data contract](../../data/README.md).
 
 ## 6) Apply Lifecycle Rules (Optional)
 

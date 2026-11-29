@@ -4,7 +4,7 @@
 
 **Research proposal — not implemented, cost-validated, or approved for nationwide execution.**
 
-This document defines a potential workflow for producing a complete contiguous-United-States (CONUS) z14 scenic-score surface without retaining a nationwide satellite or Terrain-RGB image archive. It is the design input for the implementation prompt in [`notes/04-nationwide-streaming-score-map.md`](../../notes/04-nationwide-streaming-score-map.md).
+This document defines a potential workflow for producing a complete contiguous-United-States (CONUS) z14 scenic-score surface without retaining a nationwide satellite or Terrain-RGB image archive.
 
 The central hypothesis is that Scenic Drive can remain below a **$100 one-time execution ceiling** by reading only required COG byte ranges, processing bounded batches in memory, and retaining compact scores and provenance. That hypothesis is not evidence. A metered 10,000-tile benchmark must establish the real request amplification, transferred bytes, preprocessing throughput, inference throughput, and output size before a national run is authorized.
 
@@ -361,6 +361,30 @@ Interrupt active workers at deterministic points, restart, and prove:
 Only a separate explicit authorization may launch the national run. Execute fixed partitions under aggregate caps, publish complete ledgers and hashes, validate the PMTiles layer in the web client, run supported route QA, upload authorized durable artifacts, verify remote hashes, and tear down all compute immediately.
 
 A completed inference process is not completion if human, distribution, route, cost, registry, or durability evidence is missing.
+
+### Required test coverage
+
+An implementation needs behavior-focused tests for: exact range reservation, response validation, and retry accounting; range-backed COG header/block cache identity; single-flight concurrent ranges; source selection and mosaic determinism; remote/local preprocessing parity; imagery/DEM target-grid alignment; Terrain-RGB exact encoding, rejection, and round-trip; no-data on land and outside-land fill; bounded inference memory and ordering; Parquet schema, atomic install, hashes, and finite/range validation; partition claim/lease, crash, quarantine, and resume; foreign-output refusal; duplicate/missing coordinate rejection; union compatibility and order invariance; aggregate network/compute/storage cap arithmetic; no output from a failed preflight or missing authorization; PMTiles compatibility and representative browser rendering.
+
+### Rejection and stop conditions
+
+Reject or stop at the authorization boundary when any of these occurs:
+
+- the exact CONUS inventory exceeds declared planning or resource bounds;
+- required NAIP or 3DEP coverage is absent;
+- source identity, ETag/version/checksum, datum, units, or no-data metadata is unknown;
+- remote operations cannot be fully metered and reconciled;
+- streamed arrays, features, or scores fail parity;
+- human-grounded source-shift or control gates fail;
+- projected conservative total cost exceeds `$75` or cannot fit below the `$100` hard ceiling;
+- provider terms or rate limits do not support the run;
+- resume loses, duplicates, or incorrectly skips work;
+- a PMTiles union mixes incompatible identities;
+- route or distribution behavior regresses;
+- registry or baseline identity changes without every promotion gate;
+- durable artifacts cannot be hash-verified or compute teardown cannot be confirmed.
+
+A rejection with complete evidence is a valid result; fabricated cost, parity, route-QA, or provider-capacity evidence is not.
 
 ## Rejected alternatives
 

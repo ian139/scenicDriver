@@ -7,9 +7,10 @@ Scenic Drive scores scenic beauty from satellite imagery and terrain data, then 
 - `apps/new_england_north/`: canonical static MapLibre web MVP.
 - `src/scenicdriver/app_api/`: FastAPI route-compare and contributor endpoints.
 - `src/scenicdriver/route_planner/`: graph, cost, planner, and route service logic.
-- `src/scenicdriver/classifier/`, `src/scenicdriver/scenic_scorer/`, `src/scenicdriver/terrain/`, `src/scenicdriver/heuristics/`, `src/scenicdriver/data_pipeline/`: ML/data pipeline code.
+- `src/scenicdriver/active_learning/`, `src/scenicdriver/classifier/`, `src/scenicdriver/scenic_scorer/`, `src/scenicdriver/terrain/`, `src/scenicdriver/heuristics/`, `src/scenicdriver/data_pipeline/`: ML/data pipeline code.
 - `notebooks/`: marimo training, scoring, and annotation workflows.
-- `scripts/`: workflow CLIs grouped by annotation, ingest, modeling, reports, and routing.
+- `scripts/`: workflow CLIs grouped by annotation, deploy, ingest, modeling, remote, reports, and routing.
+- `tests/`: Python tests, viewer unit tests, and the Playwright lane in `tests/browser/`.
 
 ## Commands
 - `uv sync` — installs the default `dev` group, including `ml` and `ingest` extras; CI uses `uv sync --frozen`. For the lean API environment use `uv sync --no-dev`; add `--extra ml` or `--extra ingest` for those workflows.
@@ -22,6 +23,10 @@ Scenic Drive scores scenic beauty from satellite imagery and terrain data, then 
 - `uv run python scripts/ingest/plan_active_learning_region.py ...`
 - `uv run python scripts/reports/heuristic_report.py ...`
 - `uv run python scripts/routing/route_compare_service.py ...`
+- `uv run ruff check` and `uv run ruff format --check` — lint and format gates (CI enforces both).
+- `uv run pytest -q` — Python test suite.
+- `node --test tests/test_new_england_north_viewer.mjs` — viewer unit tests.
+- `node tests/browser/run.mjs` — Playwright browser lane (setup in `tests/browser/README.md`).
 
 ## Data And Artifact Policy
 - Keep large data, generated reports, caches, and model weights out of git.

@@ -528,6 +528,18 @@ No-change repeats ranged from 3,709.062 to 4,931.237 ms median, with timeout-dom
 
 All rejected source changes were automatically reset to `86bbfde3`; the final rollback run preserved the four-case denominator, three completions, one timeout, `q0_fastest`, and zero correctness failures.
 
+## Rejected multi-detour accuracy experiments (2026-07-27)
+
+A fixed compiled benchmark of 18 synthetic multi-detour fixtures (4 review adversaries) compared bounded single-scalar-source repair frontiers against an exhaustive oracle. The primary metric was compiled mean objective regret; the retention gate was compiled p95 at most 10% above the immutable baseline (1,660 µs, ceiling 1,826 µs). The benchmark harness was removed from the tree after the experiment, and no candidate was retained: production routing stayed on the pre-experiment planner.
+
+Findings:
+
+- Every candidate reached zero regret and passed all exact/frontier/recall controls, but each failed the latency gate: eager frontier +22.37% (against the earlier 16-case baseline of 1,793 µs), path-order prefix frontier +53.01%, cutoff/final direct summarization +53.07%, lazy-canonical prefix frontier +40.90%.
+- A flat numeric frontier (p95 +8.31%) passed the benchmark but was rejected in central review for two correctness defects: the 48-state ranked tranche broke canonical-edge-identity ties by bitmask order, and subtractive aggregate deltas could rank a materialized route incorrectly. Any corrected design must preserve the 64-state bound (48 comparator-ranked plus 16 shortest-duration), deadline and graph-stamp checks, successful-repair accounting, and failed-source identity deduplication, and rank by direct path-order totals.
+- An earlier retained candidate set was rejected because scenic-priority beam ranking omitted the distance tie-break and numeric winner materialization aborted on a cyclic recombination instead of continuing to the next feasible simple state.
+- Profiling attributed the cost to per-state `summarize`/identity work (for example `summarize` 22 ms of 61 ms helper time over 90 runs); the distance adversary alone creates up to 128 transient states.
+- The single-scalar-source repair remains an approximate strategy with no global-exactness claim, and no production-scale (2,256-case) result exists for it.
+
 ## Evidence durability
 
 ### Durable artifacts

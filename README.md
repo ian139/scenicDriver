@@ -29,7 +29,7 @@ flowchart LR
 - Python 3.11+
 - [`uv`](https://docs.astral.sh/uv/)
 - A Mapbox access token for address search; the basemap uses CARTO/OSM, not Mapbox tiles
-- Node.js 20+ for the viewer unit and browser tests
+- Node.js 24+ for the viewer unit and browser tests
 - For hosted deployment, use the canonical [Compose recipe](docs/setup/deployment.md); `python3 -m http.server` is local-development only
 
 Install the locked development environment:
@@ -59,10 +59,6 @@ cd apps/new_england_north
 python3 -m http.server 3000
 ```
 
-This local server is for development only. The canonical hosted topology —
-API + static frontend under Compose with read-only artifact mounts — is the
-recipe in the [deployment guide](docs/setup/deployment.md).
-
 Open <http://localhost:3000>. Useful API endpoints:
 
 - Health: <http://localhost:8080/v1/healthz>
@@ -88,12 +84,14 @@ src/scenicdriver/scenic_scorer/       Learned scenic regression
 src/scenicdriver/terrain/             Terrain-RGB feature extraction
 src/scenicdriver/heuristics/          Labeling and report generation
 src/scenicdriver/data_pipeline/       Tile and S3 data access
-scripts/                            Grouped workflow CLIs
-notebooks/                          Interactive marimo workflows
-config/                             Region and storage configuration
-deploy/                             Versioned beta artifact manifests
-docs/                               Architecture, setup, research, and roadmap
-archive/                            Curated historical material
+src/scenicdriver/active_learning/     Active-learning scoring, selection, and finalization
+scripts/                              Grouped workflow CLIs
+notebooks/                            Interactive marimo workflows
+tests/                                Python, viewer, and browser (Playwright) tests
+config/                               Region and storage configuration
+deploy/                               Versioned beta artifact manifests
+docs/                                 Architecture, setup, design, research, and roadmap
+archive/                              Curated historical material
 ```
 
 Python imports use the installed `scenicdriver` namespace. Setuptools discovers
@@ -254,43 +252,6 @@ uv run python scripts/modeling/export_prediction_heatmap.py \
   --run-name <experimental_run_name>
 ```
 
-## Additional CLI contracts
-
-Several modeling, report, and remote-training commands gained required or
-newly-documented inputs:
-
-- `scripts/modeling/build_mixed_labels.py` and
-  `scripts/modeling/run_regression_pipeline.py` require
-  `--geographic-splits-csv <path>`, the run's fixed `image_path`/`split`
-  assignments. Mixed labels are only ever built against that fixed snapshot, and
-  the builder drops rows outside it.
-- `scripts/modeling/train_regression_baseline.py` requires
-  `--benchmark-split-csv <path>`, the fixed benchmark split whose validation and
-  test identities are excluded from training before the internal split. The
-  trainer receives its validation membership explicitly and persists it as a
-  split artifact (`--split-artifact`, default `<output stem>.split.json`).
-- `scripts/modeling/evaluate_regression_baseline.py` requires
-  `--split-artifact <path>`, the split artifact written during training. It
-  reproduces exactly the trained model's validation membership through the
-  shared derivation in `scripts/modeling/regression_split.py` and fails on any
-  drift; it never derives a validation split from the dataset alone.
-- `scripts/modeling/run_regression_pipeline.py` requires
-  `--baseline-checkpoint <path>` in addition to `--benchmark-split-csv`, so the
-  candidate is compared against an explicit baseline rather than an inferred one.
-- `scripts/reports/heuristic_report.py` accepts `--learned-run-json <path>`,
-  attested learned run metadata that supplies missing checkpoint identities.
-  Declared identities must match the loaded artifacts; the report never infers
-  them.
-- `scripts/remote/vast_train.py run` requires `--benchmark-split-key <s3-key>`,
-  the exact S3 object key of the benchmark split CSV whose validation and test
-  identities are excluded from training. See the
-  [Vast.ai runbook](docs/setup/vast-training.md).
-- `notebooks/learned_scoring.mo.py` requires the per-run
-  `cfg.benchmark_split_csv` configuration value (no default): set it to the run's
-  benchmark split CSV, which the notebook passes on as `--benchmark-split-csv`.
-  It passes `cfg.split_artifact` to both training and evaluation, and evaluation
-  fails when the artifact is absent.
-
 ## Documentation
 
 - [Architecture](docs/architecture/infrastructure.md) — current offline and online system boundaries
@@ -299,22 +260,27 @@ newly-documented inputs:
 - [AWS/S3 setup](docs/setup/aws-s3.md) — credentials, bucket layout, sync, and lifecycle policy
 - [Remote training](docs/setup/vast-training.md) — container and Vast.ai lifecycle
 - [Roadmap](docs/roadmap.md) — current product, model, data, and routing priorities
+- [Design notes](docs/design/active-learning-data-foundation.md) — active-learning data foundation; see also [model training autoresearch](docs/design/model-training-autoresearch.md) and [open-data NAIP/3DEP transition](docs/design/open-data-naip-3dep-transition.md)
 - [ML research log](docs/research/ml-research-log.md) — learned-score model history and promotion evidence
 - [Nationwide streaming score-map proposal](docs/research/nationwide-streaming-score-map.md) — proposed score-only CONUS architecture, cost hypothesis, and required gates
 - [Routing performance research](docs/research/routing-performance-autoresearch.md) — current conclusions, benchmark evidence, rejected experiments, and reproducible figures
 - [Archive manifest](archive/archive.md) — historical, non-primary material
 - [Changelog](CHANGELOG.md) — user-visible contract changes
 
-## Tests
+## Development checks
 
 ```bash
+uv sync
+uv run ruff check
+uv run ruff format --check
 uv run pytest -q
 node --test tests/test_new_england_north_viewer.mjs
+node tests/browser/run.mjs   # Playwright lane; setup in tests/browser/README.md
 ```
 
-CI also enforces Ruff, runs the browser lane in `tests/browser/` and native
-compact-search tests on macOS, and smoke-tests the installed wheel and beta API
-image. See [the workflow](.github/workflows/ci.yml) for the exact commands.
+CI runs the same checks (with `--frozen`) plus native compact-search tests on
+macOS and wheel and beta API image smoke tests. See
+[the workflow](.github/workflows/ci.yml) for the exact commands.
 
 ## Project boundaries
 

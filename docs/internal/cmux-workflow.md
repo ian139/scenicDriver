@@ -200,7 +200,7 @@ The sidebar shows live CMUX workspaces. A git worktree appears there after it ha
 
 ## Opening an active workspace
 
-`python scripts/remote/cmux_vast_host.py start-task` allocates and
+`uv run python scripts/remote/cmux_vast_host.py start-task` allocates and
 bootstrap-checks the Vast host, then creates and registers its CMUX workspace.
 The command persists the returned workspace reference and UUID separately in
 `.cmux-vast/state/<task-name>.json` and the same canonical script watches that
@@ -234,14 +234,4 @@ Repository guidance must use the documented `cmux workspace-group` CLI.
 
 ## Verification gate
 
-For completed feature work, run the focused test and the container path that covers the changed service:
-
-```bash
-docker compose build
-docker compose up -d
-# docker compose exec <service> <focused test command>
-docker compose ps
-docker compose down
-```
-
-If the repository uses another container runner, use the project-native equivalent. If container verification cannot run, state why and do not present the change as ready to push.
+For completed feature work, run the focused tests (`uv run pytest <focused tests>`). For changes to the hosted API or frontend, also run the Compose path in [Stamp, build, and start](../setup/deployment.md#stamp-build-and-start). If a required check cannot run, state why and do not present the change as ready to push.

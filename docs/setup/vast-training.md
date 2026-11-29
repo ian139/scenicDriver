@@ -235,10 +235,9 @@ python -m scenicdriver.data_pipeline.s3 upload-prefix \
   --required
 ```
 
-The script fails closed when required data/model prefixes or local inference
-inputs are missing. `SCENIC_ALLOW_MISSING_ARTIFACTS=1` is an explicit
-smoke-only fallback and must not be used to authorize a real training run. On
-success it prints a manual stop point and does **not** start long training.
+`vast_train.py validate` fails when CUDA is requested but unavailable, when the
+checkpoint or dataset is missing or unreadable, or when the checkpoint lacks
+required keys. It does not start training.
 
 Validation checklist:
 
@@ -327,11 +326,12 @@ corpus, worker, or group configuration.
 For a normal run, use the repository wrapper. It allocates a host, copies the
 runtime secret env file, validates the remote setup before training, copies
 artifacts back, and destroys the instance by default. Set `SCENIC_S3_BUCKET` in
-the environment or pass `--s3-bucket`; `--train-dataset-key` is the S3 object key
-for the training dataset and `--benchmark-split-key` is the exact S3 object key
-of the benchmark split CSV whose val/test identities are excluded from training.
-Both are required and downloaded with `--required`, so a missing key fails the
-run before training starts.
+the environment or pass `--s3-bucket`. `--train-dataset-key` is the S3 object key
+for the training dataset; `--benchmark-split-key` is the exact S3 object key of
+the benchmark split CSV whose val/test identities are excluded from training;
+`--labels-key` and `--classifier-checkpoint-key` name the labels CSV and
+classifier checkpoint used for feature export. All four are required, so a
+missing key fails the run before training starts.
 
 ```bash
 export SCENIC_S3_BUCKET=scenicdriver-data
@@ -339,6 +339,8 @@ export SCENIC_S3_BUCKET=scenicdriver-data
 uv run python scripts/remote/vast_train.py run <task-name> \
   --train-dataset-key <key> \
   --benchmark-split-key <split-csv-key> \
+  --labels-key <labels-csv-key> \
+  --classifier-checkpoint-key <classifier-key> \
   --epochs 1 \
   --batch-size 64
 
@@ -433,15 +435,10 @@ uv run python scripts/remote/cmux_vast_host.py watch --interval-seconds 60 --des
 uv run python scripts/remote/cmux_vast_host.py down scenic-vast-smoke --copy-artifacts --destroy --yes
 ```
 
-The CMUX state file keeps the workspace reference and id tied to the unique
-task identity. If workspace creation or registration fails, the task remains
-`workspace_pending` with no recorded identity; rerun the same start command to
-retry safely. Do not manually destroy a host before recovering the state when
-the wrappers are managing it.
-
-## Optional head orchestration
-
-For repository workspace and orchestration conventions, see [`../internal/cmux-workflow.md`](../internal/cmux-workflow.md).
+Workspace identity and `workspace_pending` recovery are described in
+[`../internal/cmux-workflow.md`](../internal/cmux-workflow.md#opening-an-active-workspace).
+Do not manually destroy a host before recovering the state when the wrappers
+are managing it.
 
 ## Related documentation
 

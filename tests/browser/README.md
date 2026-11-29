@@ -10,7 +10,7 @@ external network.
 ```sh
 cd tests/browser
 npm ci                            # pinned @playwright/test 1.60.0 + maplibre-gl 3.6.2
-npx playwright install chromium   # one-time browser download (Chromium build 1223)
+npx playwright install chromium   # one-time browser download
 npm test                          # same as: node run.mjs
 ```
 

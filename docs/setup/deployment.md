@@ -6,18 +6,7 @@ The hosted beta is distinct from a clean source checkout. It requires the canoni
 
 The authoritative release manifest is [`deploy/beta_artifacts.json`](../../deploy/beta_artifacts.json); [`deploy/beta_artifacts.sha256`](../../deploy/beta_artifacts.sha256) is its command-line checksum companion.
 
-The current beta expects:
-
-- `data/processed/road_graphs/new_england_north_full_bbox_v1/road_graph.sqlite3`
-- `data/processed/road_graphs/new_england_north_full_bbox_v1/road_graph.sqlite3.edge_projection_index`
-- `data/processed/heuristic_runs/prompt_two_candidate_exp02_fresh_test20_20260810/report/report.json`
-- `data/processed/heuristic_runs/prompt_two_candidate_exp02_expanded_20260810/report/report.json` (derived visualization; not promotion evidence)
-- `data/processed/heuristic_runs/prompt_two_candidate_exp02_fresh_test20_20260810/report/route.geojson`
-- `data/processed/heuristic_runs/prompt_two_candidate_exp02_fresh_test20_20260810/report/route_metrics.json`
-- `data/processed/regression/model_registry.json`
-- `data/processed/regression/checkpoints/0a165e429c8ac050524c7da409dd533d2de8849600c5dd8605aa1a1024d823e9.pt`
-- `data/processed/road_graphs/new_england_north_full_bbox_v1/run.json` (graph readiness gate)
-- `data/processed/road_graphs/northeast_expanded_scored_tiles_v1/run.json` (graph readiness gate)
+The manifest pins, per region (`new_england_north_full_bbox_v1`, `northeast_expanded_scored_tiles_v1`) under `data/processed/road_graphs/<run>/`: the SQLite graph, its `.edge_projection_index`, the compact graph manifest and payload (`road_graph.compact.{json,bin}`), the content-addressed score sidecar pair, and the `run.json` readiness gate. It also pins the learned reports and route files under `data/processed/heuristic_runs/*/report/`, `data/processed/regression/model_registry.json`, and the active checkpoint under `data/processed/regression/checkpoints/`. The expanded-region report is a derived visualization, not promotion evidence.
 
 Do not rename or substitute the active checkpoint without activating it through the model workflow and updating the release manifest.
 
@@ -29,15 +18,9 @@ routes it through
 The manifest selects its paired `road_graph.compact.bin`; both destinations are
 pinned by `deploy/beta_artifacts.json`. The SQLite graph remains the audit/build
 source (and is required by the readiness gate), not the routing representation.
-The existing `northeast_expanded` region already uses its compact manifest and
-is unchanged.
-
-The complete artifact set includes the projection index, `run.json`, learned
-report, and the content-addressed score sidecar pair. For the default region the
-sidecars are `road_graph.score.710bbec5c1803a32.z14.fbnull.nlinear-v1.{json,bin}`,
-as pinned by the release manifest; do not rename them based on a local path or
-mtime. Missing compact artifacts fail admission rather than falling back to
-SQLite. A clean local checkout must first run
+Sidecars are content-addressed (see [Score sidecars](#score-sidecars)); do not
+rename them based on a local path or mtime. Missing compact artifacts fail
+admission rather than falling back to SQLite. A clean local checkout must first run
 `uv run python scripts/deploy/bootstrap_beta_artifacts.py` with the AWS
 environment shown in [Bootstrap and validate](#bootstrap-and-validate), then run
 the check-only bootstrap and routing checker before starting the API.
@@ -74,7 +57,7 @@ copy or rename. The sidecar manifest's `tile_scores_sha256` and
 `source.sha256` must match the live report and graph content.
 
 The release manifest pins the admitted sidecars at their content-derived
-destinations (`*.compact.score.manifest` / `*.compact.score.payload`). At
+destinations (`road_graph.score.<identity>.*.{json,bin}`). At
 startup a missing sidecar is generated only when the graph directory is
 writable. On the read-only beta mount, a missing sidecar fails admission for
 that region with a route asset error, and nothing is recomputed or written.
@@ -138,28 +121,20 @@ viewer from `/usr/share/nginx/html` on container port 80 using
 Nginx forwards `/api/` to `api:8080` and keeps the existing route/search limits.
 The frontend waits for API readiness before starting.
 
-The API image installs the full frozen `uv.lock` environment, including torch.
-It is intentionally heavyweight until W6.5 supplies a separate lean API
-dependency path; do not manually prune dependencies from this image. The native
-compact-search library is compiled in a matching target-platform build stage
-and copied into the runtime image, which needs no compiler.
+The API image installs only the core dependency set from the frozen `uv.lock`
+(no `ml`/`ingest` extras, no dev group); do not add heavyweight extras to it. The
+native compact-search library is compiled in a matching target-platform build
+stage and copied into the runtime image, which needs no compiler.
 
 ### Artifact and credential boundary
 
-Compose mounts these release directories/files read-only at the same
-project-relative paths below `/app`:
-
-- `data/processed/road_graphs/new_england_north_full_bbox_v1/`
-- `data/processed/road_graphs/northeast_expanded_scored_tiles_v1/`
-- `data/processed/heuristic_runs/prompt_two_candidate_exp02_fresh_test20_20260810/report/`
-- `data/processed/heuristic_runs/prompt_two_candidate_exp02_expanded_20260810/report/`
-- `data/processed/regression/model_registry.json`
-- `data/processed/regression/checkpoints/0a165e429c8ac050524c7da409dd533d2de8849600c5dd8605aa1a1024d823e9.pt`
-
-Graph directories include every manifest-pinned compact payload, projection
-index, content-derived score sidecar, and `run.json`; report directories include
-the report and route files. Bootstrap and validate the complete manifest, not
-just the abbreviated required-artifact list above. Missing mount sources fail
+Compose mounts the graph directories, the report directories, the model
+registry, and the active checkpoint read-only at the same project-relative paths
+below `/app` (see the `volumes` of `api` in
+[`compose.beta.yml`](../../compose.beta.yml)). Graph directories include every
+manifest-pinned compact payload, projection index, content-derived score
+sidecar, and `run.json`; report directories include the report and route files.
+Bootstrap and validate the complete manifest. Missing mount sources fail
 startup rather than creating empty directories. `SCENIC_ARTIFACT_ROOT` may point
 to a versioned external directory with the same contents as `data/processed/`;
 the default is `./data/processed`. Never update mounted artifacts in place:

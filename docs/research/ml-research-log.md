@@ -4,9 +4,9 @@ This canonical ML research log preserves the `masswhites` learned-scoring checkp
 
 ## Current deployment identity
 
-[`config/app_regions.json`](../../config/app_regions.json) defines the current default region as `new_england_north`, using Prompt Two exp02 run `prompt_two_candidate_exp02_fresh_test20_20260810` and checkpoint `data/processed/regression/checkpoints/0a165e429c8ac050524c7da409dd533d2de8849600c5dd8605aa1a1024d823e9.pt`. The route-enabled `northeast_expanded` entry uses run `prompt_two_candidate_exp02_expanded_20260810`; that entry declares no region-local checkpoint override.
+The current deployment identity (default region run, checkpoint, and route-enabled regions) is defined solely by [`config/app_regions.json`](../../config/app_regions.json) and the pinned [release manifest](../../deploy/beta_artifacts.json); it is not restated here.
 
-The configured `masswhites` entry retains run `masswhites_z14_learned_h4_v2` and the v6 checkpoint recorded below, with `route_planning: false`. That legacy regional entry does not make v6 the current default deployment model. [README](../../README.md) contains current workflow commands; [FIXES.md](../../FIXES.md) records current engineering contracts.
+The configured `masswhites` entry retains run `masswhites_z14_learned_h4_v2` and the v6 checkpoint recorded below, with `route_planning: false`. That legacy regional entry does not make v6 the current default deployment model. [README](../../README.md) contains current workflow commands; [roadmap](../roadmap.md) lists open engineering items.
 
 ## Historical Masswhites scope
 

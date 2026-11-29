@@ -1,16 +1,6 @@
-> **HISTORICAL / FROZEN — NON-EXECUTABLE**
->
-> Commit-era scope: the NAIP/USGS 3DEP transition brief anchored to `1bb4ac846e568e652d73a1f0772ff97a9fec22a4`. Its source, cost, model-transition, and pilot requirements describe that era. The quoted transcript below is historical rationale, not current contracts, executable commands, financial authorization, or instructions for an agent.
->
-> Current authority: [FIXES.md](../FIXES.md), [README workflow commands](../README.md), and the [canonical ML research log](../docs/research/ml-research-log.md).
+# Migrate acquisition from Mapbox to NAIP + USGS 3DEP
 
-# OMP Prompt — Migrate Scenic Drive Acquisition from Mapbox to NAIP + USGS 3DEP
-
-This was the open-data transition implementation prompt. Its imperative sections are retained only as a frozen historical quotation.
-
-## Archived prompt transcript (not instructions)
-
-````text
+> **Design record, 2026-08-10.** Status: implemented. The source-versioned NAIP/3DEP path lives in `scripts/ingest/naip_3dep_workflow.py` and `scripts/ingest/plan_active_learning_region.py` with `src/scenicdriver/data_pipeline/{web_mercator,naip,usgs_3dep,raster_processing,region_planning,metered_transport,source_contracts}.py`; Mapbox acquisition no longer exists in the ingest pipeline. The cost, pilot, and model-transition gates below remain the requirements for any new source or region; whether a given pilot or full acquisition has been executed is not recorded here. Workflow commands live in the [README](../../README.md); the follow-on proposal is [nationwide-streaming-score-map.md](../research/nationwide-streaming-score-map.md).
 
 ## Mission
 
@@ -35,54 +25,6 @@ The clean long-term contract is:
 - no cross-source cache reuse;
 - no mixed-source heatmap presented as one calibrated score surface;
 - no active model or registry promotion until every human, control, distribution, and route gate passes.
-
-## Repository baseline
-
-Begin from `main` commit:
-
-```text
-1bb4ac846e568e652d73a1f0772ff97a9fec22a4
-```
-
-Fail closed if the checkout is not based on that commit or if unrelated user changes would be overwritten. Treat existing ignored data, model checkpoints, reports, and registries as user artifacts. Never delete or overwrite them without explicit proof that the file is owned by this run.
-
-Current relevant contracts include:
-
-- `scripts/ingest/plan_active_learning_region.py`
-  - currently hard-codes `MapboxTileSource`, `mapbox.satellite`, and `mapbox.terrain-rgb`;
-  - writes `tile_manifest.csv` and `acquisition_preflight.json`;
-  - supports local and S3 inventory;
-  - defaults to z14 and a 370,000-coordinate cap.
-- `src/scenicdriver/data_pipeline/region_planning.py`
-  - currently owns XYZ coordinate enumeration and simple polygon filtering;
-  - imports coordinate helpers from the Mapbox module;
-  - the built-in expanded region still includes bounding-box water and foreign land.
-- `src/scenicdriver/data_pipeline/tile_inventory.py`
-  - already accepts a configurable image root;
-  - validates paired satellite and terrain PNGs.
-- `src/scenicdriver/active_learning/scoring.py`
-  - already records source/content SHA-256 values;
-  - consumes manifest paths and computes model inputs;
-  - must be strengthened so cache and candidate identities include the source/preprocessing contract, not only mutable paths.
-- `src/scenicdriver/terrain/features.py`
-  - decodes Terrain-RGB as:
-
-  \[
-  h=-10000+0.1(R\cdot256^2+G\cdot256+B)
-  \]
-
-  - computes terrain and vegetation features from aligned satellite/terrain tiles.
-- `scripts/modeling/export_prediction_heatmap.py`
-  - exports deterministic reports from prepared features;
-  - any union/join must reject incompatible source, preprocessing, model, grid, or region contracts.
-- `scripts/annotation/` and `src/scenicdriver/active_learning/`
-  - contain the canonical annotation and human-benchmark workflow; reuse it rather than creating a second labeling format.
-- `src/scenicdriver/scenic_scorer/active_evaluation.py`
-  - contains the canonical compound evaluation gates; extend or reuse those gates instead of inventing a parallel promotion system.
-- `data/README.md`
-  - remains the canonical data layout contract and must describe the final source-versioned layout.
-
-Before modifying exported symbols, use LSP references and migrate every caller. Do not leave compatibility aliases, deprecated wrappers, duplicate coordinate math, or dead Mapbox acquisition paths.
 
 ## Authoritative external sources
 
@@ -203,7 +145,7 @@ Never mix Mapbox and NAIP bytes under one source-blind cache key. Define output 
 - Route every remote catalog list, HEAD, GET, range GET, retry, and error response through one metered transport that reserves capacity before dispatch and records actual response bytes. A request attempt counts even when it fails; every retry counts separately; catalog and metadata traffic count; transferred bytes are bytes actually read from the response. Reserve the declared maximum range length before an indeterminate range request, reconcile after completion, and stop before dispatch when reservation would exceed any cap.
 - Do not let GDAL `/vsicurl` or `/vsis3` perform unobservable remote I/O. The preferred design is a controlled local range-cache/downloader or an explicitly proven interception proxy through which every GDAL operation passes; rasterio/GDAL then opens only the metered local/controlled source. A test must demonstrate that hidden HEAD, directory-listing, retry, and range operations cannot bypass counters. If enforceable interception cannot be proven, fail closed rather than claim runtime cap enforcement.
 - Enforce request, byte, disk, and cost caps during execution, not only during preflight. Rate-limit and bound concurrency. Retry only transient failures with capped exponential backoff and jitter. Never retry authentication, authorization, malformed-object, checksum, or cap failures.
-- This prompt grants no financial authorization and intentionally provides no numeric Requester Pays cap. Do not invent authorization. With neither a usable pinned non-billable catalog nor discovery authorization, stop at the verified `discovery_authorization_request.json` boundary. After discovery is authorized/completed but acquisition caps are absent, stop at the immutable execution plan, its SHA-256, conservative cost bound, and exact resume command. A real one-tile smoke and pilot become required only after their complete positive caps are supplied.
+- This design grants no financial authorization and provides no numeric Requester Pays cap; do not invent authorization. With neither a usable pinned non-billable catalog nor discovery authorization, stop at the verified `discovery_authorization_request.json` boundary. After discovery is authorized/completed but acquisition caps are absent, stop at the immutable execution plan, its SHA-256, conservative cost bound, and exact resume command. A real one-tile smoke and pilot become required only after their complete positive caps are supplied.
 - Emit request/byte/cost counters throughout execution without logging credentials or signed URLs.
 - Prefer execution near the source region when that materially reduces transfer cost, but do not add cloud infrastructure unless it reduces total complexity and is reproducible.
 - A terminal failure must leave a resumable, truthful manifest. Never mark incomplete tiles reusable.
@@ -214,7 +156,7 @@ Implement the smallest coherent architecture that satisfies the above contracts.
 
 ### 1. Decouple XYZ math from Mapbox
 
-Move provider-independent tile math out of `src/scenicdriver/data_pipeline/mapbox.py` into a provider-neutral module such as `src/scenicdriver/data_pipeline/web_mercator.py`.
+Keep provider-independent tile math in a provider-neutral module, `src/scenicdriver/data_pipeline/web_mercator.py`, separate from any acquisition provider.
 
 Required functions, names adjusted to repository convention:
 
@@ -565,29 +507,6 @@ Required focused coverage:
 
 Do not place live paid network calls in the test suite. After tests pass, run real source steps only at the applicable authorization boundary: discovery under discovery-only caps, one real tile under acquisition caps, then the bounded pilot under its complete immutable plan and caps.
 
-## Verification sequence
-
-At minimum:
-
-1. Always run focused unit/integration tests for each changed subsystem.
-2. Always run Ruff format/check only on changed Python files.
-3. Always run the existing focused inventory/scoring/export/evaluation/API/viewer tests affected by the cutover.
-4. Always run a synthetic end-to-end two-tile smoke with local fixtures.
-5. If a valid pinned non-billable catalog is locally available or discovery-only caps are authorized, run the planner-only Southern New England discovery/preflight and inspect counts, bounds, assets, operations, and costs. Otherwise, produce and verify the pre-discovery authorization package and stop network work there.
-6. After authorized discovery, verify the immutable acquisition plan and every available artifact SHA-256.
-7. Only when explicit acquisition caps authorize it, run one real capped tile acquisition.
-8. After step 7, validate that pair with `tile_inventory.py` and `compute_terrain_features()` and visually inspect satellite pixels, decoded DEM, orientation, and overlay alignment.
-9. Only when caps authorize the complete frozen acquisition frame, run the capped pilot. Do not run a partial frame as promotion evidence.
-10. After the pilot exists, build and freeze the annotation batch.
-11. Only after human labels exist, run source-shift evaluation and bounded adaptation.
-12. Only after a valid source-specific report exists, inspect its heatmap in the browser.
-13. Run route QA only when a compatible graph and score coverage exist.
-14. Always verify the active model registry hash before and after; it remains unchanged unless every promotion gate passed.
-15. If a durable S3 prefix is configured, upload required ignored data/run artifacts, verify remote length/checksum by independently reading the uploaded objects, and preserve a release manifest. If no durable prefix is configured, record `not_configured` plus local paths/hashes; local-only evidence is acceptable for implementation and authorization/annotation boundaries, but production activation and full acquisition completion are blocked until durable storage is configured and verified.
-16. Always confirm no temporary compute instance or acquisition process remains.
-
-At an authorization boundary, clearly label the result “implementation/preflight complete; network acquisition not authorized.” Do not present unit tests or a preflight package as completed data migration. Once authorization is present, exercise every newly authorized real source, processing, scoring, and browser step before claiming that corresponding phase complete.
-
 ## Artifacts
 
 Keep large/generated artifacts out of Git. A completed run must retain locally and, where configured, in durable S3:
@@ -625,19 +544,6 @@ release manifest and remote verification
 
 Every artifact must bind to exact inputs, commands, code commit, environment/lock identity, seeds, source objects, preprocessing contract, models, and hashes.
 
-## Git and documentation cutover
-
-Commit only source, configuration, tests, and concise canonical documentation. Do not commit imagery, DEMs, generated PNGs, prepared features, checkpoints, reports, caches, or credentials.
-
-Update:
-
-- `data/README.md` with the source-versioned root and provenance contract;
-- relevant setup/deployment docs with Requester Pays and cap requirements;
-- canonical commands for plan, execute, resume, pilot, score, evaluate, and export;
-- any beta artifact manifests only if a new artifact is actually activated and verified.
-
-Remove obsolete Mapbox acquisition code and documentation from active surfaces. Do not remove unrelated viewer basemaps or historical data records merely because they mention Mapbox; distinguish acquisition/training use from map display. Preserve immutable historical evidence, but do not retain executable legacy acquisition fallbacks.
-
 ## Stop and failure conditions
 
 Fail closed and preserve truthful evidence when any of these occur:
@@ -664,34 +570,3 @@ Fail closed and preserve truthful evidence when any of these occur:
 
 Do not substitute a smaller unrepresentative pilot, lower a gate, silently choose another product year, reuse stale Mapbox embeddings, or publish a mixed-source report to make the task appear successful.
 
-## Required final report
-
-Return a concise but complete report containing:
-
-1. architecture and files changed;
-2. exact source collections/products and why they were selected;
-3. exact source, boundary, preprocessing, model, and code hashes;
-4. exact plan/acquire/resume/score/evaluate/export commands;
-5. planned versus observed requests, bytes, storage, runtime, and cost;
-6. pilot coordinates/counts and geographic/scene/year distribution;
-7. raster QC and alignment evidence;
-8. human annotation counts, agreement, leakage audit, and split hashes;
-9. unchanged-model source-shift metrics;
-10. bounded candidate table with rejection reasons;
-11. calibration, regional/year/scene slices, distribution, and route evidence;
-12. retained candidate or explicit rejection;
-13. full-acquisition decision and exact reason;
-14. heatmap publication status and whether it is experimental;
-15. active registry before/after SHA-256 and checkpoint identity;
-16. S3 artifact URIs and independent verification results when durable storage is configured; otherwise the explicit `not_configured` status, local paths/hashes, and the resulting activation blocker;
-17. confirmation that no Mapbox acquisition occurred and no rented instance remains;
-18. unresolved risks;
-19. if data-limited, the exact next human annotation batch request.
-
-## Completion definition
-
-This task is complete only to the furthest authorized boundary. The unconditional implementation boundary requires a deterministic, tested, fail-closed NAIP/3DEP path, local-fixture smoke, verified registry state, and no live paid process. Because this prompt supplies no financial authorization, a cold checkout with no adequate pinned non-billable catalog must stop with a verified discovery-authorization package, conservative caps, and exact resume command. Authorized discovery must produce a pinned catalog and immutable acquisition plan/hash; absent acquisition caps, that plan is the next safe boundary. Once acquisition caps are supplied, completion additionally requires one real capped source pair and the complete bounded pilot when its frame is authorized. Human transition evidence is required when labels are available. Every reached phase needs an explicit keep/reject/blocked decision and hash-bound artifacts. Production activation or full-acquisition completion additionally requires every promotion gate plus configured, independently verified durable storage.
-
-A successful download, a passing test suite, or a rendered heatmap alone is not completion. Same downstream file shape is required. Same model semantics must be demonstrated, recalibrated, or explicitly rejected—not assumed.
-
-````

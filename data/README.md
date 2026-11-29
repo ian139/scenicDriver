@@ -182,10 +182,13 @@ loadable, even if the input SQLite file has changed. Retain old generation
 directories while their manifests or existing readers may still reference them.
 
 A deterministic per-report score sidecar sits beside the manifest as
-`<graph>.score.<report_signature>.z<zoom>.fb<fallback>.n<normalization>.json`
+`<graph>.score.<identity>.z<zoom>.fb<fallback>.n<normalization>.json`
 plus its `.bin` payload, and stores clamped scenic costs keyed by canonical edge
-rank. It is generated on first use and bound to exactly one report signature; it
-is not part of the content-addressed generation directory.
+rank. `<identity>` is a content digest of the report, graph, zoom, fallback, and
+normalization (see [Score sidecars](../docs/setup/deployment.md#score-sidecars)).
+Prebuilt sidecars ship in the beta artifact manifest; a missing sidecar on a
+read-only graph directory fails admission. It is not part of the
+content-addressed generation directory.
 
 
 ## Git Policy

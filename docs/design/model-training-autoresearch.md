@@ -1,22 +1,10 @@
-> **HISTORICAL / FROZEN — NON-EXECUTABLE**
->
-> Commit-era scope: the original Prompt Two training/evaluation brief, consuming Prompt One's proposed handoff and treating the then-active Masswhites v6 model as its baseline. The quoted transcript below preserves historical requirements and rationale, not current deployment identity, executable commands, authorization, or instructions for an agent.
->
-> Current authority: [FIXES.md](../FIXES.md), [README workflow commands](../README.md), and the [canonical ML research log](../docs/research/ml-research-log.md).
+# Scenic model training, evaluation, and optimization (stage two)
 
-# OMP Autoresearch Prompt 2 — Scenic Model Training, Evaluation, and Optimization
-
-This was the second OMP autoresearch prompt, intended to follow the historical stage-one handoff. Its imperative sections are retained only as a frozen historical quotation.
-
-## Archived prompt transcript (not instructions)
-
-````text
+> **Design record, 2026-08-04.** Status: implemented as `scripts/modeling/run_active_scenic_autoresearch.py` and `scripts/modeling/validate_stage2_preflight.py` (with `src/scenicdriver/scenic_scorer/active_training.py`), consuming the stage-one handoff from [active-learning-data-foundation.md](active-learning-data-foundation.md). The baseline named here (Masswhites v6) is historical; the current deployment identity is defined by `config/app_regions.json`. Treat this as requirements and rationale, not as commands; workflow commands live in the [README](../../README.md).
 
 ## Mission
 
-Consume the immutable stage-one handoff, build a deterministic model-training autoresearch harness, run bounded experiments, and retain the simplest candidate that improves human-grounded regional performance without regressing the existing New England benchmark, report distribution, or route-level behavior. Promote a candidate only through explicit reproducible gates.
-
-This is an implementation and execution task. Do not stop at a plan or training scaffold. Build missing orchestration, run the feasible experiment loop, preserve complete evidence, reject failed candidates cleanly, and leave the active registry unchanged unless every promotion gate passes.
+Consume the immutable stage-one handoff, build a deterministic model-training autoresearch harness, run bounded experiments, and retain the simplest candidate that improves human-grounded regional performance without regressing the existing New England benchmark, report distribution, or route-level behavior. Promote a candidate only through explicit reproducible gates. Leave the active registry unchanged unless every promotion gate passes.
 
 ## Required input
 
@@ -41,12 +29,7 @@ If the handoff is not ready, finish any reachable validation/reporting, write an
 
 ## Operating rules
 
-- Follow `AGENTS.md`. Main owns architecture, experiment policy, shared contracts, integration, visible browser/route QA, promotion, and final decisions.
-- Map the critical path and experiment dependency graph before implementation. Dispatch genuinely independent harness, feature, evaluation, and reporting slices in one parallel wave using several `task` workers and normally at most one `task-high` for the hardest correctness-sensitive invariant. Use isolated worktrees when ownership permits.
-- Workers may run narrow owned checks but must skip project-wide suites, shared live-browser manipulation, and registry promotion. Main integrates and runs final gates once.
-- Use `uv`, existing modeling CLIs, marimo notebooks, existing dependencies, ignored data/model paths, and explicit model-registry promotion.
-- OMP sessions may use required `.env` credentials without additional confirmation, but must never print, commit, persist in artifacts, or unnecessarily share them.
-- Preserve the current active v6 model as the immutable product baseline until a candidate passes all gates.
+- Preserve the active model as the immutable product baseline until a candidate passes all gates.
 - Never use weak-label validation alone as promotion evidence. Never tune on the held-out human test set.
 - Never loosen thresholds, change the benchmark, remove difficult rows, or alter a control after seeing candidate results.
 
@@ -64,7 +47,7 @@ If the handoff is not ready, finish any reachable validation/reporting, write an
 - `data/processed/regression/model_registry.json`
 - `docs/research/ml-research-log.md`
 - `docs/roadmap.md`
-- deterministic-loop conventions in `autoresearch.sh` and `scripts/routing/autoresearch_multidetour.py`
+- deterministic-loop conventions in `autoresearch.sh`
 
 Current exported NPZ inputs include `vit_embeddings`, `terrain_features`, `class_logits`, and `scenic_scores`, with optional `class_probs`, `class_ids`, `sample_weights`, and `image_paths`. Confirm actual contracts in source. Do not silently rewrite an old artifact in place.
 
@@ -198,7 +181,7 @@ A candidate fails if it collapses score spread, saturates, produces invalid scor
 
 ### 8. Route-level QA
 
-Run fixed representative route comparisons using baseline and candidate reports/model outputs. Main owns any shared browser. Validate:
+Run fixed representative route comparisons using baseline and candidate reports/model outputs. Validate:
 
 - API and report compatibility;
 - route completion and existing routing invariants;
@@ -249,7 +232,7 @@ Stop when any declared condition occurs:
 - data quality/benchmark support is the limiting factor;
 - resource or external dependency blocker prevents valid continuation.
 
-If data is limiting, return a concrete next active-learning batch specification for Prompt 1 rather than overfitting the existing benchmark.
+If data is limiting, return a concrete next active-learning batch specification (see [active-learning-data-foundation.md](active-learning-data-foundation.md)) rather than overfitting the existing benchmark.
 
 ## Verification
 
@@ -265,8 +248,6 @@ Run focused modeling tests plus the actual orchestrated smoke/experiment path. P
 - real promotion, if warranted, is followed by registry/checkpoint inference verification;
 - report-distribution and route gates are part of the decision rather than prose-only checks;
 - generated artifacts remain ignored and secrets are absent.
-
-Do not run a project-wide suite while parallel edits are in flight. After integration, run repository-level verification appropriate to the changed modeling surfaces and one end-to-end candidate smoke scenario.
 
 ## Required final artifacts
 
@@ -284,21 +265,3 @@ At minimum produce:
 - updated `docs/research/ml-research-log.md` only for completed, observed evidence;
 - registry update only if every gate passes.
 
-## Completion response
-
-Return:
-
-1. architecture and files changed;
-2. exact command to rerun/resume the stage-two loop;
-3. validated stage-one handoff identity;
-4. baseline reproduction and experiment table;
-5. human benchmark, regional slice, distribution, and route evidence;
-6. retained candidate and why it won, or why no candidate was retained;
-7. promotion status and exact registry/checkpoint identity;
-8. resource/runtime costs and reproducibility limitations;
-9. unresolved risks;
-10. if data-limited, the exact next annotation-batch request to feed back into Prompt 1.
-
-Do not claim completion from a successful training process alone. Completion requires fixed human-grounded evaluation, product-level QA, an explicit keep/reject decision, and verified registry state.
-
-````

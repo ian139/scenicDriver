@@ -26,7 +26,7 @@ flowchart TB
 
 ## Offline pipeline
 
-1. `scripts/ingest/` downloads or synchronizes satellite and Terrain-RGB tiles.
+1. `scripts/ingest/plan_active_learning_region.py` and `scripts/ingest/naip_3dep_workflow.py` plan and acquire source-versioned NAIP satellite and 3DEP-derived Terrain-RGB tiles; `scripts/ingest/s3_sync.sh` synchronizes them to S3.
 2. `src/scenicdriver/terrain/` and `src/scenicdriver/heuristics/` derive tile features and weak scenic labels.
 3. `scripts/annotation/` and `notebooks/annotate_scenic.mo.py` collect and reconcile human labels.
 4. `scripts/modeling/` and the marimo modeling notebooks export features, train regression candidates, evaluate them, and promote one checkpoint into the model registry.
@@ -59,6 +59,8 @@ At beta startup, required-preload mode validates and opens the configured graph,
 | `src/scenicdriver/route_planner/` | Graph representation, endpoint projection, route objectives, execution safety |
 | `config/app_regions.json` | Region bounds and active artifact paths |
 | `deploy/beta_artifacts.json` | Versioned release artifact identity, sizes, and digests |
+| `Dockerfile.beta-api` | Hosted API image (core dependencies only) |
+| `apps/new_england_north/Dockerfile` | Hosted frontend image (nginx, stamped static assets) |
 | `Dockerfile.remote-training` | Canonical CUDA training image |
 
 ## Artifact contract
@@ -75,8 +77,7 @@ The JSON deployment manifest is authoritative. `scripts/deploy/bootstrap_beta_ar
 
 ## Deployment topology
 
-The canonical runtime image is built from `Dockerfile.remote-training`; local
-development keeps direct uvicorn and static-server workflows.
+The hosted beta is the Compose topology in [`compose.beta.yml`](../../compose.beta.yml): the API image is built from `Dockerfile.beta-api` and the frontend image from `apps/new_england_north/Dockerfile`. `Dockerfile.remote-training` is the GPU training image only. Local development keeps direct uvicorn and static-server workflows.
 
 Credentials are runtime-only. Image builds contain source and dependencies, never datasets, model weights, generated reports, graphs, or tokens.
 
