@@ -8,6 +8,6 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "maplibre-gl": "3.6.2"
+    "maplibre-gl": "6.19.0"
   }
 }
