@@ -29,6 +29,7 @@ node_modules/
 *.key
 
 # Operator state and worktrees
+.claude/
 .todos/
 .worktrees/
 .cmux-vast/
