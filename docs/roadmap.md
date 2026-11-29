@@ -59,6 +59,7 @@ Carried over from the retired 2026-10 audit tracker; everything else from that a
 - **Duplicated `sys.path` bootstrap** in 29 files under `scripts/` — consolidate into one importable helper that respects the grouped-CLI layout.
 - **`autoresearch.sh` location/naming** at the repo root (it execs the Northeast Expanded routing benchmark).
 - **Brandkit worktree ownership** decision (`.worktrees/` is ignored; ownership is undecided).
+- **Embedding/prediction identity hashes are specified but not computed.** The `embedding_feature_sha256` and `prediction_report_sha256` manifest columns are carried through, but no code derives them ([design](design/open-data-naip-3dep-transition.md)).
 
 ### API (`src/scenicdriver/app_api/main.py`)
 

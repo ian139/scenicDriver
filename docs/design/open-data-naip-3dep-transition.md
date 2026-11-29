@@ -309,20 +309,9 @@ acquisition_tile_identity
   + exact satellite and terrain output SHA-256
   + source contract SHA-256
   + preprocessing contract SHA-256
-
-embedding_feature_identity
-  = acquisition_tile_identity
-  + classifier preprocessing identity
-  + classifier checkpoint SHA-256
-  + terrain feature schema/version
-
-prediction_report_identity
-  = embedding_feature_identity
-  + regression checkpoint SHA-256
-  + calibration type/config/artifact SHA-256
-  + score schema version
-  + label schema/version
 ```
+
+Only `acquisition_tile_identity` is implemented (`source_contracts.py`). Not implemented: the downstream embedding-feature identity (acquisition tile + classifier preprocessing/checkpoint SHA-256 + terrain feature schema/version) and prediction-report identity (embedding-feature identity + regression checkpoint, calibration type/config/artifact SHA-256, score and label schema versions). Manifests carry the `embedding_feature_sha256` and `prediction_report_sha256` columns, but no code computes these hashes.
 
 Update `source_identity`, `tile_identity`, feature cache keys, prepared-dataset identity, report identity, and model registry records according to those layers. Any mismatch at a layer must recompute that layer and every downstream layer rather than reacquire valid upstream bytes unnecessarily. Add a negative test proving Mapbox-derived embeddings cannot be reused for NAIP bytes at the same `(z, x, y)` and path shape. Add another proving two calibration artifacts cannot collide.
 

@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Containers run as non-root with digest-pinned base images.
   - The S3 lifecycle rule follows the source-versioned raw layout.
   - Production-unused helpers (and their tests) removed.
+  - Unused `EmbeddingFeatureIdentity` and `PredictionReportIdentity` removed
+    from `source_contracts.py`; only `AcquisitionTileIdentity` remains.
 
 ## [2026-10-06]
 

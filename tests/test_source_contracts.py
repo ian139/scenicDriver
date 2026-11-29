@@ -9,8 +9,6 @@ import pytest
 
 from scenicdriver.data_pipeline.source_contracts import (
     AcquisitionTileIdentity,
-    EmbeddingFeatureIdentity,
-    PredictionReportIdentity,
     SourceAsset,
     compute_acquisition_tile_identity,
 )
@@ -74,39 +72,6 @@ def sample_acquisition(**overrides) -> AcquisitionTileIdentity:
     return compute_acquisition_tile_identity(**values)
 
 
-def sample_embedding(
-    acquisition: AcquisitionTileIdentity | None = None, **overrides
-) -> EmbeddingFeatureIdentity:
-    values = {
-        "classifier_preprocessing_sha256": "6" * 64,
-        "classifier_checkpoint_sha256": "7" * 64,
-        "terrain_feature_schema": "scenic-terrain-features",
-        "terrain_feature_version": "3",
-    }
-    values.update(overrides)
-    return EmbeddingFeatureIdentity(
-        acquisition_tile_sha256=(acquisition or sample_acquisition()).sha256(),
-        **values,
-    )
-
-
-def sample_report(
-    embedding: EmbeddingFeatureIdentity | None = None, **overrides
-) -> PredictionReportIdentity:
-    values = {
-        "regression_checkpoint_sha256": "8" * 64,
-        "calibration_type": "isotonic",
-        "calibration_config_sha256": "9" * 64,
-        "calibration_artifact_sha256": "a" * 64,
-        "score_schema_version": "3",
-        "label_schema_version": "2",
-    }
-    values.update(overrides)
-    return PredictionReportIdentity(
-        embedding_feature_sha256=(embedding or sample_embedding()).sha256(), **values
-    )
-
-
 def test_deterministic_round_trips():
     asset = sample_source_asset()
     asset_dict = asset.to_dict()
@@ -118,16 +83,6 @@ def test_deterministic_round_trips():
     acq_rt = AcquisitionTileIdentity.from_dict(acq_tile.to_dict())
     assert acq_tile == acq_rt
     assert acq_tile.sha256() == acq_rt.sha256()
-
-    embed_feat = sample_embedding(acq_tile)
-    embed_rt = EmbeddingFeatureIdentity.from_dict(embed_feat.to_dict())
-    assert embed_feat == embed_rt
-    assert embed_feat.sha256() == embed_rt.sha256()
-
-    pred_report = sample_report(embed_feat)
-    pred_rt = PredictionReportIdentity.from_dict(pred_report.to_dict())
-    assert pred_report == pred_rt
-    assert pred_report.sha256() == pred_rt.sha256()
 
 
 def test_field_validation():
@@ -263,25 +218,6 @@ def test_layered_identities_change_only_at_the_affected_layer():
     assert acquisition.sha256() != changed_terrain.sha256()
     assert acquisition.sha256() != changed_preprocessing.sha256()
 
-    embedding = sample_embedding(acquisition)
-    changed_classifier = sample_embedding(
-        acquisition, classifier_checkpoint_sha256="e" * 64
-    )
-    changed_terrain_schema = sample_embedding(acquisition, terrain_feature_version="4")
-    assert embedding.sha256() != changed_classifier.sha256()
-    assert embedding.sha256() != changed_terrain_schema.sha256()
-
-    report = sample_report(embedding)
-    changed_regression = sample_report(embedding, regression_checkpoint_sha256="f" * 64)
-    changed_calibration = sample_report(embedding, calibration_artifact_sha256="0" * 64)
-    changed_score_schema = sample_report(embedding, score_schema_version="4")
-    assert (
-        report.embedding_feature_sha256 == changed_regression.embedding_feature_sha256
-    )
-    assert report.sha256() != changed_regression.sha256()
-    assert report.sha256() != changed_calibration.sha256()
-    assert report.sha256() != changed_score_schema.sha256()
-
 
 def test_acquisition_identity_rejects_incomplete_or_non_hash_inputs():
     data = sample_acquisition().to_dict()
@@ -291,15 +227,6 @@ def test_acquisition_identity_rejects_incomplete_or_non_hash_inputs():
 
     with pytest.raises(ValueError, match="target_grid_sha256"):
         sample_acquisition(target_grid_sha256="not-a-hash")
-
-
-def test_prediction_identity_distinguishes_calibration_config_and_artifact():
-    embedding = sample_embedding()
-    report = sample_report(embedding)
-    changed_config = sample_report(embedding, calibration_config_sha256="b" * 64)
-    changed_artifact = sample_report(embedding, calibration_artifact_sha256="c" * 64)
-    assert report.sha256() != changed_config.sha256()
-    assert report.sha256() != changed_artifact.sha256()
 
 
 def _canonical_sha256(payload: dict) -> str:
@@ -414,11 +341,6 @@ def test_source_asset_rejects_non_canonical_json_band_contract(band_contract):
         (sample_acquisition, "terrain_output_sha256"),
         (sample_acquisition, "source_contract_sha256"),
         (sample_acquisition, "preprocessing_contract_sha256"),
-        (sample_embedding, "classifier_preprocessing_sha256"),
-        (sample_embedding, "classifier_checkpoint_sha256"),
-        (sample_report, "regression_checkpoint_sha256"),
-        (sample_report, "calibration_config_sha256"),
-        (sample_report, "calibration_artifact_sha256"),
     ],
 )
 def test_mandatory_identity_hashes_reject_none(factory, field_name):
@@ -429,8 +351,6 @@ def test_mandatory_identity_hashes_reject_none(factory, field_name):
 @pytest.mark.parametrize(
     "identity_cls,sample,field_name",
     [
-        (EmbeddingFeatureIdentity, sample_embedding, "acquisition_tile_sha256"),
-        (PredictionReportIdentity, sample_report, "embedding_feature_sha256"),
         (AcquisitionTileIdentity, sample_acquisition, "source_contract_sha256"),
     ],
 )
