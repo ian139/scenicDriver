@@ -97,7 +97,6 @@ flowchart LR
 Reuse the geometry and coordinate primitives rather than creating new Web Mercator math:
 
 - `scenicdriver.data_pipeline.region_planning.enumerate_land_tiles`
-- `scenicdriver.data_pipeline.region_planning.enumerate_polygon_tiles`
 - `scenicdriver.data_pipeline.web_mercator.tile_bounds_wgs84`
 - `scenicdriver.data_pipeline.web_mercator.tile_transform_web_mercator`
 

@@ -12,7 +12,7 @@ from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
 from scenicdriver.route_planner.cost import CostWeights, ScenicCostFunction
 from scenicdriver.route_planner.graph import Edge, Node, RoadGraph
 from scenicdriver.route_planner.planner import ScenicRoutePlanner
-from scenicdriver.route_planner.service import apply_tile_scores_to_graph
+from scenicdriver.route_planner.service import _apply_tile_scores_to_graph_native
 
 
 def test_graph_bidirectional_edges() -> None:
@@ -1297,7 +1297,7 @@ def test_tile_scores_apply_to_repeated_midpoint_tile_edges_and_fallback() -> Non
 
     zoom = 4
     tile_x, tile_y = lat_lon_to_tile(0.1, 0.05, zoom)
-    matched, total = apply_tile_scores_to_graph(
+    matched, total = _apply_tile_scores_to_graph_native(
         graph,
         {(zoom, tile_x, tile_y): 7.25},
         zoom=zoom,
@@ -2448,7 +2448,7 @@ def test_scenic_score_application_invalidates_cost_ratio_cache() -> None:
 
     zoom = 4
     tile_x, tile_y = lat_lon_to_tile(0.05, 0.0, zoom)
-    matched, total = apply_tile_scores_to_graph(
+    matched, total = _apply_tile_scores_to_graph_native(
         graph,
         {(zoom, tile_x, tile_y): 8.0},
         zoom=zoom,
@@ -3790,24 +3790,26 @@ def test_compiled_csr_cache_invalidates_on_graph_stamp_and_cost_signature() -> N
     assert planner._compiled_builtin_path(
         graph.get_node("S"), graph.get_node("G"), cost
     )
-    first_topology = planner._csr_topology_cache
-    first_data = next(iter(planner._csr_data_cache.values()))
+    first_topology = ScenicRoutePlanner._CSR_TOPOLOGY_CACHE
+    first_data = next(iter(ScenicRoutePlanner._CSR_DATA_CACHE.values()))
 
     cost.scenic_weight = 0.8
     assert planner._compiled_builtin_path(
         graph.get_node("S"), graph.get_node("G"), cost
     )
     second_data = next(
-        item for item in planner._csr_data_cache.values() if item.signature[0] == 0.8
+        item
+        for item in ScenicRoutePlanner._CSR_DATA_CACHE.values()
+        if item.signature[0] == 0.8
     )
-    assert planner._csr_topology_cache is first_topology
+    assert ScenicRoutePlanner._CSR_TOPOLOGY_CACHE is first_topology
     assert second_data is not first_data
 
     edge.scenic_score = 9.0
     assert planner._compiled_builtin_path(
         graph.get_node("S"), graph.get_node("G"), cost
     )
-    assert planner._csr_topology_cache is not first_topology
+    assert ScenicRoutePlanner._CSR_TOPOLOGY_CACHE is not first_topology
 
 
 def test_scenic_shortcut_skips_resource_solver_when_unconstrained_is_feasible(

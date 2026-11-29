@@ -9,7 +9,6 @@ import os
 import secrets
 import shutil
 import sqlite3
-import tempfile
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -86,9 +85,8 @@ class ContribRepo:
 
     Each mutation commits all affected rows together; SQLite rolls back incomplete
     transactions on close or process interruption. Legacy contributor CSVs are
-    imported only at initialization, then ignored. ``export_csvs`` creates explicit
-    snapshots, not live storage. External source/QA CSVs are indexed in SQLite and
-    refreshed only when their file identity changes.
+    imported only at initialization, then ignored. External source/QA CSVs are
+    indexed in SQLite and refreshed only when their file identity changes.
     """
 
     def __init__(self, cfg: ContribConfig | None = None):
@@ -297,69 +295,6 @@ class ContribRepo:
             (kind, fingerprint, int(has_region)),
         )
         return has_region
-
-    def export_csvs(self) -> dict[str, Path]:
-        """Export all five legacy-shaped CSV snapshots from one read transaction."""
-        exports = [
-            (
-                "profiles",
-                self.profiles_path,
-                DEFAULT_PROFILE_COLUMNS,
-                "SELECT * FROM profiles ORDER BY rowid",
-            ),
-            (
-                "pending",
-                self.pending_path,
-                DEFAULT_LABEL_COLUMNS,
-                "SELECT * FROM annotations WHERE status='pending' ORDER BY rowid",
-            ),
-            (
-                "approved",
-                self.approved_path,
-                DEFAULT_LABEL_COLUMNS,
-                "SELECT * FROM annotations WHERE status='approved' ORDER BY rowid",
-            ),
-            (
-                "events",
-                self.events_path,
-                EVENT_COLUMNS,
-                "SELECT * FROM events ORDER BY rowid",
-            ),
-            (
-                "tasks",
-                self.tasks_path,
-                TASK_COLUMNS,
-                "SELECT * FROM issued_tasks ORDER BY rowid",
-            ),
-        ]
-        staged = []
-        try:
-            with self._transaction() as connection:
-                for _, path, columns, query in exports:
-                    records = [dict(row) for row in connection.execute(query)]
-                    if "skip" in columns:
-                        for record in records:
-                            record["skip"] = bool(record["skip"])
-                    with tempfile.NamedTemporaryFile(
-                        mode="w",
-                        encoding="utf-8",
-                        newline="",
-                        dir=path.parent,
-                        prefix=".contrib-export-",
-                        delete=False,
-                    ) as stream:
-                        staged.append((Path(stream.name), path))
-                        pd.DataFrame(records, columns=columns).to_csv(
-                            stream, index=False
-                        )
-                        stream.flush()
-                        os.fsync(stream.fileno())
-            for temporary, path in staged:
-                os.replace(temporary, path)
-        finally:
-            for temporary, _ in staged:
-                temporary.unlink(missing_ok=True)
-        return {name: path for name, path, _, _ in exports}
 
     @staticmethod
     def _now() -> str:

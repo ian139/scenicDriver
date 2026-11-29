@@ -27,7 +27,6 @@ from scenicdriver.route_planner.cancellation import (
 from scenicdriver.route_planner.supervisor import (
     PreloadedRouteSupervisor,
     SupervisorError,
-    get_preload_marker,
 )
 
 # Module-level state is observed by the persistent worker child.  It is *not*
@@ -70,10 +69,6 @@ def _job_uncooperative(deadline) -> None:
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     while True:
         time.sleep(0.05)
-
-
-def _job_get_marker(deadline) -> Any:
-    return get_preload_marker()
 
 
 def _job_return_pid(deadline) -> int:
@@ -665,13 +660,6 @@ def test_supervisor_persists_after_timeout_and_handles_subsequent_request() -> N
         assert sup.health()["alive"]
         result = sup.run_job(_job_success, "after-timeout", deadline_seconds=5.0)
     assert result["token"] == "after-timeout"
-
-
-def test_inherited_preload_marker_visible_to_child() -> None:
-    marker = {"loaded": True, "graph": "tiny"}
-    with PreloadedRouteSupervisor.start(preload_marker=marker) as sup:
-        result = sup.run_job(_job_get_marker, deadline_seconds=5.0)
-    assert result == marker
 
 
 def test_child_exception_propagation() -> None:

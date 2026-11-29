@@ -19,7 +19,14 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from scenicdriver.app_api.contrib_repo import ContribConfig, ContribRepo
+from scenicdriver.app_api.contrib_repo import (
+    DEFAULT_LABEL_COLUMNS,
+    DEFAULT_PROFILE_COLUMNS,
+    EVENT_COLUMNS,
+    TASK_COLUMNS,
+    ContribConfig,
+    ContribRepo,
+)
 from scenicdriver.route_planner.cancellation import (
     RoutingCancelled,
     RoutingDeadline,
@@ -831,8 +838,52 @@ def _label_body(payload):
     return {key: value for key, value in payload.items() if key != "contributor_id"}
 
 
+def _export_legacy_csvs(repo):
+    """Write the five legacy-shaped CSVs that ``ContribRepo`` imports at init."""
+    exports = [
+        (
+            "profiles",
+            repo.profiles_path,
+            DEFAULT_PROFILE_COLUMNS,
+            "SELECT * FROM profiles ORDER BY rowid",
+        ),
+        (
+            "pending",
+            repo.pending_path,
+            DEFAULT_LABEL_COLUMNS,
+            "SELECT * FROM annotations WHERE status='pending' ORDER BY rowid",
+        ),
+        (
+            "approved",
+            repo.approved_path,
+            DEFAULT_LABEL_COLUMNS,
+            "SELECT * FROM annotations WHERE status='approved' ORDER BY rowid",
+        ),
+        (
+            "events",
+            repo.events_path,
+            EVENT_COLUMNS,
+            "SELECT * FROM events ORDER BY rowid",
+        ),
+        (
+            "tasks",
+            repo.tasks_path,
+            TASK_COLUMNS,
+            "SELECT * FROM issued_tasks ORDER BY rowid",
+        ),
+    ]
+    with repo._transaction() as connection:
+        for _, path, columns, query in exports:
+            records = [dict(row) for row in connection.execute(query)]
+            if "skip" in columns:
+                for record in records:
+                    record["skip"] = bool(record["skip"])
+            pd.DataFrame(records, columns=columns).to_csv(path, index=False)
+    return {name: path for name, path, _, _ in exports}
+
+
 def _contrib_csv(repo, path):
-    repo.export_csvs()
+    _export_legacy_csvs(repo)
     return pd.read_csv(path)
 
 
@@ -1617,7 +1668,7 @@ def test_contrib_legacy_csv_migration_is_once_and_enforces_bindings(
     repo.submit_label(pending)
     issued = _contrib_payload(repo, contributor_id)
     expected_profile = repo.get_profile(contributor_id)
-    exports = repo.export_csvs()
+    exports = _export_legacy_csvs(repo)
     root = tmp_path / "legacy"
     root.mkdir()
     for path in exports.values():
@@ -1673,7 +1724,7 @@ def test_contrib_legacy_csv_migration_is_once_and_enforces_bindings(
     assert reopened.run_qa_promotion(min_agreement=0.5)["promoted"] == 1
     assert reopened.get_profile(contributor_id)["agreement_score"] == 0.75
     assert reopened.submit_label(issued)["status"] == "pending"
-    assert reopened.export_csvs()["approved"].exists()
+    assert _export_legacy_csvs(reopened)["approved"].exists()
 
 
 def test_contrib_interleaved_wal_readers_and_row_writes(contrib_repo, monkeypatch):
@@ -1688,7 +1739,7 @@ def test_contrib_interleaved_wal_readers_and_row_writes(contrib_repo, monkeypatc
         repo.run_qa_promotion()["promoted"] == 1
     )  # Prime both external input indexes.
     next_a = _contrib_payload(repo, first["contributor_id"])
-    snapshots = repo.export_csvs()
+    snapshots = _export_legacy_csvs(repo)
     before = {path: path.read_bytes() for path in snapshots.values()}
 
     def forbidden(*args, **kwargs):
@@ -1771,7 +1822,7 @@ def test_contrib_migration_failure_can_restart(contrib_repo):
 
     repo = contrib_repo
     profile, token = repo.create_profile("Migration")
-    repo.export_csvs()
+    _export_legacy_csvs(repo)
     profiles = pd.read_csv(repo.profiles_path)
     pd.concat([profiles, profiles]).to_csv(repo.profiles_path, index=False)
     repo.db_path.unlink()
@@ -2975,7 +3026,6 @@ def test_route_supervisor_starts_after_preload_and_closes_on_lifespan_exit(
         assert app.state.route_supervisor is not None
 
     assert len(starts) == 1
-    assert starts[0]["preload_marker"] is diagnostics
     assert starts[0]["default_deadline_seconds"] is None
     assert starts[0]["default_grace_seconds"] == 0.5
     assert len(closed) == 1

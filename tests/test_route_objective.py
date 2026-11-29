@@ -7,7 +7,6 @@ from scenicdriver.route_planner.cost import (
     clamp_scenic_score,
     combined_utility,
     compare_path_evaluations,
-    distance_weighted_scenic_score,
     duration_component,
     evaluate_path,
     normalize_scenic_score,
@@ -33,13 +32,7 @@ def edge(
     )
 
 
-def test_distance_weighting_clamps_scores_and_normalizes_stably() -> None:
-    path = [edge("a", 2.0, -4.0), edge("b", 1.0, 20.0)]
-
-    assert distance_weighted_scenic_score(path) == pytest.approx(10.0 / 3.0)
-    assert distance_weighted_scenic_score(
-        [edge("a", 4.0, -4.0), edge("b", 2.0, 20.0)]
-    ) == pytest.approx(distance_weighted_scenic_score(path))
+def test_scenic_score_clamping_and_normalization() -> None:
     assert clamp_scenic_score(-1) == 0.0
     assert clamp_scenic_score(12) == 10.0
     assert normalize_scenic_score(5) == pytest.approx(0.5)
@@ -92,15 +85,11 @@ def test_invalid_objective_inputs_are_rejected() -> None:
         duration_component(1.0, 1.0, 0.9)
     with pytest.raises(ValueError):
         combined_utility(1.1, 2.0, 1.0, 1.0, 0.5)
-    with pytest.raises(ValueError):
-        distance_weighted_scenic_score([edge("bad", -1.0, 5.0)])
 
 
 def test_finite_but_overflowing_aggregates_are_rejected() -> None:
     huge = edge("huge", 1e308, 10.0)
 
-    with pytest.raises(ValueError):
-        distance_weighted_scenic_score([huge])
     with pytest.raises(ValueError):
         evaluate_path([huge], q=1.0, kappa=1.0, fastest_duration_minutes=1e308)
     with pytest.raises(ValueError):

@@ -73,8 +73,6 @@ from .cancellation import (
     SharedCancelFlag,
 )
 
-_PRELOAD_MARKER: Any = None
-
 _FRAME_HEADER = struct.Struct("!Q")
 # Largest pickled message accepted in either direction.
 _MAX_FRAME_BYTES = 512 * 1024 * 1024
@@ -96,16 +94,6 @@ _GUARDIAN_RESPONSE_SECONDS = 0.5
 # How long a job without a deadline waits for the previous worker's guardian
 # to finish reaping it before giving up.
 _UNRESOLVED_REAP_GRACE_SECONDS = 1.0
-
-
-def get_preload_marker() -> Any:
-    """Return the marker set by the preloader in the supervisor process."""
-    return _PRELOAD_MARKER
-
-
-def _set_preload_marker(value: Any) -> None:
-    global _PRELOAD_MARKER
-    _PRELOAD_MARKER = value
 
 
 @dataclass(frozen=True)
@@ -1009,7 +997,6 @@ class _WorkerHandle:
 def _supervisor_entry(
     sock: socket.socket,
     peer_sock: socket.socket,
-    preload_marker: Any,
     cancel_flag: SharedCancelFlag,
     owner_pid: int,
 ) -> None:
@@ -1021,7 +1008,6 @@ def _supervisor_entry(
     """
     signal.signal(signal.SIGTERM, _raise_shutdown)
     peer_sock.close()
-    _set_preload_marker(preload_marker)
     channel = _FramedChannel(sock)
     worker = _WorkerHandle(
         multiprocessing.get_context("fork"),
@@ -1108,8 +1094,8 @@ class PreloadedRouteSupervisor:
 
     Example::
 
-        marker = preload_route_assets("graph.geojson")
-        with PreloadedRouteSupervisor.start(preload_marker=marker) as sup:
+        preload_route_assets("graph.geojson")
+        with PreloadedRouteSupervisor.start() as sup:
             result = sup.run_job(plan_routes, request)
 
     On non-POSIX platforms ``start`` raises ``SupervisorError``.
@@ -1135,7 +1121,6 @@ class PreloadedRouteSupervisor:
     def start(
         cls,
         *,
-        preload_marker: Any = None,
         default_deadline_seconds: float | None = 60.0,
         default_grace_seconds: float = 2.0,
         start_timeout: float = 30.0,
@@ -1155,7 +1140,7 @@ class PreloadedRouteSupervisor:
         owner_pid = os.getpid()
         proc = ctx.Process(
             target=_supervisor_entry,
-            args=(child_sock, parent_sock, preload_marker, cancel_flag, owner_pid),
+            args=(child_sock, parent_sock, cancel_flag, owner_pid),
             daemon=False,
         )
         proc.start()

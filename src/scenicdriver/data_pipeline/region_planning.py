@@ -445,16 +445,6 @@ def _iter_land_tile_chunks(
         yield xs, ys, center_on_land, intersection_area, tile_area
 
 
-def enumerate_polygon_tiles(
-    polygon: Any, zoom: int = 14, threshold: float = 0.05
-) -> list[tuple[int, int]]:
-    """Enumerate tiles admitted by equal-area land intersection."""
-    return [
-        record["coord"]
-        for record in enumerate_land_tiles(polygon, zoom=zoom, threshold=threshold)
-    ]
-
-
 def _enumerate_jurisdiction_land_tiles(
     state_lands: list[tuple[str, BaseGeometry]],
     zoom: int,

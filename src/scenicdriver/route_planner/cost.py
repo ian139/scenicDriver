@@ -150,33 +150,6 @@ def _edge_id(edge: object, position: int) -> str:
     return str(value)
 
 
-def distance_weighted_scenic_score(path: object) -> float:
-    """Return ``sum(distance * clamp(score)) / sum(distance)`` for ``path``.
-
-    Empty and zero-distance paths have score ``0``.  Malformed edge values are
-    rejected rather than silently changing the optimization objective.
-    """
-    try:
-        edges = tuple(path)  # type: ignore[arg-type]
-    except TypeError as exc:
-        raise ValueError("path must be an iterable of edges") from exc
-    total_distance = 0.0
-    weighted_score = 0.0
-    for edge in edges:
-        distance = _edge_distance(edge)
-        score = clamp_scenic_score(_edge_value(edge, "scenic_score"))
-        weighted_edge_score = _checked_product(
-            distance, score, "distance-weighted scenic score"
-        )
-        total_distance = _checked_add(total_distance, distance, "total distance")
-        weighted_score = _checked_add(
-            weighted_score, weighted_edge_score, "weighted scenic score"
-        )
-    if total_distance == 0.0:
-        return 0.0
-    return weighted_score / total_distance
-
-
 def duration_component(
     duration_minutes: object,
     fastest_duration_minutes: object,
