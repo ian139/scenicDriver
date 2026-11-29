@@ -478,8 +478,6 @@ class ScenicRoutePlanner:
         self._active_reverse_snapshot: _ReversePredecessorSnapshot | None = None
 
         self._fastest_path_cache = type(self)._FASTEST_PATH_SHARED_CACHE
-        self._csr_topology_cache = type(self)._CSR_TOPOLOGY_CACHE
-        self._csr_data_cache = type(self)._CSR_DATA_CACHE
         self._last_endpoint_access_request: _EndpointAccessRequest | None = None
 
     def _make_fastest_cost_function(self) -> ScenicCostFunction:
@@ -812,13 +810,9 @@ class ScenicRoutePlanner:
             if cached is not None:
                 if cached.graph is graph and cached.stamp == stamp:
                     if graph._heuristic_cache_stamp() == stamp:
-                        self._csr_topology_cache = cached
-                        self._csr_data_cache = cls._CSR_DATA_CACHE
                         return cached
                 cls._CSR_TOPOLOGY_CACHE = None
                 cls._CSR_DATA_CACHE.clear()
-                self._csr_topology_cache = None
-                self._csr_data_cache = cls._CSR_DATA_CACHE
         topology = self._build_csr_topology(owner=graph)
         with cls._SHARED_CACHE_LOCK:
             if topology is not None:
@@ -832,8 +826,6 @@ class ScenicRoutePlanner:
                 else:
                     cls._CSR_DATA_CACHE.clear()
                     cls._CSR_TOPOLOGY_CACHE = topology
-                self._csr_topology_cache = topology
-            self._csr_data_cache = cls._CSR_DATA_CACHE
         return topology
 
     @staticmethod
@@ -925,7 +917,6 @@ class ScenicRoutePlanner:
         cls = type(self)
         with cls._SHARED_CACHE_LOCK:
             data_cache = cls._CSR_DATA_CACHE
-            self._csr_data_cache = data_cache
             cached = data_cache.get(key)
             if cached is not None:
                 if (
@@ -968,7 +959,6 @@ class ScenicRoutePlanner:
                 data_cache.move_to_end(key)
                 while len(data_cache) > self._CSR_DATA_CACHE_CAPACITY:
                     data_cache.popitem(last=False)
-            self._csr_data_cache = data_cache
         return result
 
     def _compiled_duration_tie_path(

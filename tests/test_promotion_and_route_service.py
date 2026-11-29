@@ -218,7 +218,14 @@ def test_route_request_serializes_only_applied_settings() -> None:
         "tile_score_fallback": None,
         "max_snap_distance_km": None,
     }
-    request = route_service.RouteRequest.from_dict(payload)
+    request = route_service.RouteRequest(
+        graph_geojson="graph.geojson",
+        start=(42.0, -72.0),
+        end=(42.1, -72.0),
+        avoid_highways=True,
+        max_detour_factor=1.5,
+        include_baseline=False,
+    )
     assert request.to_dict() == payload
     assert set(vars(request)) == set(payload)
 
@@ -497,7 +504,7 @@ def test_route_request_rejects_nonfinite_and_out_of_contract_values(
     }
     payload[field] = value
     with pytest.raises(ValueError):
-        route_service.RouteRequest.from_dict(payload)
+        route_service.RouteRequest(**payload)
 
 
 def test_route_request_snap_limit_serializes_and_validates() -> None:
@@ -509,7 +516,7 @@ def test_route_request_snap_limit_serializes_and_validates() -> None:
     )
     payload = request.to_dict()
     assert payload["max_snap_distance_km"] == pytest.approx(1.25)
-    restored = route_service.RouteRequest.from_dict(payload)
+    restored = route_service.RouteRequest(**payload)
     assert restored.max_snap_distance_km == pytest.approx(1.25)
 
     for value in (float("nan"), float("inf"), -1.0):
@@ -1290,7 +1297,7 @@ def test_apply_tile_scores_rejects_nonfinite_inputs_before_mutation(
             score_map.clear()
 
     with pytest.raises(ValueError):
-        route_service.apply_tile_scores_to_graph(
+        route_service._apply_tile_scores_to_graph_native(
             graph, score_map, zoom=14, fallback=fallback
         )
 

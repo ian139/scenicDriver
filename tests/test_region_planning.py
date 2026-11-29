@@ -13,7 +13,6 @@ from scenicdriver.data_pipeline import region_planning
 from scenicdriver.data_pipeline.region_planning import (
     enumerate_bbox_tiles,
     enumerate_land_tiles,
-    enumerate_polygon_tiles,
     parse_and_validate_region_spec,
     parse_geojson_geometry,
     project_geometry_to_5070,
@@ -118,7 +117,7 @@ def test_parse_geojson_geometry_multipolygons_disjoint() -> None:
         [[-71.5, 42.5], [-71.4, 42.5], [-71.4, 42.6], [-71.5, 42.6], [-71.5, 42.5]],
         [[-70.5, 43.5], [-70.4, 43.5], [-70.4, 43.6], [-70.5, 43.6], [-70.5, 43.5]],
     ]
-    tiles = enumerate_polygon_tiles(disjoint, zoom=14)
+    tiles = enumerate_land_tiles(disjoint, zoom=14)
     assert len(tiles) >= 2
 
 

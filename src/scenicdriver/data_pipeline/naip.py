@@ -6,7 +6,6 @@ import hashlib
 import json
 import re
 from collections.abc import Sequence
-from decimal import Decimal
 from typing import Any
 
 from .source_contracts import SourceAsset
@@ -45,81 +44,6 @@ ALLOWED_STATES = {
 EXPECTED_COLLECTION = "naip-visualization"
 EXPECTED_BUCKET = "naip-visualization"
 EXPECTED_REGION = "us-west-2"
-EXPECTED_REQUESTER_PAYS = True
-
-
-def create_discovery_authorization_request(
-    states: Sequence[str] | None = None,
-    per_asset_bytes: int = 268435456,
-) -> dict[str, Any]:
-    """Return a deterministic discovery-authorization request artifact for NAIP S3 access."""
-    target_states = sorted(list(set(s.lower() for s in (states or ALLOWED_STATES))))
-
-    proposed_operations = []
-    for state in target_states:
-        proposed_operations.append(
-            {
-                "provider": "usda_naip",
-                "collection": EXPECTED_COLLECTION,
-                "bucket": EXPECTED_BUCKET,
-                "operation": "s3:ListBucket",
-                "prefix": f"{state}/",
-                "target": "catalog_index",
-                "requests": 1,
-                "reserved_bytes": per_asset_bytes,
-                "requester_pays": EXPECTED_REQUESTER_PAYS,
-            }
-        )
-        proposed_operations.append(
-            {
-                "provider": "usda_naip",
-                "collection": EXPECTED_COLLECTION,
-                "bucket": EXPECTED_BUCKET,
-                "operation": "s3:GetObject",
-                "key": f"{state}/manifest.json",
-                "prefix": f"{state}/",
-                "target": "catalog_manifest",
-                "requests": 1,
-                "reserved_bytes": per_asset_bytes,
-                "requester_pays": EXPECTED_REQUESTER_PAYS,
-            }
-        )
-
-    total_requests = len(proposed_operations)
-    total_bytes = sum(op["reserved_bytes"] for op in proposed_operations)
-
-    req_cost = Decimal("0.0000004") * Decimal(total_requests)
-    gb_transferred = Decimal(total_bytes) / Decimal(1073741824)
-    trans_cost = Decimal("0.09") * gb_transferred
-    total_cost = req_cost + trans_cost
-    max_spend_usd = f"{total_cost:.6f}"
-
-    return {
-        "provider": "usda_naip",
-        "collection": EXPECTED_COLLECTION,
-        "bucket": EXPECTED_BUCKET,
-        "region": EXPECTED_REGION,
-        "requester_pays": EXPECTED_REQUESTER_PAYS,
-        "target_states": target_states,
-        "proposed_operations": proposed_operations,
-        "per_operation_byte_reservation": per_asset_bytes,
-        "required_authorization": {
-            "currency": "USD",
-            "max_requests": total_requests,
-            "max_transfer_bytes": total_bytes,
-            "max_local_bytes": total_bytes,
-            "max_spend_usd": max_spend_usd,
-            "allow_requester_pays": True,
-        },
-        "caps": {
-            "max_requests": total_requests,
-            "max_transfer_bytes": total_bytes,
-            "max_spend_usd": max_spend_usd,
-            "allow_requester_pays": True,
-        },
-        "has_secrets": False,
-        "secrets_present": False,
-    }
 
 
 def calculate_intersection_area(geom1: Any, geom2: Any) -> float:
@@ -459,17 +383,3 @@ class NaipAdapter:
         contributor_order = [asset.asset_id for asset in ordered_assets]
 
         return ordered_assets, contributor_order
-
-
-def select_naip_assets(
-    catalog_data: dict[str, Any] | str | None,
-    state: str,
-    vintage: int | Sequence[int] | None = None,
-    target_geometry: Any = None,
-) -> tuple[list[SourceAsset], list[str]] | dict[str, Any]:
-    """Helper function to select NAIP assets or return discovery authorization if catalog is absent."""
-    if catalog_data is None:
-        return create_discovery_authorization_request()
-
-    adapter = NaipAdapter(catalog_data)
-    return adapter.select_assets(state, vintage, target_geometry)

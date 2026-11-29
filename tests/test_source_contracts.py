@@ -13,8 +13,6 @@ from scenicdriver.data_pipeline.source_contracts import (
     PredictionReportIdentity,
     SourceAsset,
     compute_acquisition_tile_identity,
-    compute_embedding_feature_identity,
-    compute_prediction_report_identity,
 )
 
 
@@ -86,8 +84,9 @@ def sample_embedding(
         "terrain_feature_version": "3",
     }
     values.update(overrides)
-    return compute_embedding_feature_identity(
-        acquisition or sample_acquisition(), **values
+    return EmbeddingFeatureIdentity(
+        acquisition_tile_sha256=(acquisition or sample_acquisition()).sha256(),
+        **values,
     )
 
 
@@ -103,7 +102,9 @@ def sample_report(
         "label_schema_version": "2",
     }
     values.update(overrides)
-    return compute_prediction_report_identity(embedding or sample_embedding(), **values)
+    return PredictionReportIdentity(
+        embedding_feature_sha256=(embedding or sample_embedding()).sha256(), **values
+    )
 
 
 def test_deterministic_round_trips():

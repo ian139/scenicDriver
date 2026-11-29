@@ -160,48 +160,6 @@ class RouteRequest:
             self.include_baseline, field_name="include_baseline"
         )
 
-    @classmethod
-    def from_dict(cls, payload: dict[str, Any]) -> RouteRequest:
-        if "graph_geojson" not in payload:
-            raise ValueError("Missing required field: graph_geojson")
-        if "start" not in payload:
-            raise ValueError("Missing required field: start")
-        if "end" not in payload:
-            raise ValueError("Missing required field: end")
-
-        return cls(
-            graph_geojson=str(payload["graph_geojson"]),
-            start=_parse_point(payload["start"], field_name="start"),
-            end=_parse_point(payload["end"], field_name="end"),
-            avoid_highways=_parse_bool(
-                payload.get("avoid_highways", _DEFAULT_AVOID_HIGHWAYS),
-                field_name="avoid_highways",
-            ),
-            max_detour_factor=float(
-                payload.get("max_detour_factor", _DEFAULT_MAX_DETOUR_FACTOR)
-            ),
-            include_baseline=_parse_bool(
-                payload.get("include_baseline", _DEFAULT_INCLUDE_BASELINE),
-                field_name="include_baseline",
-            ),
-            tile_scores_json=str(payload["tile_scores_json"])
-            if payload.get("tile_scores_json") is not None
-            else None,
-            tile_score_zoom=int(payload["tile_score_zoom"])
-            if payload.get("tile_score_zoom") is not None
-            else None,
-            tile_score_fallback=(
-                float(payload["tile_score_fallback"])
-                if payload.get("tile_score_fallback") is not None
-                else None
-            ),
-            max_snap_distance_km=(
-                float(payload["max_snap_distance_km"])
-                if payload.get("max_snap_distance_km") is not None
-                else None
-            ),
-        )
-
     def to_dict(self) -> dict[str, Any]:
         return {
             "graph_geojson": self.graph_geojson,
@@ -1423,32 +1381,6 @@ def route_to_feature(
         "properties": properties,
         "geometry": {"type": "LineString", "coordinates": coords},
     }
-
-
-def apply_tile_scores_to_graph(
-    graph: RoadGraph,
-    score_map: Mapping[tuple[int, int, int], float],
-    *,
-    zoom: int,
-    fallback: float | None,
-    deadline: RoutingDeadline | None = None,
-) -> tuple[int, int]:
-    """Apply tile scores in-place for direct callers.
-
-    The service request path uses the same native materialization routine on
-    its exclusively owned graph variant.  This helper intentionally retains
-    the historical mutating behavior for callers that opt into it.
-    All present report scores and the fallback must be finite; invalid inputs
-    are rejected before changing any edges.
-    """
-
-    return _apply_tile_scores_to_graph_native(
-        graph,
-        score_map,
-        zoom=zoom,
-        fallback=fallback,
-        deadline=deadline,
-    )
 
 
 def _load_graph(

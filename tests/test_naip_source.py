@@ -8,13 +8,10 @@ import unittest
 from typing import Any
 
 from scenicdriver.data_pipeline.naip import (
-    ALLOWED_STATES,
     CatalogValidationError,
     CrossStateSubstitutionError,
     NaipAdapter,
     SourceAsset,
-    create_discovery_authorization_request,
-    select_naip_assets,
     validate_catalog_data,
 )
 
@@ -199,36 +196,6 @@ class TestNaipSourceAdapter(unittest.TestCase):
         self.assertEqual(actual_keys, expected_keys)
         self.assertEqual(contributors, [s.asset_id for s in selected])
 
-    def test_no_snapshot_authorization_artifact(self) -> None:
-        auth_req = select_naip_assets(catalog_data=None, state="ct")
-        self.assertIsInstance(auth_req, dict)
-        assert isinstance(auth_req, dict)
-
-        self.assertEqual(auth_req["provider"], "usda_naip")
-        self.assertEqual(auth_req["collection"], "naip-visualization")
-        self.assertEqual(auth_req["bucket"], "naip-visualization")
-        self.assertEqual(auth_req["region"], "us-west-2")
-        self.assertTrue(auth_req["requester_pays"])
-
-        states = auth_req["target_states"]
-        self.assertEqual(states, sorted(ALLOWED_STATES))
-
-        proposed = auth_req["proposed_operations"]
-        prefixes = [op["prefix"] for op in proposed]
-        self.assertIn("ct/", prefixes)
-        self.assertIn("ri/", prefixes)
-        self.assertIn("ma/", prefixes)
-
-        req_auth = auth_req["required_authorization"]
-        self.assertIsInstance(req_auth["max_requests"], int)
-        self.assertGreater(req_auth["max_requests"], 0)
-        self.assertIsInstance(req_auth["max_transfer_bytes"], int)
-        self.assertGreater(req_auth["max_transfer_bytes"], 0)
-        self.assertIsInstance(req_auth["max_spend_usd"], str)
-        self.assertTrue(req_auth["allow_requester_pays"])
-
-        self.assertFalse(auth_req["secrets_present"])
-
     def test_secret_free_identities(self) -> None:
         ct_asset = _make_ct_asset()
         cat = _make_valid_catalog([ct_asset])
@@ -249,9 +216,6 @@ class TestNaipSourceAdapter(unittest.TestCase):
 
         for asset in selected:
             _check_no_secrets(asset.to_dict())
-
-        auth_req = create_discovery_authorization_request()
-        _check_no_secrets(auth_req)
 
     def test_source_asset_serialization(self) -> None:
         asset = SourceAsset(

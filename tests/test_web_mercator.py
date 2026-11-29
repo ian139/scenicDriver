@@ -21,7 +21,7 @@ from scenicdriver.data_pipeline.web_mercator import (
     tile_transform_web_mercator,
 )
 from scenicdriver.route_planner.graph import Edge, Node, RoadGraph
-from scenicdriver.route_planner.service import apply_tile_scores_to_graph
+from scenicdriver.route_planner.service import _apply_tile_scores_to_graph_native
 
 
 def test_lat_lon_to_tile_known_values():
@@ -245,7 +245,7 @@ def test_target_grid_constructor_rejects_bool_and_string_derived_values(key):
 
 
 def test_route_tile_matching_integration():
-    # Build simple RoadGraph and test apply_tile_scores_to_graph with neutral lat_lon_to_tile
+    # Build simple RoadGraph and test _apply_tile_scores_to_graph_native with neutral lat_lon_to_tile
     graph = RoadGraph()
     graph.add_node(Node(id="n1", lat=42.3601, lon=-71.0589))
     graph.add_node(Node(id="n2", lat=42.3610, lon=-71.0580))
@@ -278,7 +278,7 @@ def test_route_tile_matching_integration():
     score_map = {(14, tx, ty): 9.5}
 
     # Out of coverage without fallback leaves e2 unchanged
-    matched, total = apply_tile_scores_to_graph(
+    matched, total = _apply_tile_scores_to_graph_native(
         graph, score_map, zoom=14, fallback=None
     )
     assert matched == 1
@@ -287,7 +287,9 @@ def test_route_tile_matching_integration():
     assert graph.edges["e2"].scenic_score == 3.0
 
     # Out of coverage with fallback applies fallback score to e2
-    matched, total = apply_tile_scores_to_graph(graph, score_map, zoom=14, fallback=1.5)
+    matched, total = _apply_tile_scores_to_graph_native(
+        graph, score_map, zoom=14, fallback=1.5
+    )
     assert matched == 1
     assert total == 2
     assert graph.edges["e1"].scenic_score == 9.5

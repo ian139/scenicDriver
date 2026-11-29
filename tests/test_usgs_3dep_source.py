@@ -13,7 +13,6 @@ from scenicdriver.data_pipeline.usgs_3dep import (
     CatalogValidationError,
     MetadataValidationError,
     ResolutionValidationError,
-    USGS3DEPAdapter,
     WeakIdentityError,
     load_hash_pinned_catalog,
     validate_3dep_record,
@@ -217,51 +216,8 @@ def test_missing_crs_datum_nodata_units_rejection():
         validate_3dep_record(rec)
 
 
-def test_deterministic_region_selection():
-    """Test spatial bounding box filtering and deterministic asset ordering."""
-    rec1 = _make_valid_record(
-        "USGS_13_n42w072", min_lon=-72.0, min_lat=41.0, max_lon=-71.0, max_lat=42.0
-    )
-    rec2 = _make_valid_record(
-        "USGS_13_n43w072", min_lon=-72.0, min_lat=42.0, max_lon=-71.0, max_lat=43.0
-    )
-    rec3 = _make_valid_record(
-        "USGS_13_n44w072", min_lon=-72.0, min_lat=43.0, max_lon=-71.0, max_lat=44.0
-    )
-
-    # Pass in unsorted order
-    adapter = USGS3DEPAdapter(catalog_records=[rec3, rec1, rec2])
-
-    # Region matching rec1 and rec2 only (min_lon, min_lat, max_lon, max_lat)
-    selected = adapter.select_assets_for_region((-71.5, 41.5, -71.2, 42.5))
-    assert len(selected) == 2
-    assert [a.asset_id for a in selected] == ["USGS_13_n42w072", "USGS_13_n43w072"]
-
-    # Region matching rec1 only
-    selected_1 = adapter.select_assets_for_region((-71.9, 41.1, -71.1, 41.9))
-    assert len(selected_1) == 1
-    assert selected_1[0].asset_id == "USGS_13_n42w072"
-
-
-def test_authorization_boundary_and_hash_pinning(tmp_path: Path):
-    """Test pre-discovery authorization request generation and hash-pinned catalog loading."""
-    # Absent catalog adapter emits discovery authorization payload without network calls
-    adapter_empty = USGS3DEPAdapter()
-    assert not adapter_empty.is_catalog_available()
-    auth_req = adapter_empty.get_discovery_authorization_request(
-        target_bbox=(-72.0, 41.0, -71.0, 42.0)
-    )
-
-    assert auth_req["authorization_type"] == "discovery_authorization_request"
-    assert auth_req["network_call_made"] is False
-    assert auth_req["provider"] == "USGS"
-    assert auth_req["collection"] == "USGS_3DEP_13"
-    assert "sha256" in auth_req
-    assert len(auth_req["sha256"]) == 64
-    assert isinstance(auth_req["required_authorization"]["max_requests"], int)
-    assert auth_req["required_authorization"]["max_requests"] > 0
-    assert auth_req["required_authorization"]["allow_requester_pays"] is False
-
+def test_hash_pinned_catalog_loading(tmp_path: Path):
+    """Test hash-pinned catalog loading."""
     # Save catalog to file and test hash-pinning
     catalog_content = json.dumps({"records": [_make_valid_record()]}).encode("utf-8")
     cat_file = tmp_path / "catalog.json"

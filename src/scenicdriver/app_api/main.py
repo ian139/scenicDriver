@@ -888,7 +888,6 @@ async def _api_lifespan(app: FastAPI):
     if any(item.get("route_planning") is not False for item in _configured_regions()):
         try:
             app.state.route_supervisor = PreloadedRouteSupervisor.start(
-                preload_marker=preload_diagnostics,
                 default_deadline_seconds=None,
                 default_grace_seconds=0.5,
             )

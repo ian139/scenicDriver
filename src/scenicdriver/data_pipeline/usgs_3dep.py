@@ -2,7 +2,7 @@
 
 Fail-closed adapter over hash-pinned local exports of the official 3DEP ImageServer catalog.
 Consumes local catalog JSON exports, validates 1/3-arc-second records, and emits SourceAsset
-instances or pre-discovery authorization requests.
+instances.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import hashlib
 import json
 import math
 import re
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -164,104 +163,6 @@ def load_hash_pinned_catalog(
         )
 
     return records, computed_sha256
-
-
-def create_discovery_authorization_request(
-    target_bbox: tuple[float, float, float, float] | None = None,
-    details: dict[str, Any] | None = None,
-    per_asset_bytes: int = 268435456,
-) -> dict[str, Any]:
-    """Emit deterministic discovery authorization request payload without making network calls."""
-    target_geo = None
-    if target_bbox:
-        min_lon, min_lat, max_lon, max_lat = target_bbox
-        target_geo = {
-            "type": "Polygon",
-            "coordinates": [
-                [
-                    [min_lon, min_lat],
-                    [max_lon, min_lat],
-                    [max_lon, max_lat],
-                    [min_lon, max_lat],
-                    [min_lon, min_lat],
-                ]
-            ],
-        }
-
-    planned_prefixes = ["StagedProducts/Elevation/13/TIFF/current/"]
-    proposed_operations = []
-    for prefix in planned_prefixes:
-        proposed_operations.append(
-            {
-                "provider": "usgs",
-                "collection": "USGS_3DEP_13",
-                "bucket": "prd-tnm",
-                "operation": "s3:ListBucket",
-                "prefix": prefix,
-                "target": "catalog_index",
-                "requests": 1,
-                "reserved_bytes": per_asset_bytes,
-                "requester_pays": False,
-            }
-        )
-        proposed_operations.append(
-            {
-                "provider": "usgs",
-                "collection": "USGS_3DEP_13",
-                "bucket": "prd-tnm",
-                "operation": "s3:GetObject",
-                "key": f"{prefix}catalog_index.json",
-                "prefix": prefix,
-                "target": "catalog_snapshot",
-                "requests": 1,
-                "reserved_bytes": per_asset_bytes,
-                "requester_pays": False,
-            }
-        )
-
-    total_requests = len(proposed_operations)
-    total_bytes = sum(op["reserved_bytes"] for op in proposed_operations)
-
-    req_cost = Decimal("0.0000004") * Decimal(total_requests)
-    gb_transferred = Decimal(total_bytes) / Decimal(1073741824)
-    trans_cost = Decimal("0.09") * gb_transferred
-    total_cost = req_cost + trans_cost
-    max_spend_usd = f"{total_cost:.6f}"
-
-    payload: dict[str, Any] = {
-        "authorization_type": "discovery_authorization_request",
-        "version": "1.0",
-        "provider": "USGS",
-        "collection": "USGS_3DEP_13",
-        "target_geometry": target_geo,
-        "target_bbox": list(target_bbox) if target_bbox else None,
-        "planned_prefixes": planned_prefixes,
-        "planned_operations": proposed_operations,
-        "per_operation_byte_reservation": per_asset_bytes,
-        "caps": {
-            "max_requests": total_requests,
-            "max_bytes": total_bytes,
-            "max_cost_usd": max_spend_usd,
-            "allow_requester_pays": False,
-        },
-        "required_authorization": {
-            "currency": "USD",
-            "max_requests": total_requests,
-            "max_transfer_bytes": total_bytes,
-            "max_spend_usd": max_spend_usd,
-            "allow_requester_pays": False,
-        },
-        "rate_card_source": "USGS 3DEP Public Domain / S3 Index 2026",
-        "resume_command": "python -m scenicdriver.data_pipeline.usgs_3dep --catalog-path <path> --expected-sha256 <sha256>",
-        "network_call_made": False,
-        "details": details or {},
-    }
-
-    canonical_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode(
-        "utf-8"
-    )
-    payload["sha256"] = hashlib.sha256(canonical_bytes).hexdigest()
-    return payload
 
 
 def extract_resolution(record: dict[str, Any]) -> tuple[float, float]:
@@ -517,82 +418,3 @@ def validate_3dep_record(record: dict[str, Any]) -> SourceAsset:
         accept_ranges=True,
         footprint_geojson=footprint_str,
     )
-
-
-class USGS3DEPAdapter:
-    """Fail-closed adapter for USGS 3DEP ImageServer catalog exports."""
-
-    def __init__(
-        self,
-        catalog_path: Path | str | None = None,
-        catalog_records: list[dict[str, Any]] | None = None,
-        expected_sha256: str | None = None,
-    ) -> None:
-        self.catalog_path = Path(catalog_path) if catalog_path else None
-        self.expected_sha256 = expected_sha256
-        self.catalog_records: list[dict[str, Any]] | None = catalog_records
-        self.catalog_sha256: str | None = None
-
-        if self.catalog_path and self.catalog_records is None:
-            self._load_catalog()
-
-    def _load_catalog(self) -> None:
-        if not self.catalog_path:
-            return
-        records, sha256_val = load_hash_pinned_catalog(
-            self.catalog_path, self.expected_sha256
-        )
-        self.catalog_records = records
-        self.catalog_sha256 = sha256_val
-
-    def is_catalog_available(self) -> bool:
-        """Return True if local catalog is loaded and validated."""
-        return self.catalog_records is not None
-
-    def get_discovery_authorization_request(
-        self, target_bbox: tuple[float, float, float, float] | None = None
-    ) -> dict[str, Any]:
-        """Emit deterministic pre-discovery authorization request."""
-        details = {}
-        if self.catalog_path:
-            details["catalog_path"] = str(self.catalog_path)
-        if self.expected_sha256:
-            details["expected_sha256"] = self.expected_sha256
-        return create_discovery_authorization_request(target_bbox, details)
-
-    def select_assets_for_region(
-        self, target_bbox: tuple[float, float, float, float]
-    ) -> list[SourceAsset]:
-        """Select intersecting 3DEP assets for target bounding box (min_lat, min_lon, max_lat, max_lon).
-
-        Fail-closed if local catalog is absent or invalid.
-        """
-        if not self.is_catalog_available() or self.catalog_records is None:
-            raise CatalogNotFoundError(
-                "No valid local hash-pinned 3DEP catalog available"
-            )
-
-        min_lon, min_lat, max_lon, max_lat = target_bbox
-        if min_lon >= max_lon or min_lat >= max_lat:
-            raise ValueError(f"Invalid bounding box coordinates: {target_bbox}")
-
-        matched_assets: list[SourceAsset] = []
-        for record in self.catalog_records:
-            asset = validate_3dep_record(record)
-            r_min_lon, r_min_lat, r_max_lon, r_max_lat = parse_footprint_bounds(
-                asset.footprint_geojson
-                or record.get("footprint_geojson")
-                or record.get("footprint")
-            )
-
-            # Spatial intersection check (lon/lat standard)
-            if (
-                r_min_lon < max_lon
-                and r_max_lon > min_lon
-                and r_min_lat < max_lat
-                and r_max_lat > min_lat
-            ):
-                matched_assets.append(asset)
-        # Sort deterministically by asset_id
-        matched_assets.sort(key=lambda a: (a.asset_id, a.canonical_uri))
-        return matched_assets
