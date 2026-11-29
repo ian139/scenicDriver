@@ -9,6 +9,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Repository hygiene pass: notes merged into `docs/`, audit tracker retired into
   `docs/roadmap.md`, ruff format + import sorting enforced in CI.
+- Second hygiene pass:
+  - `archive/` removed; the unused `compare_active_models.py` and
+    `reproduce_active_baseline.py` scripts and the `train.mo.py` hub notebook
+    removed.
+  - Containers run as non-root with digest-pinned base images.
+  - The S3 lifecycle rule follows the source-versioned raw layout.
+  - Production-unused helpers (and their tests) removed.
 
 ## [2026-10-06]
 

@@ -24,7 +24,6 @@ MAINTENANCE_ROOTS = (
     "apps/new_england_north",
     "deploy",
     "docs",
-    "archive",
     "config",
     ".github",
 )

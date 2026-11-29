@@ -24,7 +24,7 @@ Existing contracts that stage one preserves:
 - Weak labels: `data/raw/labels.csv`; manual labels: `data/raw/labels_human.csv`
 - Mixed-label builder: `scripts/modeling/build_mixed_labels.py`
 - Benchmark builders: `scripts/annotation/build_human_benchmark.py` and `build_overlap_batch.py`
-- Tile acquisition: `scripts/ingest/naip_3dep_workflow.py` and `scripts/ingest/plan_active_learning_region.py`, with the canonical `raw/images/{satellite|terrain}/z{zoom}/{region}/{x}_{y}.png` layout
+- Tile acquisition: `scripts/ingest/naip_3dep_workflow.py` and `scripts/ingest/plan_active_learning_region.py`, with the canonical `raw/sources/naip_3dep_v1/images/{satellite|terrain}/z14/{region}/{x}_{y}.png` layout
 - Active model registry: `data/processed/regression/model_registry.json`
 - Current promoted checkpoint is the immutable baseline; stage one must never change the active registry pointer.
 
