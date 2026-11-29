@@ -7,16 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
-- Web viewer redesign: light "liquid glass" maps UI — floating sidebar on
-  desktop, collapsible bottom sheet on mobile, route comparison as a side card /
-  bottom sheet, iOS-style switch and slider, start/end route markers with cased
-  route lines, and route fitting that keeps routes clear of the panel.
+- Web viewer redesign, map-first after AP Transit: full-width bottom dock with
+  side-by-side From/To fields, detour and avoid-highways controls and a route
+  summary; round floating menu and zoom buttons; Route Details sheet (side card
+  on desktop, bottom sheet on phones); glowing scenic route line and markers.
 - Basemap switched to OpenFreeMap "liberty" vector tiles (no API key); CARTO
   raster tiles now return an "API KEY REQUIRED" watermark. Scenic heatmap now
   renders beneath basemap labels.
-- Web viewer dark mode follows the OS colour scheme: smoked-glass UI and the
-  OpenFreeMap "dark" basemap, switched live without losing heatmap or routes.
-  Heatmap opacity lowered from 0.78 to 0.6 so the basemap reads through.
+- Web viewer dark mode follows the OS colour scheme, including the OpenFreeMap
+  "dark" basemap, switched live without losing heatmap or routes. Heatmap
+  opacity lowered from 0.78 to 0.6 so the basemap reads through.
 - Repository hygiene pass: notes merged into `docs/`, audit tracker retired into
   `docs/roadmap.md`, ruff format + import sorting enforced in CI.
 

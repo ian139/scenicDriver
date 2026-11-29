@@ -62,8 +62,7 @@ function makeRouteOutputHarness() {
     ROUTE_SCENIC: "route-scenic",
     ROUTE_ENDPOINT_SOURCE: "route-endpoint-source",
     ROUTE_ENDPOINT_CONNECTORS: "route-endpoint-connectors",
-    ROUTE_BASELINE_CASING: "route-baseline-casing",
-    ROUTE_SCENIC_CASING: "route-scenic-casing",
+    ROUTE_SCENIC_GLOW: "route-scenic-glow",
     ROUTE_MARKER_SOURCE: "route-marker-source",
     ROUTE_MARKERS: "route-markers",
   };
@@ -578,8 +577,7 @@ function makeRouteHarness() {
     ROUTE_SCENIC: "route-scenic",
     ROUTE_ENDPOINT_SOURCE: "route-endpoint-source",
     ROUTE_ENDPOINT_CONNECTORS: "route-endpoint-connectors",
-    ROUTE_BASELINE_CASING: "route-baseline-casing",
-    ROUTE_SCENIC_CASING: "route-scenic-casing",
+    ROUTE_SCENIC_GLOW: "route-scenic-glow",
     ROUTE_MARKER_SOURCE: "route-marker-source",
     ROUTE_MARKERS: "route-markers",
     map,
@@ -636,8 +634,31 @@ test("route rendering preserves long road geometry and installs separate endpoin
       },
     },
   ]);
-  assert.equal(harness.layers.size, 6);
-  assert.equal(harness.layers.get("route-endpoint-connectors").paint["line-color"], "#d97706");
+  assert.equal(harness.layers.size, 5);
+  assert.equal(harness.layers.has("route-baseline-casing"), false);
+  assert.deepEqual(
+    Array.from(harness.layers.keys()).slice(0, 3),
+    ["route-baseline", "route-scenic-glow", "route-scenic"]
+  );
+  const glow = harness.layers.get("route-scenic-glow").paint;
+  assert.equal(glow["line-color"], "#22c55e");
+  assert.equal(glow["line-width"], 14);
+  assert.equal(glow["line-opacity"], 0.28);
+  assert.equal(glow["line-blur"], 8);
+  const scenicPaint = harness.layers.get("route-scenic").paint;
+  assert.equal(scenicPaint["line-color"], "#22c55e");
+  assert.equal(scenicPaint["line-width"], 4.5);
+  const baselinePaint = harness.layers.get("route-baseline").paint;
+  assert.equal(baselinePaint["line-color"], "#94a3b8");
+  assert.equal(baselinePaint["line-width"], 3);
+  assert.deepEqual(Array.from(baselinePaint["line-dasharray"]), [1.2, 1.8]);
+  const markerPaint = harness.layers.get("route-markers").paint;
+  assert.equal(markerPaint["circle-radius"], 6);
+  assert.equal(markerPaint["circle-stroke-width"], 3);
+  assert.deepEqual(JSON.parse(JSON.stringify(markerPaint["circle-color"])), ["case", ["==", ["get", "marker_kind"], "start"], "#22c55e", "#ffffff"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(markerPaint["circle-stroke-color"])), ["case", ["==", ["get", "marker_kind"], "start"], "#ffffff", "#0b0d0c"]);
+  assert.equal(harness.layers.get("route-endpoint-connectors").paint["line-width"], 2);
+  assert.equal(harness.layers.get("route-endpoint-connectors").paint["line-color"], "#f59e0b");
   const markers = harness.sources.get("route-marker-source").data.features;
   assert.deepEqual(Array.from(markers, (f) => f.properties.marker_kind), ["start", "end"]);
   assert.deepEqual(Array.from(markers[1].geometry.coordinates), [-75.197, 40.043]);
@@ -1476,7 +1497,7 @@ test("a color-scheme change swaps the basemap and keeps heatmap and route layers
   const ids = style.layers.map((layer) => layer.id);
   assert.equal(ids[0], "light-bg");
   assert.ok(ids.indexOf("scenic-heatmap-fill") < ids.indexOf("light-labels"));
-  for (const id of ["route-baseline-casing", "route-baseline", "route-scenic-casing", "route-scenic", "route-markers"]) {
+  for (const id of ["route-baseline", "route-scenic-glow", "route-scenic", "route-markers"]) {
     assert.ok(ids.indexOf(id) > ids.indexOf("light-labels"), id);
   }
   for (const id of ["scenic-heatmap-source", "route-source", "route-marker-source", "base"]) {
@@ -1599,4 +1620,37 @@ test("late clipboard completion cannot replace the pending share label", async (
   harness.pending[1].resolve(routeResponse({ geojson: makeRouteGeojson() }));
   await second;
   harness.context.clearRoute();
+});
+
+test("route comparison fills the dock summary and clearRoute hides it", () => {
+  const harness = makeStartupHarness();
+  const { context, element } = harness;
+  const summary = element("dockSummary");
+  summary.hidden = true;
+  context.renderRouteComparison({
+    routes: {
+      scenic: {
+        total_distance_km: 512.34, estimated_duration_minutes: 406.2,
+        raw_scenic_score: 7.419, normalized_scenic_score: 0.7,
+      },
+      baseline: {
+        total_distance_km: 480.04, estimated_duration_minutes: 380.4,
+        raw_scenic_score: 5.1, normalized_scenic_score: 0.5,
+      },
+    },
+    diagnostics: {},
+  });
+  assert.equal(summary.hidden, false);
+  assert.equal(element("dockScenicDistance").textContent, "512.3 km");
+  assert.equal(element("dockScenicMeta").textContent, "406 min · 7.42 scenic");
+  assert.equal(element("dockBaselineDistance").textContent, "480.0 km");
+  assert.equal(element("dockBaselineMeta").textContent, "380 min · 5.10 scenic");
+  context.renderRouteComparison({
+    routes: { scenic: { total_distance_km: 10, estimated_duration_minutes: 12, raw_scenic_score: 3 } },
+    diagnostics: {},
+  });
+  assert.equal(element("dockBaselineDistance").textContent, "--");
+  assert.equal(element("dockBaselineMeta").textContent, "--");
+  context.clearRoute();
+  assert.equal(summary.hidden, true);
 });

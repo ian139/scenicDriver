@@ -46,8 +46,7 @@ const ROUTE_BASELINE = "route-baseline";
 const ROUTE_SCENIC = "route-scenic";
 const ROUTE_ENDPOINT_SOURCE = "route-endpoint-source";
 const ROUTE_ENDPOINT_CONNECTORS = "route-endpoint-connectors";
-const ROUTE_BASELINE_CASING = "route-baseline-casing";
-const ROUTE_SCENIC_CASING = "route-scenic-casing";
+const ROUTE_SCENIC_GLOW = "route-scenic-glow";
 const ROUTE_MARKER_SOURCE = "route-marker-source";
 const ROUTE_MARKERS = "route-markers";
 const BASEMAP_STYLE_URLS = {
@@ -58,7 +57,7 @@ const APP_SOURCE_IDS = new Set([
   HEATMAP_SOURCE, ROUTE_SOURCE, ROUTE_ENDPOINT_SOURCE, ROUTE_MARKER_SOURCE,
 ]);
 const APP_LAYER_IDS = new Set([
-  HEATMAP_FILL, ROUTE_BASELINE_CASING, ROUTE_BASELINE, ROUTE_SCENIC_CASING, ROUTE_SCENIC,
+  HEATMAP_FILL, ROUTE_BASELINE, ROUTE_SCENIC_GLOW, ROUTE_SCENIC,
   ROUTE_ENDPOINT_CONNECTORS, ROUTE_MARKERS,
 ]);
 const DARK_SCHEME_QUERY = "(prefers-color-scheme: dark)";
@@ -172,7 +171,12 @@ const el = {
   noBetterRouteReason: document.getElementById("noBetterRouteReason"),
   shareRouteBtn: document.getElementById("shareRouteBtn"),
   closeRouteDialogBtn: document.getElementById("closeRouteDialogBtn"),
-  sheetToggle: document.getElementById("sheetToggle"),
+  dockSummary: document.getElementById("dockSummary"),
+  dockScenicDistance: document.getElementById("dockScenicDistance"),
+  dockScenicMeta: document.getElementById("dockScenicMeta"),
+  dockBaselineDistance: document.getElementById("dockBaselineDistance"),
+  dockBaselineMeta: document.getElementById("dockBaselineMeta"),
+  openRouteDetails: document.getElementById("openRouteDetails"),
   controlPanel: document.getElementById("controlPanel"),
 };
 let routeRequestSequence = 0;
@@ -529,16 +533,12 @@ function boundsForGeojson(geojson) {
   return bounds;
 }
 
-// Keep fitted routes clear of the floating panel: a left sidebar on desktop,
-// a bottom sheet on mobile.
+// Keep fitted routes clear of the bottom dock that spans the full width.
 function routeFitPadding() {
   const panel = el.controlPanel?.getBoundingClientRect?.();
-  if (window.innerWidth > 760) {
-    const left = panel ? Math.round(panel.right) + 48 : 440;
-    return { top: 64, right: 80, bottom: 72, left };
-  }
-  const bottom = panel ? Math.round(window.innerHeight - panel.top) + 28 : 340;
-  return { top: 84, right: 36, bottom, left: 36 };
+  const bottom = panel ? Math.round(window.innerHeight - panel.top) + 40 : 300;
+  if (window.innerWidth < 760) return { top: 72, right: 32, bottom, left: 32 };
+  return { top: 80, right: 72, bottom, left: 72 };
 }
 
 function fitToGeojson(geojson, options = {}) {
@@ -715,7 +715,7 @@ function routeLayer(filterKind, color, width, opacity) {
     "line-opacity": opacity,
   };
   if (filterKind === "baseline") {
-    paint["line-dasharray"] = [1.5, 1.6];
+    paint["line-dasharray"] = [1.2, 1.8];
   }
   return {
     id: filterKind === "scenic" ? ROUTE_SCENIC : ROUTE_BASELINE,
@@ -726,14 +726,19 @@ function routeLayer(filterKind, color, width, opacity) {
     paint,
   };
 }
-function routeCasingLayer(filterKind, width, opacity) {
+function routeScenicGlowLayer() {
   return {
-    id: filterKind === "scenic" ? ROUTE_SCENIC_CASING : ROUTE_BASELINE_CASING,
+    id: ROUTE_SCENIC_GLOW,
     type: "line",
     source: ROUTE_SOURCE,
-    filter: ["==", ["get", "route_kind"], filterKind],
+    filter: ["==", ["get", "route_kind"], "scenic"],
     layout: { "line-join": "round", "line-cap": "round" },
-    paint: { "line-color": "#ffffff", "line-width": width, "line-opacity": opacity },
+    paint: {
+      "line-color": "#22c55e",
+      "line-width": 14,
+      "line-opacity": 0.28,
+      "line-blur": 8,
+    },
   };
 }
 function routeEndpointConnectorLayer() {
@@ -743,9 +748,9 @@ function routeEndpointConnectorLayer() {
     source: ROUTE_ENDPOINT_SOURCE,
     layout: { "line-join": "round", "line-cap": "round" },
     paint: {
-      "line-color": "#d97706",
-      "line-width": 3,
-      "line-opacity": 0.95,
+      "line-color": "#f59e0b",
+      "line-width": 2,
+      "line-opacity": 0.9,
       "line-dasharray": [1, 1.5],
     },
   };
@@ -778,10 +783,10 @@ function routeMarkerLayer() {
     type: "circle",
     source: ROUTE_MARKER_SOURCE,
     paint: {
-      "circle-radius": ["case", isStart, 7, 8],
-      "circle-color": ["case", isStart, "#ffffff", "#ef4444"],
-      "circle-stroke-color": ["case", isStart, "#22c55e", "#ffffff"],
-      "circle-stroke-width": ["case", isStart, 4, 3],
+      "circle-radius": 6,
+      "circle-color": ["case", isStart, "#22c55e", "#ffffff"],
+      "circle-stroke-color": ["case", isStart, "#ffffff", "#0b0d0c"],
+      "circle-stroke-width": 3,
     },
   };
 }
@@ -912,17 +917,14 @@ function renderRoute(geojson, request = null) {
   } else {
     if (source) removeSource(ROUTE_SOURCE);
     map.addSource(ROUTE_SOURCE, { type: "geojson", data: geojson });
-    if (!map.getLayer(ROUTE_BASELINE_CASING)) {
-      map.addLayer(routeCasingLayer("baseline", 7, 0.85));
-    }
     if (!map.getLayer(ROUTE_BASELINE)) {
-      map.addLayer(routeLayer("baseline", "#64748b", 4, 0.9));
+      map.addLayer(routeLayer("baseline", "#94a3b8", 3, 0.95));
     }
-    if (!map.getLayer(ROUTE_SCENIC_CASING)) {
-      map.addLayer(routeCasingLayer("scenic", 10, 0.95));
+    if (!map.getLayer(ROUTE_SCENIC_GLOW)) {
+      map.addLayer(routeScenicGlowLayer());
     }
     if (!map.getLayer(ROUTE_SCENIC)) {
-      map.addLayer(routeLayer("scenic", "#22c55e", 6, 1));
+      map.addLayer(routeLayer("scenic", "#22c55e", 4.5, 1));
     }
   }
   const connectorSource = map.getSource(ROUTE_ENDPOINT_SOURCE);
@@ -1009,13 +1011,13 @@ function clearRoute() {
   displayedRouteRequest = null;
   setShareState(false);
   el.routeResultsDialog?.close();
+  if (el.dockSummary) el.dockSummary.hidden = true;
   setPublicRouteStatus("Enter start/end coordinates or choose address suggestions, then plan a route.");
   removeLayer(ROUTE_MARKERS);
   removeLayer(ROUTE_ENDPOINT_CONNECTORS);
   removeLayer(ROUTE_SCENIC);
-  removeLayer(ROUTE_SCENIC_CASING);
+  removeLayer(ROUTE_SCENIC_GLOW);
   removeLayer(ROUTE_BASELINE);
-  removeLayer(ROUTE_BASELINE_CASING);
   removeSource(ROUTE_MARKER_SOURCE);
   removeSource(ROUTE_ENDPOINT_SOURCE);
   removeSource(ROUTE_SOURCE);
@@ -1267,6 +1269,22 @@ function renderRouteComparison(payload) {
     el.baselineNormalizedScore,
     baseline ? formatNumber(baseline.normalized_scenic_score, 4) : "--"
   );
+  setText(el.dockScenicDistance, `${formatNumber(scenic.total_distance_km, 1)} km`);
+  setText(
+    el.dockScenicMeta,
+    `${formatNumber(scenic.estimated_duration_minutes, 0)} min · ${formatNumber(scenic.raw_scenic_score, 2)} scenic`
+  );
+  setText(
+    el.dockBaselineDistance,
+    baseline ? `${formatNumber(baseline.total_distance_km, 1)} km` : "--"
+  );
+  setText(
+    el.dockBaselineMeta,
+    baseline
+      ? `${formatNumber(baseline.estimated_duration_minutes, 0)} min · ${formatNumber(baseline.raw_scenic_score, 2)} scenic`
+      : "--"
+  );
+  if (el.dockSummary) el.dockSummary.hidden = false;
   setText(
     el.scenicDistanceDelta,
     deltas ? signedNumber(deltas.distance_km, 1, " km") : "--"
@@ -1837,11 +1855,15 @@ function initBindings() {
     if (event.target === el.routeResultsDialog) el.routeResultsDialog.close();
   });
   el.routeResultsDialog?.addEventListener("close", () => el.submitRoute.focus());
-  el.sheetToggle?.addEventListener("click", () => {
-    const expanded = el.sheetToggle.getAttribute("aria-expanded") !== "true";
-    el.sheetToggle.setAttribute("aria-expanded", String(expanded));
-    el.sheetToggle.setAttribute("aria-label", expanded ? "Hide route options" : "Show route options");
+  el.openRouteDetails?.addEventListener("click", () => {
+    if (!el.routeResultsDialog.open) el.routeResultsDialog.showModal();
   });
+  if (typeof ResizeObserver === "function" && el.controlPanel) {
+    new ResizeObserver(() => {
+      const { height } = el.controlPanel.getBoundingClientRect();
+      document.documentElement.style.setProperty("--dock-h", `${Math.ceil(height)}px`);
+    }).observe(el.controlPanel);
+  }
 }
 
 function initAddressSearch() {
@@ -1926,7 +1948,7 @@ async function main() {
   });
   map.addControl(
     new maplibregl.NavigationControl({ visualizePitch: false, showCompass: false }),
-    "top-right"
+    "bottom-right"
   );
   map.on("zoomstart", handleZoomStart);
   map.on("zoomend", handleZoomEnd);
@@ -2030,7 +2052,7 @@ async function main() {
     const firstSymbol = styleLayers.find((layer) => layer.type === "symbol");
     const beforeId = firstSymbol
       ? firstSymbol.id
-      : (map.getLayer(ROUTE_BASELINE_CASING) ? ROUTE_BASELINE_CASING : undefined);
+      : (map.getLayer(ROUTE_BASELINE) ? ROUTE_BASELINE : undefined);
     map.addLayer({
       id: HEATMAP_FILL,
       type: "raster",
