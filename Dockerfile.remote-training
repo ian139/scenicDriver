@@ -9,7 +9,7 @@ RUN uv export --locked --no-dev --all-extras --no-emit-project \
 # Stage 2: Shared target-platform CUDA base
 # Matches vast_train.py's torch2.10.0-cu128 release; amd64 base digest from
 # https://hub.docker.com/v2/repositories/pytorch/pytorch/tags/2.10.0-cuda12.8-cudnn9-runtime
-FROM pytorch/pytorch:2.10.0-cuda12.8-cudnn9-runtime@sha256:b85566342b86d13a67712e9315d40cdc2dad7f8d86df1aff3831f80835edbcca AS cuda-base
+FROM pytorch/pytorch:2.11.0-cuda12.8-cudnn9-runtime@sha256:eee11b3b3872a8c838e35ef48f08b2d5def2080902c7f666831310ca1a0ef2be AS cuda-base
 
 # Stage 3: Native route search, built against the runtime's libc.
 # Do not use BUILDPLATFORM here: the library must match the target image.
