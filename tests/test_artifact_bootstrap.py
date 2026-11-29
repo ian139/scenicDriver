@@ -3,6 +3,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -128,6 +129,80 @@ def test_gzip_download_is_decompressed_before_verification(tmp_path: Path) -> No
     assert statuses == ("downloaded: artifact",)
     assert (tmp_path / "runtime/artifact.bin").read_bytes() == payload
     assert client.calls[0][:2] == ("example-bucket", "objects/artifact.bin.gz")
+
+
+def _umask() -> int:
+    current = os.umask(0)
+    os.umask(current)
+    return current
+
+
+def test_materialized_artifacts_use_umask_derived_mode(tmp_path: Path) -> None:
+    plain = b"plain artifact"
+    packed = b"gzip artifact" * 50
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "artifacts": [
+                    {
+                        "name": name,
+                        "destination": f"runtime/{name}.bin",
+                        "source_key": f"objects/{name}",
+                        "compression": compression,
+                        "sha256": hashlib.sha256(data).hexdigest(),
+                        "size_bytes": len(data),
+                    }
+                    for name, compression, data in (
+                        ("plain", None, plain),
+                        ("packed", "gzip", packed),
+                    )
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    class TwoObjects:
+        def download_file(self, bucket: str, key: str, filename: str) -> None:
+            data = gzip.compress(packed) if key.endswith("packed") else plain
+            Path(filename).write_bytes(data)
+
+    bootstrap(
+        manifest,
+        project_root=tmp_path,
+        bucket="example-bucket",
+        s3_client=TwoObjects(),
+    )
+
+    expected = 0o666 & ~_umask()
+    for name in ("plain", "packed"):
+        mode = (tmp_path / f"runtime/{name}.bin").stat().st_mode & 0o777
+        assert mode == expected
+
+
+def test_matching_artifact_with_restrictive_mode_is_healed(tmp_path: Path) -> None:
+    payload = b"already present"
+    manifest = tmp_path / "manifest.json"
+    _manifest(manifest, payload=payload)
+    destination = tmp_path / "runtime/artifact.bin"
+    destination.parent.mkdir()
+    destination.write_bytes(payload)
+    destination.chmod(0o600)
+    client = FakeS3(b"would replace it")
+
+    statuses = bootstrap(
+        manifest,
+        project_root=tmp_path,
+        bucket="example-bucket",
+        s3_client=client,
+    )
+
+    assert statuses == ("ok: artifact",)
+    assert client.calls == []
+    assert destination.read_bytes() == payload
+    assert destination.stat().st_mode & 0o777 == 0o666 & ~_umask()
 
 
 def test_gzip_expansion_stops_at_manifest_bound_and_preserves_destination(

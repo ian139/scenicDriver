@@ -186,7 +186,9 @@ jobs:
           docker run --detach --name frontend --add-host api:127.0.0.1 \
             --publish 127.0.0.1:8080:8080 scenicdriver/beta-frontend:ci
           test "$(docker exec frontend id -u)" != 0
-          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 \
+          curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 \
             --output /dev/null http://127.0.0.1:8080/index.html
-          docker logs frontend
-          docker rm --force frontend
+
+      - name: Show frontend logs
+        if: always()
+        run: docker logs frontend

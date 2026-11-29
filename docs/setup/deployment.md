@@ -135,11 +135,13 @@ its PID and temp files under `/tmp`. Every base image is pinned as
 `tag@sha256:<multi-arch index digest>`; Dependabot updates the `FROM` lines
 (tag and digest together), and the `COPY --from` uv image is bumped by hand.
 Because the API is not root, every mounted artifact must be readable by UID
-`10001` (world-readable files and searchable directories, as the bootstrap
-writes them under the default umask). Before starting a release, both
+`10001`: the bootstrap writes artifacts with the umask-derived mode
+(world-readable under the default `022`) and creates directories with the
+umask as well. Before starting a release, both
 `find "${SCENIC_ARTIFACT_ROOT:-./data/processed}" ! -perm -o+r` and
 `find "${SCENIC_ARTIFACT_ROOT:-./data/processed}" -type d ! -perm -o+x` must
-print nothing.
+print nothing. On hosts bootstrapped by an older script version or under a
+restrictive umask, run `chmod -R a+rX "$SCENIC_ARTIFACT_ROOT"`.
 
 ### Artifact and credential boundary
 
