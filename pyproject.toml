@@ -13,7 +13,11 @@ include = ["scenicdriver*"]
 name = "scenicdriver"
 version = "1.0.0"
 description = "Scenic route planning with imagery + terrain ML"
+readme = "README.md"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
+# Private project: the classifier makes PyPI reject an accidental upload.
+classifiers = ["Private :: Do Not Upload"]
 # Core: the route planner and HTTP API (`scenicdriver.app_api.main`).
 dependencies = [
   "numpy>=1.26,<2",
@@ -74,7 +78,8 @@ markers = [
 extend-exclude = ["archive"]
 
 [tool.ruff.lint]
-# Enforced: ruff defaults (E4, E7, E9, F) minus the debt below.
-# Debt: E402 (sys.path bootstrap before imports in scripts and test_app_api),
-# E731 (lambda assignment).
-ignore = ["E402", "E731"]
+# Ruff defaults (E4, E7, E9, F) plus import sorting and pyupgrade.
+extend-select = ["I", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["scenicdriver", "scripts"]

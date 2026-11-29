@@ -1,17 +1,23 @@
-"""
+r"""
 Run a promotion-ready regression pipeline by orchestrating existing scripts:
 1) Build mixed labels (human-overlap aware aggregation).
 2) Export regression dataset features.
 3) Train candidate checkpoint.
 4) Compare candidate and baseline on the same complete fixed human test benchmark.
+
+Usage:
+    uv run python scripts/modeling/run_regression_pipeline.py \
+        --geographic-splits-csv <geographic-splits-csv> \
+        --benchmark-split-csv <benchmark-split-csv> \
+        --baseline-checkpoint <baseline-checkpoint>
 """
 
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 
 def parse_args() -> argparse.Namespace:
@@ -21,24 +27,32 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=Path("data/processed/regression/labels_masswhites_z14_mixed5000.csv"),
     )
-    parser.add_argument("--annotations-csv", type=Path, default=Path("data/raw/labels_human.csv"))
+    parser.add_argument(
+        "--annotations-csv", type=Path, default=Path("data/raw/labels_human.csv")
+    )
     parser.add_argument("--geographic-splits-csv", type=Path, required=True)
     parser.add_argument("--benchmark-split-csv", type=Path, required=True)
     parser.add_argument("--baseline-checkpoint", type=Path, required=True)
     parser.add_argument(
         "--labels-output",
         type=Path,
-        default=Path("data/processed/regression/labels_masswhites_z14_mixed5000_v4.csv"),
+        default=Path(
+            "data/processed/regression/labels_masswhites_z14_mixed5000_v4.csv"
+        ),
     )
     parser.add_argument(
         "--features-output",
         type=Path,
-        default=Path("data/processed/regression/features_masswhites_z14_mixed5000_v4_h4.npz"),
+        default=Path(
+            "data/processed/regression/features_masswhites_z14_mixed5000_v4_h4.npz"
+        ),
     )
     parser.add_argument(
         "--candidate-ckpt",
         type=Path,
-        default=Path("models/scenic_regression_baseline_masswhites_z14_mixed5000_v4_weighted_h4.pt"),
+        default=Path(
+            "models/scenic_regression_baseline_masswhites_z14_mixed5000_v4_weighted_h4.pt"
+        ),
     )
     parser.add_argument(
         "--candidate-metrics",
@@ -46,14 +60,18 @@ def parse_args() -> argparse.Namespace:
         default=Path("data/processed/regression/benchmark_comparison.json"),
     )
     parser.add_argument("--raw-dir", type=str, default="s3://scenicdriver-data/raw")
-    parser.add_argument("--classifier-ckpt", type=Path, default=Path("models/classifier/best_model.pt"))
+    parser.add_argument(
+        "--classifier-ckpt", type=Path, default=Path("models/classifier/best_model.pt")
+    )
     parser.add_argument("--aggregate", choices=["mean", "median"], default="mean")
     parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--val-split", type=float, default=0.15)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--device", choices=["auto", "cpu", "cuda", "mps"], default="auto")
+    parser.add_argument(
+        "--device", choices=["auto", "cpu", "cuda", "mps"], default="auto"
+    )
     parser.add_argument("--weight-decay", type=float, default=1e-4)
     args = parser.parse_args()
     if args.epochs < 1:

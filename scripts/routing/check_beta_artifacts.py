@@ -1,5 +1,8 @@
-#!/usr/bin/env python3
-"""Admit read-only beta graphs, coverage, usable reports, and learned model identities."""
+"""Admit read-only beta graphs, coverage, usable reports, and learned model identities.
+
+Usage:
+    uv run python scripts/routing/check_beta_artifacts.py [options]
+"""
 
 from __future__ import annotations
 
@@ -10,18 +13,17 @@ import math
 import re
 import sqlite3
 import sys
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 import numpy as np
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
 
-
-from scenicdriver.route_planner._edge_projection import EdgeProjectionIndex, _SidecarError
 from scenicdriver.heuristics.report import recover_report_run_info
+from scenicdriver.route_planner._edge_projection import (
+    EdgeProjectionIndex,
+    _SidecarError,
+)
 from scenicdriver.route_planner.graph import (
     _COMPACT_DTYPE_ITEMSIZE,
     _COMPACT_FORMAT,
@@ -34,6 +36,7 @@ from scenicdriver.route_planner.graph import (
     _compact_highway_road_types,
 )
 from scenicdriver.route_planner.service import _load_graph, load_tile_scores
+
 CONFIG_PATH = Path("config/app_regions.json")
 REGISTRY_PATH = Path("data/processed/regression/model_registry.json")
 
@@ -173,7 +176,9 @@ def _configured_route_regions(
         if is_default:
             found_default = True
             if item.get("route_planning") is False:
-                issues.append(f"invalid: {CONFIG_PATH} ({region_name} default route planning is disabled)")
+                issues.append(
+                    f"invalid: {CONFIG_PATH} ({region_name} default route planning is disabled)"
+                )
 
         if item.get("route_planning") is False and not is_default:
             continue
@@ -396,9 +401,8 @@ def _validate_sqlite_graph(
                     f"invalid: {label} (coverage probe {probe_name} "
                     "coordinates are invalid)"
                 ]
-            if (
-                float(latitude) != float(expected_lat)
-                or float(longitude) != float(expected_lon)
+            if float(latitude) != float(expected_lat) or float(longitude) != float(
+                expected_lon
             ):
                 return [
                     f"invalid: {label} (coverage probe {probe_name} "
@@ -436,6 +440,8 @@ def _validate_sqlite_graph(
         if connection is not None:
             connection.close()
     return []
+
+
 def _sha256_file(path: Path) -> bytes:
     digest = hashlib.sha256()
     with open(path, "rb") as f:
@@ -532,10 +538,7 @@ def _validate_compact_graph(
         return [f"invalid: {source_path} (compact source graph is missing)"]
 
     source_schema = source_info.get("schema_version")
-    if (
-        isinstance(source_schema, bool)
-        or source_schema != _SQLITE_SCHEMA_VERSION
-    ):
+    if isinstance(source_schema, bool) or source_schema != _SQLITE_SCHEMA_VERSION:
         return [
             f"invalid: {label} (unsupported compact source schema_version {source_schema!r})"
         ]
@@ -616,7 +619,9 @@ def _validate_compact_graph(
 
         if dtype == "raw":
             if length != count:
-                return [f"invalid: {label} (compact section {name} size/count mismatch)"]
+                return [
+                    f"invalid: {label} (compact section {name} size/count mismatch)"
+                ]
         elif length != count * _COMPACT_DTYPE_ITEMSIZE[dtype]:
             return [f"invalid: {label} (compact section {name} size/count mismatch)"]
         if offset + length > bin_size_expected:
@@ -671,7 +676,9 @@ def _validate_compact_graph(
         or not expected_proj_sha
         or len(expected_proj_sha) != 64
     ):
-        return [f"invalid: {sidecar_path} (invalid or missing projection sidecar sha256)"]
+        return [
+            f"invalid: {sidecar_path} (invalid or missing projection sidecar sha256)"
+        ]
     actual_proj_sha = _sha256_file(sidecar_path).hex()
     if actual_proj_sha != expected_proj_sha:
         return [f"invalid: {sidecar_path} (projection sidecar SHA-256 mismatch)"]
@@ -683,6 +690,7 @@ def _validate_compact_graph(
         return [f"invalid: {sidecar_path} ({exc})"]
 
     return _validate_admitted_graph(manifest_path, region)
+
 
 def _active_checkpoint(root: Path) -> tuple[Path | None, list[str]]:
     """Resolve the checkpoint named by the active model-registry record."""
@@ -709,17 +717,26 @@ def _score_report_path(root: Path, reg: Mapping[str, Any]) -> Path:
     """Match API startup score-report override precedence."""
     item = reg["region_dict"]
     configured = next(
-        (item.get(key) for key in ("tile_scores_json", "tile_scores_path", "report", "report_json")
-         if item.get(key)), None,
+        (
+            item.get(key)
+            for key in ("tile_scores_json", "tile_scores_path", "report", "report_json")
+            if item.get(key)
+        ),
+        None,
     )
     if configured is not None:
         return _project_path(root, configured)
-    return root / "data/processed/heuristic_runs" / reg["run_name"] / "report/report.json"
+    return (
+        root / "data/processed/heuristic_runs" / reg["run_name"] / "report/report.json"
+    )
 
 
-def _validate_report(path: Path, checkpoint: Path, *, heatmap: bool = True) -> list[str]:
+def _validate_report(
+    path: Path, checkpoint: Path, *, heatmap: bool = True
+) -> list[str]:
     """Validate consumed scores and canonical learned provenance/model association."""
     from fastapi import HTTPException
+
     from scenicdriver.app_api.main import (
         _parse_heatmap_artifact,
         _readiness_file_identity,
@@ -730,19 +747,36 @@ def _validate_report(path: Path, checkpoint: Path, *, heatmap: bool = True) -> l
             payload = _parse_heatmap_artifact(str(path), _readiness_file_identity(path))
         else:
             payload = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(payload, dict) or not isinstance(payload.get("tiles"), list):
+            if not isinstance(payload, dict) or not isinstance(
+                payload.get("tiles"), list
+            ):
                 raise ValueError("invalid score report")
             load_tile_scores(path)
         identity = recover_report_run_info(
-            payload, source=str(path), guidance="Regenerate the admitted learned report.",
+            payload,
+            source=str(path),
+            guidance="Regenerate the admitted learned report.",
         )
         if identity["scoring_mode"] != "learned":
             raise ValueError("beta report must use learned scoring")
-        if checkpoint.is_file() and identity["regression_checkpoint_sha256"] != _sha256_file(checkpoint).hex():
-            raise ValueError("report regression checkpoint identity does not match configured model")
+        if (
+            checkpoint.is_file()
+            and identity["regression_checkpoint_sha256"]
+            != _sha256_file(checkpoint).hex()
+        ):
+            raise ValueError(
+                "report regression checkpoint identity does not match configured model"
+            )
     except HTTPException as exc:
         return [f"invalid: {path} ({exc.detail})"]
-    except (OSError, UnicodeError, TypeError, ValueError, KeyError, AttributeError) as exc:
+    except (
+        OSError,
+        UnicodeError,
+        TypeError,
+        ValueError,
+        KeyError,
+        AttributeError,
+    ) as exc:
         return [f"invalid: {path} ({exc})"]
     return []
 
@@ -751,7 +785,9 @@ def _validate_saved_routes(report_dir: Path) -> list[str]:
     """Validate the saved geometry and finite metrics consumed by validated-route."""
     try:
         geojson = json.loads((report_dir / "route.geojson").read_text(encoding="utf-8"))
-        metrics = json.loads((report_dir / "route_metrics.json").read_text(encoding="utf-8"))
+        metrics = json.loads(
+            (report_dir / "route_metrics.json").read_text(encoding="utf-8")
+        )
         if not isinstance(geojson, dict) or geojson.get("type") != "FeatureCollection":
             raise ValueError("route must be a FeatureCollection")
         features = geojson.get("features")
@@ -759,10 +795,18 @@ def _validate_saved_routes(report_dir: Path) -> list[str]:
             raise ValueError("route requires scenic and baseline features")
 
         def finite(value: Any) -> bool:
-            return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+            return (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value)
+            )
 
         def coordinate(value: Any, *, latitude_first: bool = False) -> None:
-            if not isinstance(value, list) or len(value) != 2 or not all(map(finite, value)):
+            if (
+                not isinstance(value, list)
+                or len(value) != 2
+                or not all(map(finite, value))
+            ):
                 raise ValueError("invalid route coordinate")
             lat, lon = value if latitude_first else value[::-1]
             if not -90 <= lat <= 90 or not -180 <= lon <= 180:
@@ -772,17 +816,27 @@ def _validate_saved_routes(report_dir: Path) -> list[str]:
         for feature in features:
             kinds.add(feature["properties"]["route_kind"])
             geometry = feature["geometry"]
-            if geometry.get("type") != "LineString" or len(geometry.get("coordinates", [])) < 2:
+            if (
+                geometry.get("type") != "LineString"
+                or len(geometry.get("coordinates", [])) < 2
+            ):
                 raise ValueError("route requires complete LineString geometry")
             for point in geometry["coordinates"]:
                 coordinate(point)
-        if kinds != {"scenic", "baseline"} or not isinstance(metrics["score_mapping"], dict):
+        if kinds != {"scenic", "baseline"} or not isinstance(
+            metrics["score_mapping"], dict
+        ):
             raise ValueError("invalid route kinds or score mapping")
         for kind in kinds:
             route = metrics[kind]
             if route["route_kind"] != kind or not all(
-                finite(route.get(key)) for key in ("total_distance_km", "estimated_duration_minutes",
-                                                   "raw_scenic_score", "normalized_scenic_score")
+                finite(route.get(key))
+                for key in (
+                    "total_distance_km",
+                    "estimated_duration_minutes",
+                    "raw_scenic_score",
+                    "normalized_scenic_score",
+                )
             ):
                 raise ValueError("missing finite route metrics")
         request = metrics["request"]
@@ -790,7 +844,14 @@ def _validate_saved_routes(report_dir: Path) -> list[str]:
             coordinate(request.get(endpoint), latitude_first=True)
         if not finite(request.get("max_detour_factor")):
             raise ValueError("missing finite route request")
-    except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError) as exc:
+    except (
+        OSError,
+        UnicodeError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+    ) as exc:
         return [f"invalid: {report_dir} (saved route artifacts: {exc})"]
     return []
 
@@ -801,16 +862,27 @@ def _validate_json_graph_rows(path: Path) -> None:
     if not isinstance(payload, dict):
         raise ValueError("graph payload must be a mapping")
     if path.suffix.lower() == ".geojson":
-        if payload.get("type") != "FeatureCollection" or not isinstance(payload.get("features"), list):
+        if payload.get("type") != "FeatureCollection" or not isinstance(
+            payload.get("features"), list
+        ):
             raise ValueError("graph must be a FeatureCollection")
         for feature in payload["features"]:
             geometry = feature["geometry"]
-            if geometry.get("type") != "LineString" or len(geometry.get("coordinates", [])) < 2:
+            if (
+                geometry.get("type") != "LineString"
+                or len(geometry.get("coordinates", [])) < 2
+            ):
                 raise ValueError("road geometry must be a complete LineString")
             for point in geometry["coordinates"]:
-                if not isinstance(point, list) or len(point) != 2 or any(
-                    isinstance(value, bool) or not isinstance(value, (int, float))
-                    or not math.isfinite(value) for value in point
+                if (
+                    not isinstance(point, list)
+                    or len(point) != 2
+                    or any(
+                        isinstance(value, bool)
+                        or not isinstance(value, (int, float))
+                        or not math.isfinite(value)
+                        for value in point
+                    )
                 ):
                     raise ValueError("invalid road coordinates")
                 if not -180 <= point[0] <= 180 or not -90 <= point[1] <= 90:
@@ -818,17 +890,24 @@ def _validate_json_graph_rows(path: Path) -> None:
         return
     for table, required, numeric in (
         ("nodes", ("id", "lat", "lon"), ("lat", "lon")),
-        ("edges", ("id", "start", "end", "distance_km"),
-         ("distance_km", "scenic_score", "speed_limit_kmh")),
+        (
+            "edges",
+            ("id", "start", "end", "distance_km"),
+            ("distance_km", "scenic_score", "speed_limit_kmh"),
+        ),
     ):
         rows = payload.get(table)
         if not isinstance(rows, list):
             raise ValueError(f"missing graph {table}")
         for row in rows:
-            if not isinstance(row, dict) or any(row.get(key) is None for key in required):
+            if not isinstance(row, dict) or any(
+                row.get(key) is None for key in required
+            ):
                 raise ValueError(f"missing required {table} fields")
             for key in ("id", "start", "end"):
-                if key in row and (isinstance(row[key], bool) or not str(row[key]).strip()):
+                if key in row and (
+                    isinstance(row[key], bool) or not str(row[key]).strip()
+                ):
                     raise ValueError(f"invalid {table} identity")
             if any(isinstance(row.get(key), bool) for key in numeric):
                 raise ValueError(f"invalid {table} numeric fields")
@@ -844,7 +923,9 @@ def _validate_admitted_graph(path: Path, region: Mapping[str, Any] | None) -> li
     try:
         if region is None:
             raise ValueError("configured region is unavailable")
-        if path.suffix.lower() in {".json", ".geojson"} and not path.name.endswith(".compact.json"):
+        if path.suffix.lower() in {".json", ".geojson"} and not path.name.endswith(
+            ".compact.json"
+        ):
             _validate_json_graph_rows(path)
         graph = _load_graph(path)
         if not graph.nodes or not graph.edges:
@@ -854,38 +935,82 @@ def _validate_admitted_graph(path: Path, region: Mapping[str, Any] | None) -> li
             for name, bound in (("node_lat", 90), ("node_lon", 180)):
                 if np.any(np.abs(sections[name]) > bound):
                     raise ValueError("node coordinates out of range")
-            if np.any((sections["edge_scenic_score"] < 0) | (sections["edge_scenic_score"] > 10)):
+            if np.any(
+                (sections["edge_scenic_score"] < 0)
+                | (sections["edge_scenic_score"] > 10)
+            ):
                 raise ValueError("scenic scores out of range")
         else:
             for node in graph.nodes.values():
-                if not node.id.strip() or not math.isfinite(node.lat) or not -90 <= node.lat <= 90 or not math.isfinite(node.lon) or not -180 <= node.lon <= 180:
+                if (
+                    not node.id.strip()
+                    or not math.isfinite(node.lat)
+                    or not -90 <= node.lat <= 90
+                    or not math.isfinite(node.lon)
+                    or not -180 <= node.lon <= 180
+                ):
                     raise ValueError("invalid node identity or coordinates")
             for edge in graph.edges.values():
-                if not edge.id.strip() or not edge.road_type.strip() or edge.start_node_id not in graph.nodes or edge.end_node_id not in graph.nodes:
+                if (
+                    not edge.id.strip()
+                    or not edge.road_type.strip()
+                    or edge.start_node_id not in graph.nodes
+                    or edge.end_node_id not in graph.nodes
+                ):
                     raise ValueError("invalid edge identity or node references")
-                if not math.isfinite(edge.distance_km) or edge.distance_km < 0 or not math.isfinite(edge.scenic_score) or not 0 <= edge.scenic_score <= 10:
+                if (
+                    not math.isfinite(edge.distance_km)
+                    or edge.distance_km < 0
+                    or not math.isfinite(edge.scenic_score)
+                    or not 0 <= edge.scenic_score <= 10
+                ):
                     raise ValueError("invalid edge numeric values")
 
         probes = region.get("coverage_probes")
         max_snap = region.get("max_route_snap_km")
-        if isinstance(max_snap, bool) or not isinstance(max_snap, (int, float)) or not math.isfinite(max_snap) or max_snap < 0:
+        if (
+            isinstance(max_snap, bool)
+            or not isinstance(max_snap, (int, float))
+            or not math.isfinite(max_snap)
+            or max_snap < 0
+        ):
             raise ValueError("invalid max_route_snap_km")
         if not isinstance(probes, Mapping) or not probes:
             raise ValueError("invalid coverage_probes")
         queries = []
         for name, probe in probes.items():
             lat, lon = probe["lat"], probe["lon"]
-            if any(isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) for value in (lat, lon)) or not -90 <= lat <= 90 or not -180 <= lon <= 180:
+            if (
+                any(
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                    for value in (lat, lon)
+                )
+                or not -90 <= lat <= 90
+                or not -180 <= lon <= 180
+            ):
                 raise ValueError(f"invalid coverage probe {name}")
             queries.append((name, lat, lon))
         nearest = [math.inf] * len(queries)
 
-        def project(start_lat: np.ndarray, start_lon: np.ndarray,
-                    end_lat: np.ndarray, end_lon: np.ndarray) -> None:
+        def project(
+            start_lat: np.ndarray,
+            start_lon: np.ndarray,
+            end_lat: np.ndarray,
+            end_lon: np.ndarray,
+        ) -> None:
             for index, (_, lat, lon) in enumerate(queries):
                 distances = EdgeProjectionIndex._project_edge_chunk(
-                    lat, lon, math.cos(math.radians(lat)), start_lat, start_lon,
-                    end_lat, end_lon, 0, len(start_lat),
+                    lat,
+                    lon,
+                    math.cos(math.radians(lat)),
+                    start_lat,
+                    start_lon,
+                    end_lat,
+                    end_lon,
+                    0,
+                    len(start_lat),
                 )[3]
                 nearest[index] = min(nearest[index], float(np.min(distances)))
 
@@ -895,14 +1020,20 @@ def _validate_admitted_graph(path: Path, region: Mapping[str, Any] | None) -> li
                 stop = start + chunk_size
                 start_ranks = sections["edge_start_rank"][start:stop]
                 end_ranks = sections["edge_end_rank"][start:stop]
-                project(sections["node_lat"][start_ranks], sections["node_lon"][start_ranks],
-                        sections["node_lat"][end_ranks], sections["node_lon"][end_ranks])
+                project(
+                    sections["node_lat"][start_ranks],
+                    sections["node_lon"][start_ranks],
+                    sections["node_lat"][end_ranks],
+                    sections["node_lon"][end_ranks],
+                )
         else:
             coordinates = []
             for edge in graph.edges.values():
                 start_node = graph.nodes[edge.start_node_id]
                 end_node = graph.nodes[edge.end_node_id]
-                coordinates.append((start_node.lat, start_node.lon, end_node.lat, end_node.lon))
+                coordinates.append(
+                    (start_node.lat, start_node.lon, end_node.lat, end_node.lon)
+                )
                 if len(coordinates) == chunk_size:
                     project(*np.asarray(coordinates).T)
                     coordinates.clear()
@@ -910,13 +1041,24 @@ def _validate_admitted_graph(path: Path, region: Mapping[str, Any] | None) -> li
                 project(*np.asarray(coordinates).T)
         for (name, _, _), distance in zip(queries, nearest):
             if not math.isfinite(distance) or distance > max_snap:
-                raise ValueError(f"coverage probe {name} on admitted graph exceeds max_route_snap_km ({distance} km)")
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError) as exc:
+                raise ValueError(
+                    f"coverage probe {name} on admitted graph exceeds max_route_snap_km ({distance} km)"
+                )
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        AttributeError,
+        IndexError,
+        OverflowError,
+    ) as exc:
         return [f"invalid: {path} ({exc})"]
     finally:
         if graph is not None:
             graph.close()
     return []
+
 
 def _validate_readiness_gate(root: Path, graph_path: Path) -> list[str]:
     """Validate the builder's ``run.json`` publication gate for one admitted graph.
@@ -941,19 +1083,17 @@ def _validate_readiness_gate(root: Path, graph_path: Path) -> list[str]:
     digest = record.get("graph_sha256")
     size = record.get("graph_size_bytes")
     if (
-        not isinstance(output, str) or not output
+        not isinstance(output, str)
+        or not output
         or not isinstance(digest, str)
         or re.fullmatch(r"[0-9a-f]{64}", digest) is None
-        or type(size) is not int or size < 0
+        or type(size) is not int
+        or size < 0
     ):
-        return [
-            f"invalid: {label} (readiness gate has invalid graph identity fields)"
-        ]
+        return [f"invalid: {label} (readiness gate has invalid graph identity fields)"]
     source = _project_path(root, output)
     if not source.is_file():
-        return [
-            f"invalid: {label} (readiness gate output_graph is missing: {source})"
-        ]
+        return [f"invalid: {label} (readiness gate output_graph is missing: {source})"]
     if source.stat().st_size != size or _sha256_file(source).hex() != digest:
         return [
             f"invalid: {label} (readiness gate graph identity does not match {source})"
@@ -998,7 +1138,11 @@ def check_artifacts(project_root: Path, graph: Path | None = None) -> int:
     for reg in regions:
         graph_path = reg["graph_path"]
         region_dict = reg["region_dict"]
-        model_path = _project_path(root, region_dict["model_checkpoint"]) if region_dict.get("model_checkpoint") else checkpoint_path
+        model_path = (
+            _project_path(root, region_dict["model_checkpoint"])
+            if region_dict.get("model_checkpoint")
+            else checkpoint_path
+        )
         reg["model_path"] = model_path
         if model_path is not None:
             required_paths.append(model_path)
@@ -1041,7 +1185,9 @@ def check_artifacts(project_root: Path, graph: Path | None = None) -> int:
             sidecar_path = EdgeProjectionIndex.sidecar_path(graph_path)
             if sidecar_path.is_file() and not compact_manifest.is_file():
                 try:
-                    index = EdgeProjectionIndex.load(sidecar_path, graph_path, verify=True)
+                    index = EdgeProjectionIndex.load(
+                        sidecar_path, graph_path, verify=True
+                    )
                     index.close()
                 except (_SidecarError, ValueError, OSError) as exc:
                     issues.append(f"invalid: {sidecar_path} ({exc})")
@@ -1055,16 +1201,30 @@ def check_artifacts(project_root: Path, graph: Path | None = None) -> int:
 
     for reg in regions:
         report_path = reg["report_path"]
-        canonical_report = root / "data/processed/heuristic_runs" / reg["run_name"] / "report/report.json"
+        canonical_report = (
+            root
+            / "data/processed/heuristic_runs"
+            / reg["run_name"]
+            / "report/report.json"
+        )
         model_path = reg["model_path"]
-        if report_path != canonical_report and report_path not in missing and model_path is not None:
+        if (
+            report_path != canonical_report
+            and report_path not in missing
+            and model_path is not None
+        ):
             issues.extend(_validate_report(report_path, model_path, heatmap=False))
         if reg["run_name"]:
-            report_dir = root / "data/processed/heuristic_runs" / reg["run_name"] / "report"
+            report_dir = (
+                root / "data/processed/heuristic_runs" / reg["run_name"] / "report"
+            )
             canonical_report = report_dir / "report.json"
             if canonical_report not in missing and model_path is not None:
                 issues.extend(_validate_report(canonical_report, model_path))
-            if all((report_dir / name) not in missing for name in ("route.geojson", "route_metrics.json")):
+            if all(
+                (report_dir / name) not in missing
+                for name in ("route.geojson", "route_metrics.json")
+            ):
                 issues.extend(_validate_saved_routes(report_dir))
 
     for path in missing:

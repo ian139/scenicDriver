@@ -1,13 +1,15 @@
+"""Heuristic scenic labeling of tile manifests."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
-from typing import Any, Optional
-import re
-import os
-from io import BytesIO
 import hashlib
 import json
+import os
+import re
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -20,8 +22,10 @@ from scenicdriver.active_learning.water import (
     weak_score_water_components,
 )
 from scenicdriver.data_pipeline.web_mercator import tile_pixel_ground_spacing_m
-from scenicdriver.terrain.features import compute_terrain_features, compute_terrain_valid_mask
-
+from scenicdriver.terrain.features import (
+    compute_terrain_features,
+    compute_terrain_valid_mask,
+)
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 _COORD_RE = re.compile(r"z(\d+)[/_-]*x(\d+)[/_-]*y(\d+)", re.IGNORECASE)
@@ -42,7 +46,7 @@ class HeuristicLabelerConfig:
     seed: int = 42
 
 
-def parse_tile_coords(path: Path | PurePosixPath | str) -> Optional[tuple[int, int, int]]:
+def parse_tile_coords(path: Path | PurePosixPath | str) -> tuple[int, int, int] | None:
     posix_path = PurePosixPath(path) if isinstance(path, str) else path
     match = _COORD_RE.search(posix_path.as_posix())
     if match:
@@ -98,14 +102,20 @@ def run_heuristic_labeling(
     raw_root = Path(raw_dir)
 
     s3_bucket = os.getenv("SCENIC_S3_BUCKET")
-    s3_only = bool(s3_bucket) and os.getenv("SCENIC_S3_ONLY", "1").lower() not in ("0", "false", "no")
+    s3_only = bool(s3_bucket) and os.getenv("SCENIC_S3_ONLY", "1").lower() not in (
+        "0",
+        "false",
+        "no",
+    )
     s3_client = _make_s3_client(s3_bucket)
 
     sat_files: list[Path | S3ImageRef]
     terrain_files: list[Path | S3ImageRef]
 
     if s3_only:
-        sat_files = _list_images_s3(s3_bucket, _s3_prefix_from_local_dir(sat_dir), s3_client=s3_client)
+        sat_files = _list_images_s3(
+            s3_bucket, _s3_prefix_from_local_dir(sat_dir), s3_client=s3_client
+        )
         terrain_files = _list_images_s3(
             s3_bucket, _s3_prefix_from_local_dir(terrain_dir), s3_client=s3_client
         )
@@ -125,7 +135,9 @@ def run_heuristic_labeling(
                 )
             if not terrain_files:
                 terrain_files = _list_images_s3(
-                    s3_bucket, _s3_prefix_from_local_dir(terrain_dir), s3_client=s3_client
+                    s3_bucket,
+                    _s3_prefix_from_local_dir(terrain_dir),
+                    s3_client=s3_client,
                 )
 
     if not sat_files:
@@ -135,7 +147,9 @@ def run_heuristic_labeling(
 
     sat_coords = [parse_tile_coords(_path_for_coords(p)) for p in sat_files]
     terrain_coords = [parse_tile_coords(_path_for_coords(p)) for p in terrain_files]
-    coords_ok = all(c is not None for c in sat_coords) and all(c is not None for c in terrain_coords)
+    coords_ok = all(c is not None for c in sat_coords) and all(
+        c is not None for c in terrain_coords
+    )
 
     warnings: list[str] = []
     if not coords_ok:
@@ -148,7 +162,9 @@ def run_heuristic_labeling(
             coords: path for coords, path in zip(terrain_coords, terrain_files)
         }
     else:
-        terrain_index = {Path(_path_for_coords(path)).stem: path for path in terrain_files}
+        terrain_index = {
+            Path(_path_for_coords(path)).stem: path for path in terrain_files
+        }
 
     classifier, clf_transform, clf_device, class_names = _load_classifier(
         use_classifier=use_classifier,
@@ -174,7 +190,8 @@ def run_heuristic_labeling(
             regression_checkpoint=learned_regression_ckpt,
             learned_run_json=learned_run_json,
         )
-        if learned_model is not None else {}
+        if learned_model is not None
+        else {}
     )
 
     rows: list[dict[str, Any]] = []
@@ -203,7 +220,9 @@ def run_heuristic_labeling(
         )
 
         sat_img = _open_image(sat_path, s3_bucket, s3_client=s3_client).convert("RGB")
-        terrain_img = _open_image(terrain_path, s3_bucket, s3_client=s3_client).convert("RGB")
+        terrain_img = _open_image(terrain_path, s3_bucket, s3_client=s3_client).convert(
+            "RGB"
+        )
         if coords is None:
             raise ValueError(
                 f"Tile z/x/y required for terrain pixel spacing: {_path_for_coords(sat_path)}"
@@ -231,13 +250,15 @@ def run_heuristic_labeling(
         water_fraction = compute_satellite_water_fraction(sat_img, land_mask=valid_mask)
 
         if learned_model is not None:
-            class_id, class_name, class_score, class_logits, vit_embedding = _infer_class(
-                sat_img=sat_img,
-                classifier=classifier,
-                clf_transform=clf_transform,
-                device=clf_device,
-                class_names=class_names,
-                with_features=True,
+            class_id, class_name, class_score, class_logits, vit_embedding = (
+                _infer_class(
+                    sat_img=sat_img,
+                    classifier=classifier,
+                    clf_transform=clf_transform,
+                    device=clf_device,
+                    class_names=class_names,
+                    with_features=True,
+                )
             )
             score = _predict_learned_score(
                 model=learned_model,
@@ -303,7 +324,11 @@ def run_heuristic_labeling(
 
     labels_df = pd.DataFrame(rows)
 
-    raw_dir_config = raw_dir if isinstance(raw_dir, str) and raw_dir.startswith("s3://") else str(raw_root)
+    raw_dir_config = (
+        raw_dir
+        if isinstance(raw_dir, str) and raw_dir.startswith("s3://")
+        else str(raw_root)
+    )
 
     run_info = {
         **learned_identity,
@@ -330,7 +355,9 @@ def run_heuristic_labeling(
             "max_tiles": max_tiles,
             "use_classifier": use_classifier,
             "classifier_best_ckpt": str(classifier_best_ckpt),
-            "learned_regression_ckpt": str(learned_regression_ckpt) if learned_regression_ckpt else None,
+            "learned_regression_ckpt": str(learned_regression_ckpt)
+            if learned_regression_ckpt
+            else None,
             "default_lat": default_lat,
             "default_lon": default_lon,
         },
@@ -342,11 +369,15 @@ def run_heuristic_labeling(
 
 
 def _learned_report_identity(
-    *, model: Any, classifier_checkpoint: str | Path,
-    regression_checkpoint: str | Path, learned_run_json: str | Path | None,
+    *,
+    model: Any,
+    classifier_checkpoint: str | Path,
+    regression_checkpoint: str | Path,
+    learned_run_json: str | Path | None,
 ) -> dict[str, Any]:
     from scenicdriver.heuristics.report import (
-        REQUIRED_LEARNED_FIELDS, _extract_report_identities,
+        REQUIRED_LEARNED_FIELDS,
+        _extract_report_identities,
         validate_report_union_compatibility,
     )
 
@@ -357,24 +388,34 @@ def _learned_report_identity(
         "legacy artifacts without recoverable identity must be re-scored."
     )
     if identity.get("scoring_mode", "learned") != "learned":
-        raise ValueError(f"scoring_mode in regression checkpoint metadata is not learned; {guidance}")
+        raise ValueError(
+            f"scoring_mode in regression checkpoint metadata is not learned; {guidance}"
+        )
     if learned_run_json is not None:
         try:
             content = json.loads(Path(learned_run_json).read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            raise ValueError(f"Cannot read learned identity from {learned_run_json}; {guidance}") from exc
+            raise ValueError(
+                f"Cannot read learned identity from {learned_run_json}; {guidance}"
+            ) from exc
         if not isinstance(content, dict):
-            raise ValueError(f"Invalid learned identity in {learned_run_json}; {guidance}")
+            raise ValueError(
+                f"Invalid learned identity in {learned_run_json}; {guidance}"
+            )
         run_info = content.get("run_info") or {}
         if not isinstance(run_info, dict):
             raise ValueError(f"Invalid run_info in {learned_run_json}; {guidance}")
         mode = run_info.get("scoring_mode") or content.get("scoring_mode")
         if mode is not None and mode != "learned":
-            raise ValueError(f"scoring_mode in {learned_run_json} is not learned; {guidance}")
+            raise ValueError(
+                f"scoring_mode in {learned_run_json} is not learned; {guidance}"
+            )
         _, supplied = _extract_report_identities(content)
         for field, value in supplied.items():
             if field in identity and identity[field] != value:
-                raise ValueError(f"{field} in --learned-run-json does not match regression checkpoint metadata")
+                raise ValueError(
+                    f"{field} in --learned-run-json does not match regression checkpoint metadata"
+                )
             identity[field] = value
 
     for field, path in (
@@ -384,7 +425,9 @@ def _learned_report_identity(
         with Path(path).open("rb") as stream:
             actual = hashlib.file_digest(stream, "sha256").hexdigest()
         if field in identity and identity[field] != actual:
-            raise ValueError(f"{field} does not match actual checkpoint bytes at {path}; {guidance}")
+            raise ValueError(
+                f"{field} does not match actual checkpoint bytes at {path}; {guidance}"
+            )
         identity[field] = actual
     for field in REQUIRED_LEARNED_FIELDS.values():
         if field not in identity:
@@ -395,7 +438,9 @@ def _learned_report_identity(
 
 
 def _list_images(root: Path) -> list[Path]:
-    return sorted([p for p in root.glob("**/*") if p.suffix.lower() in IMAGE_EXTENSIONS])
+    return sorted(
+        [p for p in root.glob("**/*") if p.suffix.lower() in IMAGE_EXTENSIONS]
+    )
 
 
 @dataclass(frozen=True)
@@ -425,7 +470,9 @@ def _make_s3_client(bucket: str | None) -> Any | None:
     return boto3.client("s3")
 
 
-def _list_images_s3(bucket: str, prefix: str, *, s3_client: Any | None = None) -> list[S3ImageRef]:
+def _list_images_s3(
+    bucket: str, prefix: str, *, s3_client: Any | None = None
+) -> list[S3ImageRef]:
     s3 = s3_client if s3_client is not None else _make_s3_client(bucket)
     if s3 is None:
         return []
@@ -440,7 +487,9 @@ def _list_images_s3(bucket: str, prefix: str, *, s3_client: Any | None = None) -
     return sorted(images, key=lambda ref: ref.key)
 
 
-def _open_image(path: Path | S3ImageRef, bucket: str | None, *, s3_client: Any | None = None) -> Image.Image:
+def _open_image(
+    path: Path | S3ImageRef, bucket: str | None, *, s3_client: Any | None = None
+) -> Image.Image:
     if isinstance(path, S3ImageRef):
         if not bucket:
             raise ValueError("SCENIC_S3_BUCKET is required to load S3 tiles.")
@@ -472,9 +521,13 @@ def _relative_paths_or_raise(
             if not s3_bucket:
                 raise ValueError("SCENIC_S3_BUCKET is required to load S3 tiles.")
             key_path = PurePosixPath(path.key)
-            if not path.key.startswith("raw/") or path.key.startswith("raw//") or ".." in key_path.parts:
+            if (
+                not path.key.startswith("raw/")
+                or path.key.startswith("raw//")
+                or ".." in key_path.parts
+            ):
                 raise ValueError("S3 tile keys must live under raw/ in the bucket.")
-            return path.key[len("raw/"):]
+            return path.key[len("raw/") :]
         try:
             return path.resolve().relative_to(raw_root).as_posix()
         except ValueError as exc:
@@ -491,7 +544,7 @@ def _load_classifier(
     classifier_best_ckpt: str | Path,
     device: str,
     warnings: list[str],
-) -> tuple[Any, Any, str, Optional[list[str]]]:
+) -> tuple[Any, Any, str, list[str] | None]:
     try:
         import torch
     except ImportError:
@@ -510,7 +563,9 @@ def _load_classifier(
     elif (
         device == "mps"
         and torch is not None
-        and (not hasattr(torch.backends, "mps") or not torch.backends.mps.is_available())
+        and (
+            not hasattr(torch.backends, "mps") or not torch.backends.mps.is_available()
+        )
     ):
         warnings.append("MPS requested but unavailable; falling back to CPU.")
         device = "cpu"
@@ -524,8 +579,8 @@ def _load_classifier(
         return None, None, device, None
 
     try:
-        from scenicdriver.classifier.model import LandscapeClassifier
         from scenicdriver.classifier.inference import get_inference_transform
+        from scenicdriver.classifier.model import LandscapeClassifier
     except ImportError as exc:
         warnings.append(f"Classifier dependencies missing: {exc}")
         return None, None, device, None
@@ -559,9 +614,12 @@ def _load_learned_regressor(
 
     try:
         import torch
+
         from scenicdriver.scenic_scorer.regression import ScenicRegressionModel
     except ImportError as exc:
-        raise ImportError("Learned scoring requires scenic regression dependencies.") from exc
+        raise ImportError(
+            "Learned scoring requires scenic regression dependencies."
+        ) from exc
 
     numpy_safe_globals = [
         np.core.multiarray._reconstruct,
@@ -619,7 +677,7 @@ def _infer_class(
     classifier: Any,
     clf_transform: Any,
     device: str,
-    class_names: Optional[list[str]],
+    class_names: list[str] | None,
     with_features: bool = False,
 ) -> tuple[int, str, float] | tuple[int, str, float, np.ndarray, np.ndarray]:
     """Return a class prediction, or class ID -1 when no classifier is available.
@@ -634,6 +692,7 @@ def _infer_class(
         return -1, "unknown", 0.3
 
     import torch
+
     from scenicdriver.classifier.model import get_scenic_weight
 
     input_tensor = clf_transform(sat_img).unsqueeze(0).to(device)

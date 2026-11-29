@@ -104,7 +104,9 @@ def _(Path, cfg, shlex, subprocess, sys):
                 "to this run's benchmark split CSV (passed as --benchmark-split-csv)."
             )
         if not Path(cfg.benchmark_split_csv).is_file():
-            raise FileNotFoundError(f"Benchmark split CSV not found: {cfg.benchmark_split_csv}")
+            raise FileNotFoundError(
+                f"Benchmark split CSV not found: {cfg.benchmark_split_csv}"
+            )
 
     def _run(cmd: list[str]) -> None:
         print("$", " ".join(shlex.quote(p) for p in cmd))
@@ -219,7 +221,10 @@ def _(Path, cfg, shlex, subprocess, sys):
     if cfg.run_eval:
         if not Path(cfg.checkpoint).exists():
             raise FileNotFoundError(f"Checkpoint not found: {cfg.checkpoint}")
-        for _name, _path in (("Split artifact", cfg.split_artifact), ("Run manifest", cfg.run_manifest)):
+        for _name, _path in (
+            ("Split artifact", cfg.split_artifact),
+            ("Run manifest", cfg.run_manifest),
+        ):
             if not Path(_path).exists():
                 raise FileNotFoundError(
                     f"{_name} not found: {_path}. Evaluation admits only the run "
@@ -240,10 +245,14 @@ def _(Path, cfg, shlex, subprocess, sys):
 def _(Path, json, pipeline_run):
     metrics_path = Path(pipeline_run["metrics_json"])
     if not pipeline_run["evaluated"]:
-        print(f"Evaluation did not run in this pipeline run; not displaying {metrics_path}")
+        print(
+            f"Evaluation did not run in this pipeline run; not displaying {metrics_path}"
+        )
     elif metrics_path.exists():
         print(f"Metrics: {metrics_path}")
-        print(json.dumps(json.loads(metrics_path.read_text(encoding='utf-8')), indent=2))
+        print(
+            json.dumps(json.loads(metrics_path.read_text(encoding="utf-8")), indent=2)
+        )
     else:
         print(f"Evaluation finished without writing metrics: {metrics_path}")
     return

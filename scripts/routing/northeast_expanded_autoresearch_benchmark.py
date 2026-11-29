@@ -1,9 +1,11 @@
-#!/usr/bin/env python3
 """Benchmark exact uncached Northeast Expanded Burlington-to-Pittsburgh routing.
 
 Project-rooted artifacts are digest/size verified before timing, including
 compact payload dependencies. RSS checks stop execution at phase boundaries.
 The original pinned semantic oracle is required and is never self-seeded.
+
+Usage:
+    uv run python scripts/routing/northeast_expanded_autoresearch_benchmark.py [options]
 """
 
 from __future__ import annotations
@@ -23,20 +25,17 @@ import time
 from pathlib import Path
 from typing import Any
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.route_planner.cancellation import RoutingDeadline  # noqa: E402
-from scenicdriver.route_planner.graph import CompactRoadGraph  # noqa: E402
-from scenicdriver.route_planner.service import (  # noqa: E402
+from scenicdriver.route_planner.cancellation import RoutingDeadline
+from scenicdriver.route_planner.graph import CompactRoadGraph
+from scenicdriver.route_planner.service import (
     RouteRequest,
     clear_route_caches,
     clear_route_response_cache,
     plan_routes,
     preload_route_assets,
 )
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 GRAPH_PATH = PROJECT_ROOT / Path(
     "data/processed/road_graphs/northeast_expanded_scored_tiles_v1/road_graph.compact.json"
@@ -45,7 +44,9 @@ REPORT_PATH = PROJECT_ROOT / Path(
     "data/processed/heuristic_runs/"
     "prompt_two_candidate_exp02_expanded_20260810/report/report.json"
 )
-OUTPUT_DIR = PROJECT_ROOT / "data/processed/routing_benchmarks/northeast_expanded_autoresearch"
+OUTPUT_DIR = (
+    PROJECT_ROOT / "data/processed/routing_benchmarks/northeast_expanded_autoresearch"
+)
 ORACLE_PATH = OUTPUT_DIR / "baseline_oracle.json"
 LATEST_PATH = OUTPUT_DIR / "latest_result.json"
 DEADLINE_SECONDS = 120.0
@@ -143,7 +144,9 @@ def _command_output(*args: str) -> str | None:
 
 
 def _host_metadata() -> dict[str, Any]:
-    native_library = PROJECT_ROOT / "src/scenicdriver/route_planner/_compact_search_c.so"
+    native_library = (
+        PROJECT_ROOT / "src/scenicdriver/route_planner/_compact_search_c.so"
+    )
     disk = shutil.disk_usage(PROJECT_ROOT)
     return {
         "commit": _command_output("git", "rev-parse", "HEAD"),
@@ -231,7 +234,9 @@ def _artifact_identity() -> dict[str, dict[str, Any]]:
             raise ValueError(f"{name} has invalid declared size")
         size = path.stat().st_size
         if size != expected_size:
-            raise ValueError(f"{name} size mismatch: expected {expected_size}, observed {size}")
+            raise ValueError(
+                f"{name} size mismatch: expected {expected_size}, observed {size}"
+            )
         identity[name] = {
             "path": str(path.resolve()),
             "sha256": sha256,
@@ -453,9 +458,13 @@ def run_benchmark(*, timed_runs: int, preload_runs: int) -> dict[str, Any]:
 
     fresh_preloads = []
     for index in range(preload_runs):
-        _validate_rss(_peak_rss_bytes(), field=f"before fresh preload {index + 1}.peak_rss_bytes")
+        _validate_rss(
+            _peak_rss_bytes(), field=f"before fresh preload {index + 1}.peak_rss_bytes"
+        )
         record = _run_preload_worker()
-        _validate_rss(record["peak_rss_bytes"], field=f"fresh preload {index + 1}.peak_rss_bytes")
+        _validate_rss(
+            record["peak_rss_bytes"], field=f"fresh preload {index + 1}.peak_rss_bytes"
+        )
         fresh_preloads.append(record)
     preload_wall_seconds = [float(record["wall_seconds"]) for record in fresh_preloads]
     preload_cpu_seconds = [float(record["cpu_seconds"]) for record in fresh_preloads]
@@ -463,14 +472,20 @@ def run_benchmark(*, timed_runs: int, preload_runs: int) -> dict[str, Any]:
     clear_route_caches()
     _validate_rss(_peak_rss_bytes(), field="before session preload.peak_rss_bytes")
     session_preload = _measure_preload()
-    _validate_rss(session_preload["peak_rss_bytes"], field="session preload.peak_rss_bytes")
+    _validate_rss(
+        session_preload["peak_rss_bytes"], field="session preload.peak_rss_bytes"
+    )
     _validate_rss(_peak_rss_bytes(), field="after session preload.peak_rss_bytes")
     request = _request()
 
     clear_route_response_cache()
-    _validate_rss(_peak_rss_bytes(), field="before first uncached warm-up.peak_rss_bytes")
+    _validate_rss(
+        _peak_rss_bytes(), field="before first uncached warm-up.peak_rss_bytes"
+    )
     first_response, first_wall_seconds, first_cpu_seconds = _timed_request(request)
-    _validate_rss(_peak_rss_bytes(), field="after first uncached warm-up.peak_rss_bytes")
+    _validate_rss(
+        _peak_rss_bytes(), field="after first uncached warm-up.peak_rss_bytes"
+    )
     _assert_response_cache_state(
         first_response,
         expected_hit=False,
@@ -503,9 +518,13 @@ def run_benchmark(*, timed_runs: int, preload_runs: int) -> dict[str, Any]:
         cpu_seconds.append(cpu)
         fingerprints.append(fingerprint)
 
-    _validate_rss(_peak_rss_bytes(), field="before warm response-cache control.peak_rss_bytes")
+    _validate_rss(
+        _peak_rss_bytes(), field="before warm response-cache control.peak_rss_bytes"
+    )
     warm_response, warm_wall_seconds, warm_cpu_seconds = _timed_request(request)
-    _validate_rss(_peak_rss_bytes(), field="after warm response-cache control.peak_rss_bytes")
+    _validate_rss(
+        _peak_rss_bytes(), field="after warm response-cache control.peak_rss_bytes"
+    )
     _assert_response_cache_state(
         warm_response,
         expected_hit=True,
@@ -586,7 +605,9 @@ def run_benchmark(*, timed_runs: int, preload_runs: int) -> dict[str, Any]:
 
 
 def _preload_worker_main() -> None:
-    _validate_rss(_peak_rss_bytes(), field="before worker artifact admission.peak_rss_bytes")
+    _validate_rss(
+        _peak_rss_bytes(), field="before worker artifact admission.peak_rss_bytes"
+    )
     _artifact_identity()
     clear_route_caches()
     _validate_rss(_peak_rss_bytes(), field="before worker preload.peak_rss_bytes")

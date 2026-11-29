@@ -24,9 +24,7 @@ from scripts.modeling.validate_stage2_preflight import (
     validate_supplemental,
 )
 
-REAL_RUN = Path(
-    "data/processed/active_learning/run_v2_annotation_expansion_20260807"
-)
+REAL_RUN = Path("data/processed/active_learning/run_v2_annotation_expansion_20260807")
 REAL_HANDOFF = Path(
     "data/processed/active_learning/run_v1_expanded_20260805/stage1_handoff.json"
 )
@@ -94,14 +92,24 @@ def _write_handoff(
         if index in unassigned:
             continue
         split_rows.append(
-            {"image_path": identity, "split": split, "z": 14, "x": 2000 + index, "y": 5000}
+            {
+                "image_path": identity,
+                "split": split,
+                "z": 14,
+                "x": 2000 + index,
+                "y": 5000,
+            }
         )
-    for index, split in enumerate(
-        ["train", "val", "test", "train", "train", "val"]
-    ):
+    for index, split in enumerate(["train", "val", "test", "train", "train", "val"]):
         identity = f"images/satellite/z14/extra/extra{index:03d}.png"
         split_rows.append(
-            {"image_path": identity, "split": split, "z": 14, "x": 3000 + index, "y": 5000}
+            {
+                "image_path": identity,
+                "split": split,
+                "z": 14,
+                "x": 3000 + index,
+                "y": 5000,
+            }
         )
     if supplemental_split_rows:
         split_rows.extend(supplemental_split_rows)
@@ -115,17 +123,12 @@ def _write_handoff(
             "image_path": f"images/satellite/z14/control/ctl{index:03d}.png",
             "split": split,
         }
-        for index, split in enumerate(
-            ["train", "train", "val", "test", "test", "test"]
-        )
+        for index, split in enumerate(["train", "train", "val", "test", "test", "test"])
     ]
     for identity in control_extra_identities or []:
         control_rows.append({"image_path": identity, "split": "test"})
 
-    generic = [
-        {"row_id": index, "value": float(index)}
-        for index in range(5)
-    ]
+    generic = [{"row_id": index, "value": float(index)} for index in range(5)]
     annotation_rows = [
         {
             "image_path": f"images/satellite/z14/expanded/exp{index:03d}.png",
@@ -161,9 +164,7 @@ def _write_handoff(
         "violations": [],
         "split_counts": split_counts,
     }
-    (run / "leakage_audit.json").write_text(
-        json.dumps(leakage_audit), encoding="utf-8"
-    )
+    (run / "leakage_audit.json").write_text(json.dumps(leakage_audit), encoding="utf-8")
     active = {
         "checkpoint": "models/synthetic.pt",
         "metrics": {"corr": 0.5, "mae": 0.1, "rmse": 0.3, "samples": 10},
@@ -174,7 +175,9 @@ def _write_handoff(
     (run / "baseline_registry.json").write_text(
         json.dumps({"active": active}), encoding="utf-8"
     )
-    np.savez(run / "feature_embeddings.npz", embeddings=np.zeros((5, 4), dtype=np.float32))
+    np.savez(
+        run / "feature_embeddings.npz", embeddings=np.zeros((5, 4), dtype=np.float32)
+    )
 
     file_artifacts = {
         "absolute_annotations": "absolute_annotations.csv",
@@ -426,7 +429,6 @@ def test_handoff_rejects_expanded_benchmark_membership_violations(
         validate_handoff(_write_handoff(tmp_path, **kwargs))
 
 
-
 def test_supplemental_requires_all_paired_args(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -469,7 +471,9 @@ def test_supplemental_cli_prints_metrics(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
     tiles = _success_tiles()
-    handoff = _write_handoff(tmp_path, supplemental_split_rows=_supplemental_split_rows(tiles))
+    handoff = _write_handoff(
+        tmp_path, supplemental_split_rows=_supplemental_split_rows(tiles)
+    )
     ann, bench = _write_supplemental(tmp_path, tiles)
     monkeypatch.setattr(
         sys,
@@ -510,7 +514,9 @@ def test_supplemental_skip_with_vestigial_score_allowed(tmp_path: Path) -> None:
 
 def test_supplemental_annotations_hash_mismatch(tmp_path: Path) -> None:
     tiles = _success_tiles()
-    handoff = _write_handoff(tmp_path, supplemental_split_rows=_supplemental_split_rows(tiles))
+    handoff = _write_handoff(
+        tmp_path, supplemental_split_rows=_supplemental_split_rows(tiles)
+    )
     ann, bench = _write_supplemental(tmp_path, tiles)
     with pytest.raises(ValueError, match="supplemental annotations SHA-256 mismatch"):
         validate_supplemental(handoff, ann, bench, "0" * 64, _sha256_file(bench))
@@ -518,7 +524,9 @@ def test_supplemental_annotations_hash_mismatch(tmp_path: Path) -> None:
 
 def test_supplemental_benchmark_hash_mismatch(tmp_path: Path) -> None:
     tiles = _success_tiles()
-    handoff = _write_handoff(tmp_path, supplemental_split_rows=_supplemental_split_rows(tiles))
+    handoff = _write_handoff(
+        tmp_path, supplemental_split_rows=_supplemental_split_rows(tiles)
+    )
     ann, bench = _write_supplemental(tmp_path, tiles)
     with pytest.raises(ValueError, match="supplemental benchmark SHA-256 mismatch"):
         validate_supplemental(handoff, ann, bench, _sha256_file(ann), "0" * 64)
@@ -619,7 +627,9 @@ def test_supplemental_duplicate_split_assignment(tmp_path: Path) -> None:
     )
     ann, bench = _write_supplemental(tmp_path, tiles)
     with pytest.raises(ValueError, match="assigns identity to multiple rows"):
-        validate_supplemental(handoff, ann, bench, _sha256_file(ann), _sha256_file(bench))
+        validate_supplemental(
+            handoff, ann, bench, _sha256_file(ann), _sha256_file(bench)
+        )
 
 
 def test_supplemental_adjacency_violation(tmp_path: Path) -> None:
@@ -639,7 +649,9 @@ def test_supplemental_control_test_overlap(tmp_path: Path) -> None:
 
 def test_supplemental_explicit_control_hash_mismatch(tmp_path: Path) -> None:
     tiles = _success_tiles()
-    handoff = _write_handoff(tmp_path, supplemental_split_rows=_supplemental_split_rows(tiles))
+    handoff = _write_handoff(
+        tmp_path, supplemental_split_rows=_supplemental_split_rows(tiles)
+    )
     ann, bench = _write_supplemental(tmp_path, tiles)
     tampered = tmp_path / "tampered_control.csv"
     tampered.write_text(
@@ -693,9 +705,7 @@ def test_supplemental_benchmark_target_out_of_range(tmp_path: Path) -> None:
 def test_supplemental_real_fixture_contract() -> None:
     annotations = REAL_RUN / "annotations.csv"
     benchmark = REAL_RUN / "benchmark_split.csv"
-    if not (
-        REAL_HANDOFF.is_file() and annotations.is_file() and benchmark.is_file()
-    ):
+    if not (REAL_HANDOFF.is_file() and annotations.is_file() and benchmark.is_file()):
         pytest.skip("real supplemental fixtures not present")
     metrics = validate_supplemental(
         REAL_HANDOFF,

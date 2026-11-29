@@ -5,26 +5,20 @@ production-frontier stress case. Every score and invariant is recomputed from
 the returned route segments before a metric is emitted.
 Duration caps and ratios use the unrestricted fastest route; highway-avoiding
 cases compare scenic uplift against the fastest highway-free route.
+
+Usage:
+    uv run python scripts/routing/benchmark_scenic_routing.py
 """
+
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
-from pathlib import Path
-import sys
+from dataclasses import dataclass
 from typing import Any
 
-
-SCRIPT_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = SCRIPT_DIR.parents[1]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.route_planner.cost import is_highway_road_type  # noqa: E402
-from scenicdriver.route_planner.graph import Edge, Node, RoadGraph  # noqa: E402
-from scenicdriver.route_planner.planner import ScenicRoutePlanner  # noqa: E402
-
+from scenicdriver.route_planner.cost import is_highway_road_type
+from scenicdriver.route_planner.graph import Edge, Node, RoadGraph
+from scenicdriver.route_planner.planner import ScenicRoutePlanner
 
 _TOLERANCE = 1e-9
 
@@ -44,6 +38,7 @@ class BenchmarkCase:
 
 class _CallBudgetFrontierPlanner(ScenicRoutePlanner):
     """Run the production frontier under a deterministic logical budget."""
+
     _CLOCK_SCALE = 1000.0
 
     def __init__(self, graph: RoadGraph, frontier_call_budget: int) -> None:
@@ -210,18 +205,14 @@ def build_frontier_timeout_stress_graph(
     for stage in range(stages + 1):
         for option in range(options):
             distance_km = (
-                1.0
-                + 0.35 * option
-                + 0.04 * ((stage * 17 + option * 11) % 11) / 10.0
+                1.0 + 0.35 * option + 0.04 * ((stage * 17 + option * 11) % 11) / 10.0
             )
             speed_limit_kmh = 60 - 5 * option - ((stage * 3 + option * 5) % 4)
             scenic_score = max(
                 0.0,
                 min(
                     10.0,
-                    1.0
-                    + 2.3 * option
-                    + 0.14 * (((stage * 7 + option * 3) % 11) - 5),
+                    1.0 + 2.3 * option + 0.14 * (((stage * 7 + option * 3) % 11) - 5),
                 ),
             )
             _add_edge(
@@ -362,9 +353,7 @@ def _finite_coordinate(value: object, label: str) -> tuple[float, float]:
     return latitude, longitude
 
 
-def _coords_match(
-    left: tuple[float, float], right: tuple[float, float]
-) -> bool:
+def _coords_match(left: tuple[float, float], right: tuple[float, float]) -> bool:
     return all(
         math.isclose(left[index], right[index], rel_tol=0.0, abs_tol=_TOLERANCE)
         for index in range(2)
@@ -375,7 +364,9 @@ def _node_id_for_coords(graph: RoadGraph, coordinates: tuple[float, float]) -> s
     for node in graph.nodes.values():
         if _coords_match((float(node.lat), float(node.lon)), coordinates):
             return str(node.id)
-    raise ValueError(f"route coordinate does not identify a graph node: {coordinates!r}")
+    raise ValueError(
+        f"route coordinate does not identify a graph node: {coordinates!r}"
+    )
 
 
 def _close_enough(left: float, right: float) -> bool:
@@ -412,7 +403,9 @@ def recompute_route_metrics(
     previous_end: tuple[float, float] | None = None
 
     for index, segment in enumerate(segments):
-        start = _finite_coordinate(getattr(segment, "start", None), f"segment {index} start")
+        start = _finite_coordinate(
+            getattr(segment, "start", None), f"segment {index} start"
+        )
         end = _finite_coordinate(getattr(segment, "end", None), f"segment {index} end")
         if previous_end is not None and not _coords_match(previous_end, start):
             raise ValueError("route segments are not continuous")
@@ -547,10 +540,15 @@ def _run_case(case: BenchmarkCase) -> tuple[float, float, float]:
     comparator = fastest
     if case.avoid_highways:
         comparator_route = planner.find_fastest_route(
-            case.start, case.end, avoid_highways=True,
+            case.start,
+            case.end,
+            avoid_highways=True,
         )
         comparator = recompute_route_metrics(
-            case.graph, comparator_route, case.start, case.end,
+            case.graph,
+            comparator_route,
+            case.start,
+            case.end,
             avoid_highways=True,
         )
     scenic_route = planner.find_scenic_route(
@@ -579,7 +577,9 @@ def _run_case(case: BenchmarkCase) -> tuple[float, float, float]:
     if scenic.duration_minutes > duration_cap + _TOLERANCE:
         raise ValueError(f"{case.name} scenic route exceeds its duration cap")
     if scenic.normalized_scenic_score + _TOLERANCE < comparator.normalized_scenic_score:
-        raise ValueError(f"{case.name} scenic route is less scenic than eligible fastest route")
+        raise ValueError(
+            f"{case.name} scenic route is less scenic than eligible fastest route"
+        )
 
     return (
         scenic.normalized_scenic_score,

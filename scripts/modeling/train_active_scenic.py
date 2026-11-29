@@ -1,19 +1,18 @@
-"""CLI for strict stage-two active scenic training."""
+r"""CLI for strict stage-two active scenic training.
+
+Usage:
+    uv run python scripts/modeling/train_active_scenic.py \
+        --handoff <handoff>
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
-import sys
 from typing import Any
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.scenic_scorer.active_training import (  # noqa: E402
+from scenicdriver.scenic_scorer.active_training import (
     ActiveTrainingConfig,
     prepare_active_dataset,
     train_active_model,

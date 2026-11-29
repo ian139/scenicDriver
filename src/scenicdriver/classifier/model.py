@@ -8,8 +8,8 @@ Target: 94%+ classification accuracy
 """
 
 from collections.abc import Mapping
-from typing import Any, Optional
 from pathlib import Path
+from typing import Any
 
 import torch
 import torch.nn as nn
@@ -21,22 +21,56 @@ from .inference import PreprocessingContract
 try:
     import timm
 except ImportError:
-    raise ImportError(
-        "timm library required. Install with: uv sync"
-    )
+    raise ImportError("timm library required. Install with: uv sync")
 
 
 # RESISC45 terrain categories (alphabetically sorted as per dataset convention)
 TERRAIN_CLASSES = [
-    "airplane", "airport", "baseball_diamond", "basketball_court", "beach",
-    "bridge", "chaparral", "church", "circular_farmland", "cloud",
-    "commercial_area", "dense_residential", "desert", "forest", "freeway",
-    "golf_course", "ground_track_field", "harbor", "industrial_area", "intersection",
-    "island", "lake", "meadow", "medium_residential", "mobile_home_park",
-    "mountain", "overpass", "palace", "parking_lot", "railway",
-    "railway_station", "rectangular_farmland", "river", "roundabout", "runway",
-    "sea_ice", "ship", "snowberg", "sparse_residential", "stadium",
-    "storage_tank", "tennis_court", "terrace", "thermal_power_station", "wetland"
+    "airplane",
+    "airport",
+    "baseball_diamond",
+    "basketball_court",
+    "beach",
+    "bridge",
+    "chaparral",
+    "church",
+    "circular_farmland",
+    "cloud",
+    "commercial_area",
+    "dense_residential",
+    "desert",
+    "forest",
+    "freeway",
+    "golf_course",
+    "ground_track_field",
+    "harbor",
+    "industrial_area",
+    "intersection",
+    "island",
+    "lake",
+    "meadow",
+    "medium_residential",
+    "mobile_home_park",
+    "mountain",
+    "overpass",
+    "palace",
+    "parking_lot",
+    "railway",
+    "railway_station",
+    "rectangular_farmland",
+    "river",
+    "roundabout",
+    "runway",
+    "sea_ice",
+    "ship",
+    "snowberg",
+    "sparse_residential",
+    "stadium",
+    "storage_tank",
+    "tennis_court",
+    "terrace",
+    "thermal_power_station",
+    "wetland",
 ]
 
 # Scenic value weights per terrain class (higher = more scenic)
@@ -56,12 +90,10 @@ SCENIC_WEIGHTS = {
     "desert": 0.45,
     "chaparral": 0.45,
     "cloud": 0.5,
-
     # Agricultural - moderate scenic value
     "circular_farmland": 0.45,
     "rectangular_farmland": 0.45,
     "terrace": 0.5,
-
     # Built environment with some character
     "bridge": 0.4,
     "harbor": 0.45,
@@ -69,13 +101,11 @@ SCENIC_WEIGHTS = {
     "church": 0.45,
     "stadium": 0.3,
     "golf_course": 0.25,
-
     # Residential - lower scenic value
     "sparse_residential": 0.25,
     "medium_residential": 0.2,
     "dense_residential": 0.15,
     "mobile_home_park": 0.1,
-
     # Transportation infrastructure - low scenic value
     "freeway": 0.1,
     "railway": 0.15,
@@ -85,26 +115,22 @@ SCENIC_WEIGHTS = {
     "overpass": 0.1,
     "runway": 0.1,
     "airport": 0.1,
-
     # Industrial/Commercial - lowest scenic value
     "industrial_area": 0.05,
     "parking_lot": 0.05,
     "commercial_area": 0.1,
     "storage_tank": 0.05,
     "thermal_power_station": 0.05,
-
     # Sports/Recreation facilities
     "baseball_diamond": 0.25,
     "basketball_court": 0.15,
     "ground_track_field": 0.2,
     "tennis_court": 0.2,
-
     # Vehicles/Objects - context dependent
     "airplane": 0.2,
     "ship": 0.3,
-
     # Default for any unlisted classes
-    "_default": 0.3
+    "_default": 0.3,
 }
 
 
@@ -168,7 +194,9 @@ def load_classifier_checkpoint(
         isinstance(key, str) and isinstance(value, torch.Tensor)
         for key, value in state.items()
     ):
-        raise ValueError(f"Classifier checkpoint {path} model_state_dict must map names to tensors")
+        raise ValueError(
+            f"Classifier checkpoint {path} model_state_dict must map names to tensors"
+        )
     preprocessing = PreprocessingContract.from_dict(payload.get("preprocessing"))
     return dict(payload), preprocessing
 
@@ -219,7 +247,7 @@ class LandscapeClassifier(nn.Module):
         self,
         num_classes: int = 45,
         pretrained: bool = True,
-        pretrained_path: Optional[Path] = None,
+        pretrained_path: Path | None = None,
         device: str = "cuda" if torch.cuda.is_available() else "cpu",
         dropout: float = 0.1,
     ):
@@ -237,12 +265,12 @@ class LandscapeClassifier(nn.Module):
         self.num_classes = num_classes
         self.device = device
         self.classes = TERRAIN_CLASSES
-        self.preprocessing: Optional[PreprocessingContract] = None
+        self.preprocessing: PreprocessingContract | None = None
 
         # Initialize ViT backbone from timm
         # Using vit_base_patch16_224: 86M params, 224x224 input, 16x16 patches
         self.backbone = timm.create_model(
-            'vit_base_patch16_224',
+            "vit_base_patch16_224",
             pretrained=pretrained and pretrained_path is None,
             num_classes=0,  # Remove default classifier head
             drop_rate=dropout,
@@ -255,7 +283,7 @@ class LandscapeClassifier(nn.Module):
         self.classifier = nn.Sequential(
             nn.LayerNorm(self.feature_dim),
             nn.Dropout(dropout),
-            nn.Linear(self.feature_dim, num_classes)
+            nn.Linear(self.feature_dim, num_classes),
         )
 
         # Load custom weights if provided
@@ -280,7 +308,6 @@ class LandscapeClassifier(nn.Module):
         """Run the ViT backbone once and return classifier logits and features."""
         features = self.backbone(x)
         return self.classifier(features), features
-
 
     def get_features(self, x: torch.Tensor) -> torch.Tensor:
         """
@@ -313,7 +340,9 @@ class LandscapeClassifier(nn.Module):
         if not path.exists():
             raise FileNotFoundError(f"Weights file not found: {path}")
 
-        payload, preprocessing = load_classifier_checkpoint(path, map_location=self.device)
+        payload, preprocessing = load_classifier_checkpoint(
+            path, map_location=self.device
+        )
         if len(preprocessing.class_names) != self.num_classes:
             raise ValueError(
                 f"Classifier checkpoint {path} declares {len(preprocessing.class_names)} "
@@ -346,11 +375,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Classifier checkpoint utilities")
     commands = parser.add_subparsers(dest="command", required=True)
     migrate = commands.add_parser(
-        "migrate", help="Wrap a legacy bare state dict with a declared preprocessing contract"
+        "migrate",
+        help="Wrap a legacy bare state dict with a declared preprocessing contract",
     )
     migrate.add_argument("--input", type=Path, required=True)
     migrate.add_argument("--output", type=Path, required=True)
-    migrate.add_argument("--normalization", choices=("imagenet", "resisc45"), required=True)
+    migrate.add_argument(
+        "--normalization", choices=("imagenet", "resisc45"), required=True
+    )
     args = parser.parse_args()
     migrate_legacy_checkpoint(args.input, args.output, normalization=args.normalization)
     print(f"Migrated {args.input} -> {args.output} ({args.normalization})")

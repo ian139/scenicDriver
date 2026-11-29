@@ -2,30 +2,31 @@
 
 The orchestrator deliberately keeps credentials on the local machine: the generated
 remote shell script only references the remote environment file copied by SSH.
+
+Usage:
+    uv run python scripts/remote/vast_route_benchmark.py {run,cleanup} --help
 """
 
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 import json
 import os
-from pathlib import Path, PurePosixPath
 import shlex
 import sys
 import time
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
+if str(PROJECT_ROOT) not in sys.path:  # repo root hosts the `scripts` package
+    sys.path.insert(0, str(PROJECT_ROOT))
 from scripts.remote.cmux_vast_host import (  # noqa: E402
     ARTIFACTS_DIR,
+    VALID_STATUSES,
     LifecycleDeadlineExceeded,
     SshTarget,
-    VALID_STATUSES,
     attach_ssh_key,
     copy_remote_path,
     copy_secrets,
@@ -708,7 +709,9 @@ def launch_attempted(state: dict[str, Any]) -> bool:
     return bool(state.get("launch_attempted")) or state.get("remote_pid") is not None
 
 
-def missing_required_outputs(state: dict[str, Any], names: tuple[str, ...]) -> list[str]:
+def missing_required_outputs(
+    state: dict[str, Any], names: tuple[str, ...]
+) -> list[str]:
     """Copy remote outputs and return the required local names that did not arrive."""
     try:
         copied = set(recover_outputs(state, required=True))

@@ -3,15 +3,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from scripts.routing import build_graph_from_osm as builder
 from scenicdriver.route_planner._edge_projection import EdgeProjectionIndex
 from scenicdriver.route_planner.graph import Edge, Node, RoadGraph
+from scripts.routing import build_graph_from_osm as builder
 
 
 def _args(**overrides):
@@ -133,6 +133,7 @@ def test_parser_preserves_repeatable_sources_and_probes(monkeypatch) -> None:
     assert args.graph_format == "sqlite3"
     assert args.coverage_probe == [["start", "42.1", "-72.9"]]
 
+
 def test_parser_requires_source_pbf(monkeypatch, capsys) -> None:
     monkeypatch.setattr(
         sys,
@@ -228,8 +229,6 @@ def test_parser_accepts_tile_report_mode(monkeypatch) -> None:
 def test_build_requires_source_pbf() -> None:
     with pytest.raises(ValueError, match="At least one --source-pbf is required"):
         builder._build(_args())
-
-
 
 
 def test_osmnx_settings_use_local_cache(tmp_path: Path) -> None:
@@ -427,9 +426,7 @@ def test_footprint_geojson_covers_buffered_tiles_without_gaps(tmp_path: Path) ->
         for x in range(x_start, x_end + 1)
         for y in range(y_start, y_end + 1)
     }
-    tile_bounds = [
-        builder._tile_lonlat_bounds(x, y, 2) for x, y in tiles
-    ]
+    tile_bounds = [builder._tile_lonlat_bounds(x, y, 2) for x, y in tiles]
     expected_bounds = (
         min(bounds[0] for bounds in tile_bounds),
         min(bounds[1] for bounds in tile_bounds),
@@ -452,9 +449,8 @@ def test_footprint_digest_binds_report_buffer_and_cache_key(tmp_path: Path) -> N
     )
     changed = builder._load_tile_footprint(report, 1)
     assert first["footprint_digest"] != changed["footprint_digest"]
-    assert (
-        builder._footprint_cache_digest(first)
-        != builder._footprint_cache_digest(changed)
+    assert builder._footprint_cache_digest(first) != builder._footprint_cache_digest(
+        changed
     )
 
     report.write_text(
@@ -462,20 +458,20 @@ def test_footprint_digest_binds_report_buffer_and_cache_key(tmp_path: Path) -> N
         encoding="utf-8",
     )
     buffered = builder._load_tile_footprint(report, 2)
-    assert (
-        builder._footprint_cache_digest(first)
-        != builder._footprint_cache_digest(buffered)
+    assert builder._footprint_cache_digest(first) != builder._footprint_cache_digest(
+        buffered
     )
 
     manifest = [{"sha256": "source-digest"}]
     bbox = {"min_lat": 42.0, "min_lon": -73.0, "max_lat": 43.0, "max_lon": -72.0}
-    assert (
-        builder._derived_cache_digest(manifest, bbox, footprint=first)
-        != builder._derived_cache_digest(manifest, bbox)
-    )
+    assert builder._derived_cache_digest(
+        manifest, bbox, footprint=first
+    ) != builder._derived_cache_digest(manifest, bbox)
 
 
-def test_merge_filter_command_order_and_common_timestamp(tmp_path: Path, monkeypatch) -> None:
+def test_merge_filter_command_order_and_common_timestamp(
+    tmp_path: Path, monkeypatch
+) -> None:
     source_a = tmp_path / "a.pbf"
     source_b = tmp_path / "b.pbf"
     source_a.write_bytes(b"a")
@@ -486,7 +482,9 @@ def test_merge_filter_command_order_and_common_timestamp(tmp_path: Path, monkeyp
     def fake_run(command):
         calls.append(command)
         if command[1] == "fileinfo":
-            return SimpleNamespace(stdout="osmosis_replication_timestamp=2026-07-15T00:00:00Z", stderr="")
+            return SimpleNamespace(
+                stdout="osmosis_replication_timestamp=2026-07-15T00:00:00Z", stderr=""
+            )
         return SimpleNamespace(stdout="", stderr="")
 
     monkeypatch.setattr(builder, "_run_command", fake_run)
@@ -500,11 +498,23 @@ def test_merge_filter_command_order_and_common_timestamp(tmp_path: Path, monkeyp
     assert output.name == "filtered.osm.bz2"
     assert len(timestamps) == 2
     commands = [command[1] for command in calls]
-    assert commands == ["fileinfo", "fileinfo", "merge", "extract", "tags-filter", "check-refs", "cat"]
-    assert calls.index(next(command for command in calls if command[1] == "merge")) < calls.index(next(command for command in calls if command[1] == "extract"))
+    assert commands == [
+        "fileinfo",
+        "fileinfo",
+        "merge",
+        "extract",
+        "tags-filter",
+        "check-refs",
+        "cat",
+    ]
+    assert calls.index(
+        next(command for command in calls if command[1] == "merge")
+    ) < calls.index(next(command for command in calls if command[1] == "extract"))
 
 
-def test_merge_filter_uses_polygon_extract_in_tile_mode(tmp_path: Path, monkeypatch) -> None:
+def test_merge_filter_uses_polygon_extract_in_tile_mode(
+    tmp_path: Path, monkeypatch
+) -> None:
     source_a = tmp_path / "a.pbf"
     source_b = tmp_path / "b.pbf"
     source_a.write_bytes(b"a")
@@ -521,7 +531,9 @@ def test_merge_filter_uses_polygon_extract_in_tile_mode(tmp_path: Path, monkeypa
     def fake_run(command):
         calls.append(command)
         if command[1] == "fileinfo":
-            return SimpleNamespace(stdout="osmosis_replication_timestamp=2026-07-15T00:00:00Z", stderr="")
+            return SimpleNamespace(
+                stdout="osmosis_replication_timestamp=2026-07-15T00:00:00Z", stderr=""
+            )
         return SimpleNamespace(stdout="", stderr="")
 
     monkeypatch.setattr(builder, "_run_command", fake_run)
@@ -536,7 +548,15 @@ def test_merge_filter_uses_polygon_extract_in_tile_mode(tmp_path: Path, monkeypa
     assert output.name == "filtered.osm.bz2"
     assert len(timestamps) == 2
     commands = [command[1] for command in calls]
-    assert commands == ["fileinfo", "fileinfo", "merge", "extract", "tags-filter", "check-refs", "cat"]
+    assert commands == [
+        "fileinfo",
+        "fileinfo",
+        "merge",
+        "extract",
+        "tags-filter",
+        "check-refs",
+        "cat",
+    ]
 
     extract = next(command for command in calls if command[1] == "extract")
     assert "--polygon" in extract
@@ -564,6 +584,7 @@ def test_drive_filter_matches_osmnx_drive_exclusions() -> None:
         {"highway": "primary", "service": "driveway"},
     ):
         assert not builder._drive_edge_allowed(data)
+
 
 def test_drive_filter_rejects_osmnx_compound_exclusions() -> None:
     for data in (
@@ -664,8 +685,8 @@ class _ChainSimplifyingOx:
             if G.in_degree(node) == 1 and G.out_degree(node) == 1
         ]
         for node in interstitial:
-            (u, _node, in_data), = G.in_edges(node, data=True)
-            (_node, v, out_data), = G.out_edges(node, data=True)
+            ((u, _node, in_data),) = G.in_edges(node, data=True)
+            ((_node, v, out_data),) = G.out_edges(node, data=True)
             points = [(G.nodes[u]["x"], G.nodes[u]["y"])]
             for data in (in_data, out_data):
                 geometry = data.get("geometry")
@@ -802,11 +823,16 @@ def test_parser_rejects_nonfinite_bbox(monkeypatch, capsys) -> None:
         "argv",
         [
             "builder",
-            "--min-lat", "nan",
-            "--min-lon", "-73",
-            "--max-lat", "43",
-            "--max-lon", "-72",
-            "--source-pbf", "extract.pbf",
+            "--min-lat",
+            "nan",
+            "--min-lon",
+            "-73",
+            "--max-lat",
+            "43",
+            "--max-lon",
+            "-72",
+            "--source-pbf",
+            "extract.pbf",
         ],
     )
     with pytest.raises(SystemExit):
@@ -874,8 +900,9 @@ def test_tile_buffer_is_clamped_to_the_world_grid(tmp_path: Path) -> None:
     assert -85.06 < bbox["min_lat"] < bbox["max_lat"] < 85.06
 
 
-
-def test_replication_timestamp_mismatch_fails_before_merge(tmp_path: Path, monkeypatch) -> None:
+def test_replication_timestamp_mismatch_fails_before_merge(
+    tmp_path: Path, monkeypatch
+) -> None:
     source_a = tmp_path / "a.pbf"
     source_b = tmp_path / "b.pbf"
     source_a.write_bytes(b"a")
@@ -886,7 +913,9 @@ def test_replication_timestamp_mismatch_fails_before_merge(tmp_path: Path, monke
     def fake_run(command):
         calls.append(command)
         if command[1] == "fileinfo":
-            timestamp = "2026-07-15T00:00:00Z" if len(calls) == 1 else "2026-07-16T00:00:00Z"
+            timestamp = (
+                "2026-07-15T00:00:00Z" if len(calls) == 1 else "2026-07-16T00:00:00Z"
+            )
             return SimpleNamespace(
                 stdout=f"osmosis_replication_timestamp={timestamp}",
                 stderr="",
@@ -1091,7 +1120,9 @@ def test_compact_publication_failure_keeps_graph_members_and_leaves_run_not_read
         )
 
     graph_members = {name: data for name, data in old.items() if name != "run.json"}
-    assert {name: (tmp_path / name).read_bytes() for name in graph_members} == graph_members
+    assert {
+        name: (tmp_path / name).read_bytes() for name in graph_members
+    } == graph_members
     # The readiness gate was withdrawn before the first content swap: the run
     # reports not-ready instead of vouching for a set it may no longer describe.
     assert not (tmp_path / "run.json").exists()
@@ -1192,7 +1223,6 @@ def test_published_set_verification_rejects_mixed_or_stale_members(
         builder._verify_published_set(output, tmp_path, "sqlite3", graph_sha256, None)
 
 
-
 def _generation_dirs(run_dir: Path) -> set[str]:
     return {
         path.name
@@ -1206,7 +1236,9 @@ def test_switch_to_sqlite3_retires_stale_json_and_compact_entry_points_at_commit
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _old_generation(tmp_path)
-    (tmp_path / "road_graph.json").write_text('{"nodes": [], "edges": []}', encoding="utf-8")
+    (tmp_path / "road_graph.json").write_text(
+        '{"nodes": [], "edges": []}', encoding="utf-8"
+    )
     generations = _generation_dirs(tmp_path)
     assert generations
     monkeypatch.setattr(

@@ -12,23 +12,23 @@ import struct
 import sys
 import threading
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
+from scenicdriver.route_planner import supervisor as supervisor_module
 from scenicdriver.route_planner.cancellation import (
     RoutingCancelled,
     RoutingDeadline,
     RoutingTimeout,
     SharedCancelFlag,
 )
-from scenicdriver.route_planner import supervisor as supervisor_module
 from scenicdriver.route_planner.supervisor import (
     PreloadedRouteSupervisor,
     SupervisorError,
     get_preload_marker,
 )
-
 
 # Module-level state is observed by the persistent worker child.  It is *not*
 # shared with the test process after fork; it proves the worker process is reused.
@@ -179,7 +179,7 @@ _ALLOW_UNCONSTRUCTIBLE = False
 class _UnconstructibleError(Exception):
     """Only constructible in a process that opted in (the worker)."""
 
-    def __new__(cls, *args: Any, **kwargs: Any) -> "_UnconstructibleError":
+    def __new__(cls, *args: Any, **kwargs: Any) -> _UnconstructibleError:
         if not _ALLOW_UNCONSTRUCTIBLE:
             raise RuntimeError("cannot construct outside the worker")
         return super().__new__(cls, *args, **kwargs)
@@ -213,7 +213,9 @@ def _job_raise_aborting_state(deadline, kind: str) -> None:
     raise ValueError(_AbortingErrorArgument(kind))
 
 
-def _run_bounded(func: Callable[[], Any], timeout: float) -> tuple[Any, BaseException | None]:
+def _run_bounded(
+    func: Callable[[], Any], timeout: float
+) -> tuple[Any, BaseException | None]:
     """Run ``func`` on a daemon thread; fail if it does not finish in ``timeout``."""
     outcome: dict[str, Any] = {}
 
@@ -359,7 +361,9 @@ def test_error_state_base_exception_is_job_scoped(kind: str) -> None:
         with pytest.raises(SupervisorError, match="could not be reconstructed"):
             sup.run_job(_job_raise_aborting_state, kind, deadline_seconds=5.0)
         assert sup.health()["alive"]
-        result = sup.run_job(_job_success, "after-aborted-restore", deadline_seconds=5.0)
+        result = sup.run_job(
+            _job_success, "after-aborted-restore", deadline_seconds=5.0
+        )
         assert sup.run_job(_job_return_pid, deadline_seconds=5.0) == worker_pid
     assert result["token"] == "after-aborted-restore"
 
@@ -374,7 +378,6 @@ def test_oversized_result_is_job_scoped_error(
             sup.run_job(_job_large_response, deadline_seconds=5.0)
         result = sup.run_job(_job_success, "after-oversize", deadline_seconds=5.0)
     assert result["token"] == "after-oversize"
-
 
 
 def test_successful_response() -> None:
@@ -429,7 +432,9 @@ def test_queued_delay_does_not_extend_deadline() -> None:
 
     with PreloadedRouteSupervisor.start() as sup:
         # Real caller-side delay: supervisor startup plus one completed job.
-        assert sup.run_job(_job_success, "warm", deadline_seconds=5.0)["token"] == "warm"
+        assert (
+            sup.run_job(_job_success, "warm", deadline_seconds=5.0)["token"] == "warm"
+        )
         sent_at = time.monotonic()
         assert sent_at > created_at
         child_expires, child_now = sup.run_job(
@@ -963,7 +968,9 @@ def _caller_entry(pid_fd: int, block_fd: int, phase: str, mode: str) -> None:
     ("phase", "mode"),
     [("active", "python"), ("active", "native"), ("idle", "python")],
 )
-def test_abrupt_caller_loss_leaves_no_supervisor_or_worker(phase: str, mode: str) -> None:
+def test_abrupt_caller_loss_leaves_no_supervisor_or_worker(
+    phase: str, mode: str
+) -> None:
     ready = _Readiness()
     caller = multiprocessing.get_context("fork").Process(
         target=_caller_entry,
@@ -973,7 +980,9 @@ def test_abrupt_caller_loss_leaves_no_supervisor_or_worker(phase: str, mode: str
     recorded: list[int] = []
     try:
         caller.start()
-        supervisor_pid, worker_pid = ready.read(2, mode if phase == "active" else "python")
+        supervisor_pid, worker_pid = ready.read(
+            2, mode if phase == "active" else "python"
+        )
         recorded = _snapshot_tree(supervisor_pid, worker_pid)
         assert caller.pid not in recorded and supervisor_pid != worker_pid
 
@@ -1002,7 +1011,9 @@ def test_supervisor_killed_during_unbounded_job_leaves_no_worker(mode: str) -> N
 
     def call() -> None:
         try:
-            sup.run_job(_job_report_pid_and_block, ready.pid_write, ready.block_write, mode)
+            sup.run_job(
+                _job_report_pid_and_block, ready.pid_write, ready.block_write, mode
+            )
         except BaseException as exc:  # noqa: BLE001 - surfaced to the test
             outcome["error"] = exc
 
@@ -1043,7 +1054,9 @@ def test_supervisor_killed_while_worker_idle_leaves_no_worker() -> None:
 
 
 @pytest.mark.parametrize("mode", ["python", "native"])
-def test_forced_close_after_interrupted_job_reaps_supervisor_and_worker(mode: str) -> None:
+def test_forced_close_after_interrupted_job_reaps_supervisor_and_worker(
+    mode: str,
+) -> None:
     ready = _Readiness()
     sup = PreloadedRouteSupervisor.start(default_deadline_seconds=None)
     recorded = [sup._process.pid]
@@ -1060,7 +1073,9 @@ def test_forced_close_after_interrupted_job_reaps_supervisor_and_worker(mode: st
     try:
         interrupter.start()
         with pytest.raises(KeyboardInterrupt):
-            sup.run_job(_job_report_pid_and_block, ready.pid_write, ready.block_write, mode)
+            sup.run_job(
+                _job_report_pid_and_block, ready.pid_write, ready.block_write, mode
+            )
         interrupter.join(timeout=5.0)
         assert len(worker_pids) == 1, "worker never reported readiness"
         recorded = _snapshot_tree(recorded[0], worker_pids[0])
@@ -1092,14 +1107,22 @@ def test_sigterm_inside_supervisor_unpickling_stops_and_reaps(boundary: str) -> 
 
         with pytest.raises(SupervisorError):
             if boundary == "job-decoding":
-                sup.run_job(_job_success, _SigtermOnRestore(supervisor_pid), deadline_seconds=5.0)
+                sup.run_job(
+                    _job_success,
+                    _SigtermOnRestore(supervisor_pid),
+                    deadline_seconds=5.0,
+                )
             else:
-                sup.run_job(_job_raise_sigterm_on_restore, supervisor_pid, deadline_seconds=5.0)
+                sup.run_job(
+                    _job_raise_sigterm_on_restore, supervisor_pid, deadline_seconds=5.0
+                )
 
         # Not resumed with SIGTERM ignored: the supervisor is gone and it
         # killed and reaped everything it owned on the way out.
         sup._process.join(timeout=_LOSS_EXIT_TIMEOUT_SECONDS)
-        assert sup._process.exitcode is not None, "supervisor kept serving after SIGTERM"
+        assert sup._process.exitcode is not None, (
+            "supervisor kept serving after SIGTERM"
+        )
         _wait_for_all_exit(recorded, reaped=True)
     finally:
         _kill_recorded(recorded)
@@ -1136,7 +1159,11 @@ class _GuardianFaults:
             real_kill(pid, sig)
 
         monkeypatch.setattr(os, "kill", recording_kill)
-        if stall not in ("after-exit-report", "exit-report-lost", "exit-report-delayed"):
+        if stall not in (
+            "after-exit-report",
+            "exit-report-lost",
+            "exit-report-delayed",
+        ):
             return
         real_sendall = socket.socket.sendall
         exit_tag = supervisor_module._STATUS_WORKER_EXIT
@@ -1183,7 +1210,9 @@ class _GuardianFaults:
 
 
 @pytest.mark.parametrize("stop", ["deadline-hard-kill", "close"])
-@pytest.mark.parametrize("stall", ["stopped-before-kill", "after-exit-report", "exit-report-lost"])
+@pytest.mark.parametrize(
+    "stall", ["stopped-before-kill", "after-exit-report", "exit-report-lost"]
+)
 def test_controlled_stop_reaps_stalled_guardian_and_worker(
     monkeypatch: pytest.MonkeyPatch, stall: str, stop: str
 ) -> None:
@@ -1210,7 +1239,9 @@ def test_controlled_stop_reaps_stalled_guardian_and_worker(
 
         if stop == "deadline-hard-kill":
             with pytest.raises(RoutingTimeout, match="deadline exceeded"):
-                sup.run_job(_job_uncooperative, deadline_seconds=0.05, grace_seconds=0.1)
+                sup.run_job(
+                    _job_uncooperative, deadline_seconds=0.05, grace_seconds=0.1
+                )
             _wait_for_all_exit(helpers + [worker_pid], reaped=True)
             assert sup.health()["alive"]
             replacement_pid = sup.run_job(_job_return_pid, deadline_seconds=5.0)
@@ -1381,7 +1412,9 @@ class _FakeProcess:
         pass
 
 
-def _stalled_peer(claimed_bytes: int, sent_bytes: int) -> tuple[socket.socket, socket.socket]:
+def _stalled_peer(
+    claimed_bytes: int, sent_bytes: int
+) -> tuple[socket.socket, socket.socket]:
     """Socket pair whose peer wrote a frame header and a partial body, then stalled."""
     ours, peer = socket.socketpair()
     peer.sendall(
@@ -1516,7 +1549,8 @@ def test_continuously_progressing_send_is_bounded(monkeypatch, bound: str) -> No
     channel = supervisor_module._FramedChannel(progressing)
     monkeypatch.setattr(supervisor_module.time, "monotonic", lambda: progressing.now)
     monkeypatch.setattr(
-        supervisor_module, "_FRAME_TRANSFER_BUDGET_SECONDS",
+        supervisor_module,
+        "_FRAME_TRANSFER_BUDGET_SECONDS",
         0.02 if bound == "budget" else 10.0,
     )
     try:
@@ -1538,11 +1572,13 @@ def test_continuously_progressing_receive_is_bounded(monkeypatch, bound: str) ->
     channel = supervisor_module._FramedChannel(progressing)
     monkeypatch.setattr(supervisor_module.time, "monotonic", lambda: progressing.now)
     monkeypatch.setattr(
-        supervisor_module, "_FRAME_TRANSFER_BUDGET_SECONDS",
+        supervisor_module,
+        "_FRAME_TRANSFER_BUDGET_SECONDS",
         0.02 if bound == "budget" else 10.0,
     )
     expected_error = (
-        supervisor_module._ChannelBroken if bound == "budget"
+        supervisor_module._ChannelBroken
+        if bound == "budget"
         else supervisor_module._FrameTimeout
     )
     try:

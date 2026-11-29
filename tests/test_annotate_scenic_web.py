@@ -15,11 +15,11 @@ import pytest
 
 from scripts.annotation.annotate_scenic_web import (
     DEFAULT_COLUMNS,
-    ApiError,
+    UNUSABLE_REASONS,
     AnnotatorConfig,
     AnnotatorState,
+    ApiError,
     PathPolicy,
-    UNUSABLE_REASONS,
     _safe_image_path,
     _sample_stratified,
     make_handler,
@@ -169,8 +169,6 @@ def test_summary_reports_defined_overlap_consistency(tmp_path: Path) -> None:
     }
 
 
-
-
 def test_blind_qa_overlap_is_exposed_without_restoring_prior_answer(
     tmp_path: Path,
 ) -> None:
@@ -304,11 +302,18 @@ def test_strict_annotations_csv_schema_validation(tmp_path: Path) -> None:
         ("unsupported", "", "invalid_unusable_reason"),
         ("missing_imagery, duplicate", "", "invalid_unusable_reason"),
         ("missing_imagery", "duplicate", "invalid_unusable_reason"),
-        ("missing_imagery", "[unusable: missing_imagery] duplicate", "invalid_unusable_reason"),
+        (
+            "missing_imagery",
+            "[unusable: missing_imagery] duplicate",
+            "invalid_unusable_reason",
+        ),
     ],
 )
 def test_save_rejects_invalid_skips_before_any_persistence(
-    tmp_path: Path, reason: str | None, notes: str, error_code: str,
+    tmp_path: Path,
+    reason: str | None,
+    notes: str,
+    error_code: str,
 ) -> None:
     state = fixture_state(tmp_path)
     state.load_batch({})
@@ -320,7 +325,12 @@ def test_save_rejects_invalid_skips_before_any_persistence(
 
     with pytest.raises(ApiError) as exc_info:
         state.save_annotation(
-            {"image_path": "tile.png", "skip": True, "unusable_reason": reason, "notes": notes}
+            {
+                "image_path": "tile.png",
+                "skip": True,
+                "unusable_reason": reason,
+                "notes": notes,
+            }
         )
 
     assert exc_info.value.status == 400
@@ -337,7 +347,12 @@ def test_save_accepts_each_supported_skip_reason(tmp_path: Path, reason: str) ->
     assert loaded["unusable_reasons"] == sorted(UNUSABLE_REASONS)
 
     saved = state.save_annotation(
-        {"image_path": "tile.png", "skip": True, "unusable_reason": reason, "notes": "clear"}
+        {
+            "image_path": "tile.png",
+            "skip": True,
+            "unusable_reason": reason,
+            "notes": "clear",
+        }
     )
 
     assert saved["saved"] is True
@@ -349,12 +364,17 @@ def test_save_accepts_each_supported_skip_reason(tmp_path: Path, reason: str) ->
 
 @pytest.mark.parametrize("reason", ["", "unsupported", "missing_imagery"])
 def test_notebook_save_cell_uses_shared_boundary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reason: str,
 ) -> None:
-    notebook = Path(__file__).resolve().parents[1] / "notebooks" / "annotate_scenic.mo.py"
+    notebook = (
+        Path(__file__).resolve().parents[1] / "notebooks" / "annotate_scenic.mo.py"
+    )
     module = ast.parse(notebook.read_text(encoding="utf-8"))
     save_cell = next(
-        node for node in module.body
+        node
+        for node in module.body
         if isinstance(node, ast.FunctionDef)
         and any(
             isinstance(child, ast.Attribute) and child.attr == "save_annotation"
@@ -363,7 +383,10 @@ def test_notebook_save_cell_uses_shared_boundary(
     )
     save_cell.decorator_list = []
     namespace: dict = {}
-    exec(compile(ast.Module(body=[save_cell], type_ignores=[]), str(notebook), "exec"), namespace)
+    exec(
+        compile(ast.Module(body=[save_cell], type_ignores=[]), str(notebook), "exec"),
+        namespace,
+    )
     state = fixture_state(tmp_path)
     state.load_batch({})
     payloads: list[dict] = []
@@ -374,7 +397,7 @@ def test_notebook_save_cell_uses_shared_boundary(
         return save_annotation(payload)
 
     monkeypatch.setattr(state, "save_annotation", save)
-    result, = namespace["_"](
+    (result,) = namespace["_"](
         ApiError=ApiError,
         annotator_state=state,
         image_path="tile.png",
@@ -499,8 +522,6 @@ def test_conflicting_csv_and_sidecar_unusable_reason_precedence(tmp_path: Path) 
     assert res_legacy["found"] is True
     assert res_legacy["unusable_reason"] == "excessive_water"
     assert res_legacy["record"]["notes"] == "legacy note without unusable prefix"
-
-
 
 
 def test_stratified_sampling_caps_classes_to_requested_slots() -> None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -9,7 +10,10 @@ import pytest
 from scenicdriver.active_learning.common import sha256_bytes, sha256_file
 from scenicdriver.active_learning.finalize import finalize_stage1
 from scenicdriver.active_learning.scoring import SCORING_SCHEMA_VERSION
-from scenicdriver.active_learning.selection import audit_geographic_leakage, select_candidates
+from scenicdriver.active_learning.selection import (
+    audit_geographic_leakage,
+    select_candidates,
+)
 
 
 def _candidates() -> pd.DataFrame:
@@ -380,15 +384,22 @@ def test_finalizer_fails_closed_for_incomplete_run(tmp_path) -> None:
 
 def _finalize_fixture(root: Path, inputs: dict[str, Path]) -> dict:
     return finalize_stage1(
-        root, run_name="fixture", annotations_csv=inputs["annotations"],
-        mixed_labels_csv=inputs["mixed_labels"], benchmark_csv=inputs["benchmark"],
-        registry_path=inputs["registry"], checkpoint_path=inputs["checkpoint"],
+        root,
+        run_name="fixture",
+        annotations_csv=inputs["annotations"],
+        mixed_labels_csv=inputs["mixed_labels"],
+        benchmark_csv=inputs["benchmark"],
+        registry_path=inputs["registry"],
+        checkpoint_path=inputs["checkpoint"],
     )
 
 
-@pytest.mark.parametrize("corruption", ["missing", "missing_path", "missing_digest", "changed_snapshot"])
+@pytest.mark.parametrize(
+    "corruption", ["missing", "missing_path", "missing_digest", "changed_snapshot"]
+)
 def test_finalizer_requires_bound_geographic_split_registry(
-    tmp_path: Path, corruption: str,
+    tmp_path: Path,
+    corruption: str,
 ) -> None:
     inputs = _write_complete_stage1(tmp_path)
     manifest_path = tmp_path / "batch_manifest.json"
@@ -414,8 +425,12 @@ def test_finalizer_requires_bound_geographic_split_registry(
     )
 
 
-@pytest.mark.parametrize("corruption", ["missing", "nonfinite", "shape", "probabilities"])
-def test_finalizer_rejects_incomplete_consuming_arrays(tmp_path: Path, corruption: str) -> None:
+@pytest.mark.parametrize(
+    "corruption", ["missing", "nonfinite", "shape", "probabilities"]
+)
+def test_finalizer_rejects_incomplete_consuming_arrays(
+    tmp_path: Path, corruption: str
+) -> None:
     inputs = _write_complete_stage1(tmp_path)
     feature_path = tmp_path / "feature_embeddings.npz"
     with np.load(feature_path, allow_pickle=False) as stored:
@@ -431,15 +446,21 @@ def test_finalizer_rejects_incomplete_consuming_arrays(tmp_path: Path, corruptio
     np.savez_compressed(feature_path, **arrays)
     manifest_path = tmp_path / "scoring_manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    manifest["artifacts"]["feature_embeddings.npz"]["sha256"] = sha256_file(feature_path)
+    manifest["artifacts"]["feature_embeddings.npz"]["sha256"] = sha256_file(
+        feature_path
+    )
     manifest_path.write_text(json.dumps(manifest))
     result = _finalize_fixture(tmp_path, inputs)
     assert result["ready_for_stage2"] is False
     assert result["readiness"]["scoring_valid"] is False
 
 
-@pytest.mark.parametrize("corruption", ["nan", "range", "duplicate", "unknown", "missing", "weak_mismatch"])
-def test_finalizer_rejects_invalid_mixed_label_contract(tmp_path: Path, corruption: str) -> None:
+@pytest.mark.parametrize(
+    "corruption", ["nan", "range", "duplicate", "unknown", "missing", "weak_mismatch"]
+)
+def test_finalizer_rejects_invalid_mixed_label_contract(
+    tmp_path: Path, corruption: str
+) -> None:
     inputs = _write_complete_stage1(tmp_path)
     mixed = pd.read_csv(inputs["mixed_labels"])
     if corruption == "nan":
@@ -465,7 +486,8 @@ def test_finalizer_rejects_invalid_mixed_label_contract(tmp_path: Path, corrupti
 
 @pytest.mark.parametrize("bad_exclusion", [None, "error", "eligibility", "reason"])
 def test_finalizer_admits_only_explicit_successful_exclusions(
-    tmp_path: Path, bad_exclusion: str | None,
+    tmp_path: Path,
+    bad_exclusion: str | None,
 ) -> None:
     inputs = _write_complete_stage1(tmp_path)
     candidate_path = tmp_path / "candidate_pool.csv"
@@ -536,8 +558,9 @@ def test_finalizer_accepts_complete_validated_fixture(tmp_path: Path) -> None:
     assert handoff["artifacts"]["geographic_split_registry"]["path"] == (
         "geographic_split_registry.json"
     )
-    assert handoff["artifacts"]["geographic_split_registry"]["sha256"] == (
-        split_registry_record["sha256"]
+    assert (
+        handoff["artifacts"]["geographic_split_registry"]["sha256"]
+        == (split_registry_record["sha256"])
     )
     handoff_bytes = (tmp_path / "stage1_handoff.json").read_bytes()
     annotation_snapshot_bytes = (tmp_path / "absolute_annotations.csv").read_bytes()
@@ -1146,7 +1169,10 @@ def test_stable_identity_parses_canonical_path_layouts() -> None:
 def test_snapshot_matches_alternate_canonical_paths_by_stable_identity(
     tmp_path: Path,
 ) -> None:
-    from scenicdriver.active_learning.finalize import ABSOLUTE_COLUMNS, _snapshot_annotations
+    from scenicdriver.active_learning.finalize import (
+        ABSOLUTE_COLUMNS,
+        _snapshot_annotations,
+    )
 
     batch_path = tmp_path / "annotation_batch.csv"
     pd.DataFrame(
@@ -1995,9 +2021,10 @@ def test_random_control_uses_full_pool_before_stratum_score_shortlist() -> None:
     }
     selected = select_candidates(candidates, **kwargs)
     reordered = select_candidates(candidates.iloc[::-1], **kwargs)
-    assert selected["image_path"].tolist() == candidates.loc[
-        [control_index, best_index], "image_path"
-    ].tolist()
+    assert (
+        selected["image_path"].tolist()
+        == candidates.loc[[control_index, best_index], "image_path"].tolist()
+    )
     assert selected["is_random_control"].tolist() == [True, False]
     assert selected["is_qa_overlap"].tolist() == [False, False]
     assert selected.attrs["diagnostics"]["eligible_rows"] == 5_001
@@ -2014,21 +2041,30 @@ def test_geographic_registry_freezes_blocks_across_pool_changes() -> None:
     registry = initial.attrs["geographic_split_registry"]
     growing = build_geographic_splits(original, registry=registry, **kwargs)
     shrinking = build_geographic_splits(
-        original.iloc[5:15], registry=growing.attrs["geographic_split_registry"],
-        seed=99, adjacency_radius=0,
+        original.iloc[5:15],
+        registry=growing.attrs["geographic_split_registry"],
+        seed=99,
+        adjacency_radius=0,
     )
     initial_by_block = initial.set_index("geographic_block")["split"].to_dict()
     growing_by_block = growing.set_index("geographic_block")["split"].to_dict()
     shrinking_by_block = shrinking.set_index("geographic_block")["split"].to_dict()
-    assert all(growing_by_block[block] == split for block, split in initial_by_block.items())
-    assert all(growing_by_block[block] == split for block, split in shrinking_by_block.items())
+    assert all(
+        growing_by_block[block] == split for block, split in initial_by_block.items()
+    )
+    assert all(
+        growing_by_block[block] == split for block, split in shrinking_by_block.items()
+    )
     # Independently introduced blocks get the same assignment; pool size is irrelevant.
     new_only = build_geographic_splits(original.iloc[20:], **kwargs)
     assert all(
         growing_by_block[row.geographic_block] == row.split
         for row in new_only.itertuples()
     )
-    assert growing.attrs["geographic_split_registry"] == shrinking.attrs["geographic_split_registry"]
+    assert (
+        growing.attrs["geographic_split_registry"]
+        == shrinking.attrs["geographic_split_registry"]
+    )
     assert set(shrinking["split_seed"]) == {17}
     assert registry["regions"] != growing.attrs["geographic_split_registry"]["regions"]
 
@@ -2040,17 +2076,21 @@ def test_geographic_block_assignment_ignores_region_aliases() -> None:
     first = build_geographic_splits(candidates, seed=7, adjacency_radius=0)
     candidates["region"] = "neighboring-region"
     candidates["tile_identity"] = [
-        f"neighboring-region/z{row.z}/x{row.x}/y{row.y}" for row in candidates.itertuples()
+        f"neighboring-region/z{row.z}/x{row.x}/y{row.y}"
+        for row in candidates.itertuples()
     ]
     candidates = candidates.drop(columns=["z", "x", "y"])
     candidates["image_path"] = "alias-" + candidates["image_path"]
     second = build_geographic_splits(candidates, seed=7, adjacency_radius=0)
-    assert first.set_index("geographic_block")["split"].to_dict() == second.set_index(
-        "geographic_block"
-    )["split"].to_dict()
+    assert (
+        first.set_index("geographic_block")["split"].to_dict()
+        == second.set_index("geographic_block")["split"].to_dict()
+    )
 
 
-def test_selection_persists_registry_snapshot_for_historical_handoff(tmp_path: Path) -> None:
+def test_selection_persists_registry_snapshot_for_historical_handoff(
+    tmp_path: Path,
+) -> None:
     from scenicdriver.active_learning.selection import SelectionConfig, run_selection
 
     source = tmp_path / "pool.csv"
@@ -2058,30 +2098,51 @@ def test_selection_persists_registry_snapshot_for_historical_handoff(tmp_path: P
     candidates.iloc[:20].to_csv(source, index=False)
     output = tmp_path / "rounds"
     first = run_selection(
-        source, output_dir=output, run_name="first",
-        config=SelectionConfig(batch_size=5, seed=17, adjacency_radius=0, run_name="first"),
+        source,
+        output_dir=output,
+        run_name="first",
+        config=SelectionConfig(
+            batch_size=5, seed=17, adjacency_radius=0, run_name="first"
+        ),
     )
     snapshot = output / "first" / "geographic_split_registry.json"
     frozen = snapshot.read_bytes()
     record = first.batch_manifest["geographic_split_registry"]
     assert record["sha256"] == sha256_file(snapshot)
     assert record == first.batch_manifest["outputs"]["geographic_split_registry_json"]
-    assert first.batch_manifest["selection_contract"]["geographic_split_registry_sha256"] == record["sha256"]
+    assert (
+        first.batch_manifest["selection_contract"]["geographic_split_registry_sha256"]
+        == record["sha256"]
+    )
     candidates.to_csv(source, index=False)
     second = run_selection(
-        source, output_dir=output, run_name="second",
-        config=SelectionConfig(batch_size=5, seed=99, adjacency_radius=0, run_name="second"),
+        source,
+        output_dir=output,
+        run_name="second",
+        config=SelectionConfig(
+            batch_size=5, seed=99, adjacency_radius=0, run_name="second"
+        ),
     )
     assert snapshot.read_bytes() == frozen
-    assert record["sha256"] != second.batch_manifest["geographic_split_registry"]["sha256"]
-    first_blocks = first.geographic_splits.set_index("geographic_block")["split"].to_dict()
-    second_blocks = second.geographic_splits.set_index("geographic_block")["split"].to_dict()
+    assert (
+        record["sha256"] != second.batch_manifest["geographic_split_registry"]["sha256"]
+    )
+    first_blocks = first.geographic_splits.set_index("geographic_block")[
+        "split"
+    ].to_dict()
+    second_blocks = second.geographic_splits.set_index("geographic_block")[
+        "split"
+    ].to_dict()
     assert all(second_blocks[block] == split for block, split in first_blocks.items())
     # A prior round is reproducible even after the root registry grows.
     candidates.iloc[:20].to_csv(source, index=False)
     repeated = run_selection(
-        source, output_dir=output, run_name="first",
-        config=SelectionConfig(batch_size=5, seed=17, adjacency_radius=0, run_name="first"),
+        source,
+        output_dir=output,
+        run_name="first",
+        config=SelectionConfig(
+            batch_size=5, seed=17, adjacency_radius=0, run_name="first"
+        ),
     )
     assert repeated.batch_manifest == first.batch_manifest
     assert snapshot.read_bytes() == frozen
@@ -2100,6 +2161,8 @@ def test_geographic_registry_rejects_assignment_and_rule_tampering() -> None:
         build_geographic_splits(candidates, registry=registry, adjacency_radius=0)
     with pytest.raises(ValueError, match="rule changed"):
         build_geographic_splits(
-            candidates, registry=initial.attrs["geographic_split_registry"],
-            block_size=16, adjacency_radius=0,
+            candidates,
+            registry=initial.attrs["geographic_split_registry"],
+            block_size=16,
+            adjacency_radius=0,
         )

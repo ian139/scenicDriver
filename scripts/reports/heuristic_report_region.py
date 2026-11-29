@@ -1,25 +1,32 @@
-"""
+r"""
 Run heuristic report for a named region subfolder.
+
+Usage:
+    uv run python scripts/reports/heuristic_report_region.py \
+        --region <region>
 """
 
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
-import types
-from pathlib import Path
 import sys
+import types
+from datetime import UTC, datetime
+from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scripts.reports.heuristic_report import DEFAULT_REGRESSION_CKPT, run_report  # noqa: E402
+if str(PROJECT_ROOT) not in sys.path:  # repo root hosts the `scripts` package
+    sys.path.insert(0, str(PROJECT_ROOT))
+from scripts.reports.heuristic_report import (  # noqa: E402
+    DEFAULT_REGRESSION_CKPT,
+    run_report,
+)
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Generate heuristic report for a region")
+    parser = argparse.ArgumentParser(
+        description="Generate heuristic report for a region"
+    )
     parser.add_argument("--region", type=str, required=True)
     parser.add_argument("--zoom", type=int, default=16)
     parser.add_argument("--run-name", type=str, default=None)
@@ -34,7 +41,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--write-labels", action="store_true", default=False)
     parser.add_argument("--write-raw-labels", action="store_true", default=False)
     parser.add_argument("--no-classifier", action="store_true", default=False)
-    parser.add_argument("--device", type=str, choices=["auto", "cpu", "cuda", "mps"], default="auto")
+    parser.add_argument(
+        "--device", type=str, choices=["auto", "cpu", "cuda", "mps"], default="auto"
+    )
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--open", action="store_true", default=False)
     parser.add_argument(
@@ -66,7 +75,9 @@ def main() -> None:
     if not region:
         raise ValueError("Region must be a non-empty string.")
 
-    run_name = args.run_name or f"{region}_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
+    run_name = (
+        args.run_name or f"{region}_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}"
+    )
     sat_dir = f"data/raw/images/satellite/z{args.zoom}/{region}"
     terr_dir = f"data/raw/images/terrain/z{args.zoom}/{region}"
 

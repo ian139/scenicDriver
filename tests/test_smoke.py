@@ -1,7 +1,7 @@
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
 
@@ -45,4 +45,7 @@ def test_api_resource_root_matches_checkout() -> None:
     assert main.APP_REGIONS_PATH.is_file()
     assert main.ROAD_GRAPHS_DIR == root / "data/processed/road_graphs"
     assert main.RUNS_DIR == root / "data/processed/heuristic_runs"
-    assert main.MODEL_REGISTRY_PATH == root / "data/processed/regression/model_registry.json"
+    assert (
+        main.MODEL_REGISTRY_PATH
+        == root / "data/processed/regression/model_registry.json"
+    )

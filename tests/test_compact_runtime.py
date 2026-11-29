@@ -73,9 +73,7 @@ def _spy_compact_resource_closes(
             projection_file,
         )
 
-    monkeypatch.setattr(
-        route_service, "_close_compact_graph_resources", close_spy
-    )
+    monkeypatch.setattr(route_service, "_close_compact_graph_resources", close_spy)
     return close_counts
 
 
@@ -203,13 +201,9 @@ def _tile_report(
         tile_x, tile_y = lat_lon_to_tile(*midpoint, zoom)
         score = scores[edge.id]
         tiles[(zoom, tile_x, tile_y)] = score
-        rows.append(
-            {"z": zoom, "x": tile_x, "y": tile_y, "scenic_score": score}
-        )
+        rows.append({"z": zoom, "x": tile_x, "y": tile_y, "scenic_score": score})
     report_path = tmp_path / "report.json"
-    report_path.write_text(
-        json.dumps({"tiles": rows}), encoding="utf-8"
-    )
+    report_path.write_text(json.dumps({"tiles": rows}), encoding="utf-8")
     return report_path, tiles
 
 
@@ -278,9 +272,7 @@ def test_compact_round_trip_preserves_graph_and_metadata(tmp_path: Path) -> None
     with pytest.raises(RuntimeError):
         loaded.add_node(Node("x", 0.0, 0.0))
     with pytest.raises(RuntimeError):
-        loaded.add_edge(
-            Edge("x", "n0", "n1", 1.0, 5.0)
-        )
+        loaded.add_edge(Edge("x", "n0", "n1", 1.0, 5.0))
 
 
 def test_compact_publication_is_deterministic(tmp_path: Path) -> None:
@@ -295,7 +287,9 @@ def test_compact_publication_is_deterministic(tmp_path: Path) -> None:
     second_manifest_path = other / "road_graph.compact.json"
     second = write_compact_graph(sqlite_path, second_manifest_path)
     second_dependencies = json.loads(second_manifest_path.read_bytes())
-    assert (second_manifest_path.parent / second_dependencies["bin_path"]).read_bytes() == first_bin
+    assert (
+        second_manifest_path.parent / second_dependencies["bin_path"]
+    ).read_bytes() == first_bin
     assert second_manifest_path.read_bytes() == first_manifest
     assert second["bin_sha256"] == _first["bin_sha256"]
     assert second["manifest_sha256"] == _first["manifest_sha256"]
@@ -371,7 +365,9 @@ def test_compact_route_parity_with_sqlite(tmp_path: Path) -> None:
             route.normalized_scenic_score,
             route.exactness_status,
             route.highway_count,
-            tuple(tuple(round(value, 9) for value in point) for point in route.waypoints),
+            tuple(
+                tuple(round(value, 9) for value in point) for point in route.waypoints
+            ),
         )
 
     start = (42.0, -72.0)
@@ -463,9 +459,7 @@ def test_score_sidecar_fallback_provenance(tmp_path: Path) -> None:
     graph = _fixture_graph()
     sqlite_path, manifest_path, _record = _publish_compact(tmp_path, graph)
     # A report covering only two edges: unmatched edges fall back to 4.0.
-    report_path, _tiles = _tile_report(
-        tmp_path, graph, {"e0": 6.5, "e1": 9.0}, zoom=14
-    )
+    report_path, _tiles = _tile_report(tmp_path, graph, {"e0": 6.5, "e1": 9.0}, zoom=14)
     score_map, _zoom = load_tile_scores(report_path)
     compact = CompactRoadGraph.load(manifest_path)
     matched, total = compact.activate_report_scores(
@@ -504,8 +498,11 @@ def test_score_sidecar_name_survives_copy_and_rename(
     report_a, score_map = _tile_report(host_a, graph, {"e0": 6.5, "e1": 9.0})
     with CompactRoadGraph.load(manifest_a) as compact:
         compact.activate_report_scores(
-            score_map, zoom=14, fallback=None,
-            report_sha256=_report_sha256(report_a), normalization="linear-v1",
+            score_map,
+            zoom=14,
+            fallback=None,
+            report_sha256=_report_sha256(report_a),
+            normalization="linear-v1",
         )
         built_json, built_bin = compact._score_sidecar_paths(
             _report_sha256(report_a), 14, None, "linear-v1"
@@ -526,8 +523,11 @@ def test_score_sidecar_name_survives_copy_and_rename(
         )
         assert (json_b.name, bin_b.name) == (built_json.name, built_bin.name)
         matched, total = copied.activate_report_scores(
-            score_map, zoom=14, fallback=None,
-            report_sha256=_report_sha256(report_b), normalization="linear-v1",
+            score_map,
+            zoom=14,
+            fallback=None,
+            report_sha256=_report_sha256(report_b),
+            normalization="linear-v1",
         )
         assert copied._active_score_sidecar.path == bin_b
     assert (matched, total) == (2, 4)
@@ -562,9 +562,10 @@ def test_score_sidecar_name_changes_with_content_and_policy(tmp_path: Path) -> N
     other_dir = tmp_path / "other"
     other_dir.mkdir()
     _sqlite, other_manifest, _record = _publish_compact(other_dir, other_graph)
-    with CompactRoadGraph.load(manifest_path) as compact, CompactRoadGraph.load(
-        other_manifest
-    ) as other:
+    with (
+        CompactRoadGraph.load(manifest_path) as compact,
+        CompactRoadGraph.load(other_manifest) as other,
+    ):
         assert compact.source_sha256 != other.source_sha256
         assert (
             compact._score_sidecar_paths(digest, 14, None, "linear-v1")[1].name
@@ -662,9 +663,7 @@ def test_compact_load_avoids_eager_object_materialization(
     # Projection attachment binds rank-based keys, never an O(E) tuple.
     index = compact._nearest_edge_projection_index
     assert index is not None
-    assert isinstance(
-        index._canonical_keys, graph_module._CompactEdgeKeySequence
-    )
+    assert isinstance(index._canonical_keys, graph_module._CompactEdgeKeySequence)
     assert counts == {"node": 1, "edge": 1}
 
 
@@ -681,9 +680,7 @@ def test_compact_scored_plan_routes_avoids_native_clone(
         pytest.fail("native clone must not run for compact graphs")
 
     monkeypatch.setattr(route_service, "_clone_graph_for_scoring", fail_clone)
-    monkeypatch.setattr(
-        route_service, "_apply_tile_scores_to_graph_native", fail_clone
-    )
+    monkeypatch.setattr(route_service, "_apply_tile_scores_to_graph_native", fail_clone)
 
     request = RouteRequest(
         graph_geojson=str(manifest_path),
@@ -780,9 +777,7 @@ def test_compact_plan_routes_honours_deadline(tmp_path: Path) -> None:
         end=(42.1, -72.1),
     )
     with pytest.raises(RoutingTimeout):
-        route_service.plan_routes(
-            request, deadline=RoutingDeadline.after(0.0)
-        )
+        route_service.plan_routes(request, deadline=RoutingDeadline.after(0.0))
 
 
 def test_compact_load_post_construction_cancellation_closes_resources(
@@ -869,15 +864,9 @@ def test_compact_large_path_parity_with_sqlite(
     reference = RoadGraph.load(sqlite_path)
     compact = CompactRoadGraph.load(manifest_path)
 
-    monkeypatch.setattr(
-        ScenicRoutePlanner, "_ENDPOINT_OVERLAY_MAX_NODES", 2
-    )
-    monkeypatch.setattr(
-        ScenicRoutePlanner, "_LARGE_GRAPH_EDGE_THRESHOLD", 2
-    )
-    monkeypatch.setattr(
-        ScenicRoutePlanner, "_COMPILED_SCENIC_MIN_NODES", 2
-    )
+    monkeypatch.setattr(ScenicRoutePlanner, "_ENDPOINT_OVERLAY_MAX_NODES", 2)
+    monkeypatch.setattr(ScenicRoutePlanner, "_LARGE_GRAPH_EDGE_THRESHOLD", 2)
+    monkeypatch.setattr(ScenicRoutePlanner, "_COMPILED_SCENIC_MIN_NODES", 2)
 
     start = (42.0, -72.0)
     end = (42.1, -72.1)
@@ -957,15 +946,9 @@ def test_compact_include_baseline_runs_one_native_search(
     _sqlite_path, manifest_path, _record = _publish_compact(tmp_path, graph)
     compact = CompactRoadGraph.load(manifest_path)
 
-    monkeypatch.setattr(
-        ScenicRoutePlanner, "_ENDPOINT_OVERLAY_MAX_NODES", 2
-    )
-    monkeypatch.setattr(
-        ScenicRoutePlanner, "_LARGE_GRAPH_EDGE_THRESHOLD", 2
-    )
-    monkeypatch.setattr(
-        ScenicRoutePlanner, "_COMPILED_SCENIC_MIN_NODES", 2
-    )
+    monkeypatch.setattr(ScenicRoutePlanner, "_ENDPOINT_OVERLAY_MAX_NODES", 2)
+    monkeypatch.setattr(ScenicRoutePlanner, "_LARGE_GRAPH_EDGE_THRESHOLD", 2)
+    monkeypatch.setattr(ScenicRoutePlanner, "_COMPILED_SCENIC_MIN_NODES", 2)
     monkeypatch.setattr(ScenicRoutePlanner, "_EXACT_ORACLE_MAX_NODES", 0)
     monkeypatch.setattr(ScenicRoutePlanner, "_EXACT_ORACLE_MAX_EDGES", 0)
 
@@ -980,9 +963,7 @@ def test_compact_include_baseline_runs_one_native_search(
         calls.append(self)
         return original(self, *args, **kwargs)
 
-    monkeypatch.setattr(
-        ScenicRoutePlanner, "_multi_access_builtin_path", counting
-    )
+    monkeypatch.setattr(ScenicRoutePlanner, "_multi_access_builtin_path", counting)
 
     start = (42.0, -72.0)
     end = (42.1, -72.1)
@@ -1125,9 +1106,7 @@ def test_compact_frontier_search_path(
     monkeypatch.setattr(ScenicRoutePlanner, "_ENDPOINT_OVERLAY_MAX_NODES", 2)
     monkeypatch.setattr(ScenicRoutePlanner, "_COMPILED_SCENIC_MIN_NODES", 10**9)
     planner = ScenicRoutePlanner(graph=compact)
-    route = planner.find_scenic_route(
-        (42.0, -72.0), (42.03, -71.97), scenic_weight=0.8
-    )
+    route = planner.find_scenic_route((42.0, -72.0), (42.03, -71.97), scenic_weight=0.8)
     assert route.algorithm == "production-multilabel-frontier"
     assert route.exactness_status == "exact"
     assert route.edge_ids
@@ -1188,9 +1167,10 @@ def test_compact_no_scan_no_copy_and_compiled_traversal(
 ) -> None:
     """Verify offline metadata speed bound, zero-copy prewarm, and C search parity."""
     import json
+
     graph = _fixture_graph()
     sqlite_path, manifest_path, _record = _publish_compact(tmp_path, graph)
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         manifest_data = json.load(f)
     assert manifest_data["geodesic_bound_speed"]["all"] is None
     assert manifest_data["geodesic_bound_speed"]["avoid_highways"] is None
@@ -1203,6 +1183,7 @@ def test_compact_no_scan_no_copy_and_compiled_traversal(
         raise AssertionError("Graph-wide trigonometric scan was invoked")
 
     import scenicdriver.route_planner.graph as graph_module
+
     monkeypatch.setattr(graph_module, "_haversine_km", fail_scan)
     assert compact.endpoint_geodesic_bound_speed(False) is None
     preload = route_service.preload_route_assets(manifest_path)
@@ -1248,7 +1229,9 @@ def _long_chain_graph(edge_count: int = 2600) -> RoadGraph:
 def test_compact_search_returns_original_seed_indices_after_filtering(
     tmp_path: Path,
 ) -> None:
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
 
     graph = _long_chain_graph(4)
     _sqlite_path, manifest_path, _record = _publish_compact(tmp_path, graph)
@@ -1589,7 +1572,9 @@ def test_compact_search_duplicate_node_seed_returns_winning_index(
     """Duplicate seeds on the same node must resolve by (cost, rank): the
     actual winning seed index is returned, not the first match of a
     reconstruction rescan."""
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
 
     graph = _long_chain_graph(4)
     _sqlite_path, manifest_path, _record = _publish_compact(tmp_path, graph)
@@ -1654,7 +1639,9 @@ def test_compact_equal_cost_paths_match_eager_ranked_ordering(
     the Python ranked (cost, rank_key) ordering: the lexicographically
     smaller canonical edge-id sequence wins, deterministically, matching the
     eager reference route."""
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
 
     graph = _diamond_graph()
     sqlite_path, manifest_path, _record = _publish_compact(tmp_path, graph)
@@ -1712,7 +1699,9 @@ def test_compact_shared_first_edge_suffix_tie_matches_eager(
     compare every canonical edge id oldest-to-newest - not just the shared
     first edge - to pick e0/e1/e2 exactly like Python tuple ordering and the
     eager reference route."""
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
 
     graph = _shared_prefix_merge_graph()
     sqlite_path, manifest_path, _record = _publish_compact(tmp_path, graph)
@@ -1733,9 +1722,10 @@ def test_compact_shared_first_edge_suffix_tie_matches_eager(
         )
         assert duration == pytest.approx(103.0)
         for first_id, second_id in zip(edge_ids[:-1], edge_ids[1:]):
-            assert compact.edges[first_id].end_node_id == compact.edges[
-                second_id
-            ].start_node_id
+            assert (
+                compact.edges[first_id].end_node_id
+                == compact.edges[second_id].start_node_id
+            )
 
     planner = ScenicRoutePlanner(graph=compact)
     topology = planner._csr_topology()
@@ -1792,7 +1782,9 @@ def test_compact_meeting_candidates_compare_full_forward_then_reverse(
     the shared first forward edge ties them and keeps the first-arriving
     larger ez route; the full forward comparison (ez > ea) must pick the ea
     route exactly like Python tuple ordering and the eager ranked search."""
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
 
     graph = _split_meeting_nodes_graph()
     _sqlite_path, manifest_path, _record = _publish_compact(tmp_path, graph)
@@ -1810,9 +1802,10 @@ def test_compact_meeting_candidates_compare_full_forward_then_reverse(
         )
         assert duration == pytest.approx(4.0)
         for first_id, second_id in zip(edge_ids[:-1], edge_ids[1:]):
-            assert compact.edges[first_id].end_node_id == compact.edges[
-                second_id
-            ].start_node_id
+            assert (
+                compact.edges[first_id].end_node_id
+                == compact.edges[second_id].start_node_id
+            )
 
     planner = ScenicRoutePlanner(graph=compact)
     topology = planner._csr_topology()
@@ -1870,7 +1863,9 @@ def test_compact_deep_equal_cost_shared_prefix_no_stack_overflow(
     materializes the chains in bounded transient scratch instead, completes,
     and picks the canonical-smaller ``ea`` final edge exactly like Python
     tuple ordering."""
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
 
     edge_count = 262144
     graph = _deep_prefix_parallel_end_graph(edge_count)
@@ -1880,13 +1875,11 @@ def test_compact_deep_equal_cost_shared_prefix_no_stack_overflow(
     topology = planner._csr_topology()
     assert topology is not None
 
-    positions, total_cost, fwd_index, rev_index = (
-        run_compact_bidirectional_search(
-            topology,
-            planner._make_fastest_cost_function(),
-            [("c0", 0.0, (), None)],
-            [(f"c{edge_count + 1}", 0.0, (), None)],
-        )
+    positions, total_cost, fwd_index, rev_index = run_compact_bidirectional_search(
+        topology,
+        planner._make_fastest_cost_function(),
+        [("c0", 0.0, (), None)],
+        [(f"c{edge_count + 1}", 0.0, (), None)],
     )
     assert (fwd_index, rev_index) == (0, 0)
     assert total_cost == pytest.approx(
@@ -1897,9 +1890,10 @@ def test_compact_deep_equal_cost_shared_prefix_no_stack_overflow(
     assert compact.edges[refs[0]].start_node_id == "c0"
     assert compact.edges[refs[-1]].end_node_id == f"c{edge_count + 1}"
     for first_id, second_id in zip(refs[:-1], refs[1:]):
-        assert compact.edges[first_id].end_node_id == compact.edges[
-            second_id
-        ].start_node_id
+        assert (
+            compact.edges[first_id].end_node_id
+            == compact.edges[second_id].start_node_id
+        )
 
 
 def test_compact_long_meeting_reconstruction_is_connected_with_eager_parity(
@@ -1925,21 +1919,17 @@ def test_compact_long_meeting_reconstruction_is_connected_with_eager_parity(
     planner = ScenicRoutePlanner(graph=compact)
     topology = planner._csr_topology()
     assert topology is not None
-    positions, total_cost, fwd_index, rev_index = (
-        run_compact_bidirectional_search(
-            topology,
-            planner._make_fastest_cost_function(),
-            [("c0", 0.0, (), None)],
-            [(f"c{edge_count}", 0.0, (), None)],
-        )
+    positions, total_cost, fwd_index, rev_index = run_compact_bidirectional_search(
+        topology,
+        planner._make_fastest_cost_function(),
+        [("c0", 0.0, (), None)],
+        [(f"c{edge_count}", 0.0, (), None)],
     )
     # The meeting sits mid-chain (1300/1300), so every traversal must be
     # reconstructed from both sides; the emitted sequence is the full chain.
     assert positions == list(range(edge_count))
     assert (fwd_index, rev_index) == (0, 0)
-    assert total_cost == pytest.approx(
-        float(sum(topology.travel_time_minutes))
-    )
+    assert total_cost == pytest.approx(float(sum(topology.travel_time_minutes)))
     # Every consecutive position is the exact next directed traversal.
     for position in positions:
         edge_id, reverse = topology.edge_refs[position]
@@ -1984,10 +1974,7 @@ def test_compact_long_meeting_reconstruction_is_connected_with_eager_parity(
         second = compact.edges[second_id]
         assert first.end_node_id == second.start_node_id
     assert compact.edges[compact_route.edge_ids[0]].start_node_id == "c0"
-    assert (
-        compact.edges[compact_route.edge_ids[-1]].end_node_id
-        == f"c{edge_count}"
-    )
+    assert compact.edges[compact_route.edge_ids[-1]].end_node_id == f"c{edge_count}"
 
 
 def test_compact_search_native_deadline_interrupts_long_search(
@@ -2020,16 +2007,12 @@ def test_compact_search_native_deadline_interrupts_long_search(
     reverse_seeds = [(f"c{edge_count}", 0.0, (), None)]
 
     # Unbounded parity baseline: the full directed chain comes back exactly.
-    positions, total_cost, fwd_index, rev_index = (
-        run_compact_bidirectional_search(
-            topology, cost_function, forward_seeds, reverse_seeds
-        )
+    positions, total_cost, fwd_index, rev_index = run_compact_bidirectional_search(
+        topology, cost_function, forward_seeds, reverse_seeds
     )
     assert positions == list(range(edge_count))
     assert (fwd_index, rev_index) == (0, 0)
-    assert total_cost == pytest.approx(
-        float(sum(topology.travel_time_minutes))
-    )
+    assert total_cost == pytest.approx(float(sum(topology.travel_time_minutes)))
 
     # Zero budget: the native call must fail closed immediately, never
     # returning a route and never falling through to a Python fallback.
@@ -2078,22 +2061,18 @@ def test_compact_route_longer_than_legacy_output_cap(
     planner = ScenicRoutePlanner(graph=compact)
     topology = planner._csr_topology()
     assert topology is not None
-    positions, total_cost, fwd_index, rev_index = (
-        run_compact_bidirectional_search(
-            topology,
-            planner._make_fastest_cost_function(),
-            [("c0", 0.0, (), None)],
-            [(f"c{edge_count}", 0.0, (), None)],
-        )
+    positions, total_cost, fwd_index, rev_index = run_compact_bidirectional_search(
+        topology,
+        planner._make_fastest_cost_function(),
+        [("c0", 0.0, (), None)],
+        [(f"c{edge_count}", 0.0, (), None)],
     )
     # The full chain must come back: the old fixed 4096 cap made the wrapper
     # return None here and forced the eager Python fallback.
     assert len(positions) > 4096
     assert positions == list(range(edge_count))
     assert (fwd_index, rev_index) == (0, 0)
-    assert total_cost == pytest.approx(
-        float(sum(topology.travel_time_minutes))
-    )
+    assert total_cost == pytest.approx(float(sum(topology.travel_time_minutes)))
 
     calls: list[object] = []
 
@@ -2125,6 +2104,7 @@ def test_compact_route_longer_than_legacy_output_cap(
     assert compact_route.exactness_status == "exact"
     assert compact_route.waypoints[0] == start
     assert compact_route.waypoints[-1] == end
+
 
 def _fixture_graph_b() -> RoadGraph:
     graph = RoadGraph()
@@ -2472,9 +2452,7 @@ def test_compact_scored_replacement_closes_superseded_variant(
     # The same graph and report with a different fallback is a fresh scored
     # key, so the active variant is superseded and released; graph B's
     # variant stays cached and open.
-    route_service.preload_route_assets(
-        manifest_a, report_a, tile_score_fallback=4.0
-    )
+    route_service.preload_route_assets(manifest_a, report_a, tile_score_fallback=4.0)
 
     _assert_resources_closed(variant_a_resources)
     assert close_counts.get(id(variant_a_resources["bin_mmap"])) == 1
@@ -2635,7 +2613,6 @@ def test_compact_eviction_defers_close_until_final_reference_released(
     assert all(count == 1 for count in close_counts.values())
 
 
-
 def _native_library():
     from scenicdriver.route_planner._compact_search import _ensure_compiled_library
 
@@ -2655,15 +2632,9 @@ def _native_cost_spec(planner) -> object:
     weights = getattr(cost_function, "weights", None)
     return _CostSpec(
         scenic_weight=float(getattr(cost_function, "scenic_weight", 0.0)),
-        strict_highways=(
-            1 if getattr(cost_function, "strict_highways", False) else 0
-        ),
-        highway_preference=float(
-            getattr(cost_function, "highway_preference", 0.0)
-        ),
-        travel_weight=(
-            float(getattr(weights, "travel_time", 1.0)) if weights else 1.0
-        ),
+        strict_highways=(1 if getattr(cost_function, "strict_highways", False) else 0),
+        highway_preference=float(getattr(cost_function, "highway_preference", 0.0)),
+        travel_weight=(float(getattr(weights, "travel_time", 1.0)) if weights else 1.0),
         scenic_reward=(
             float(getattr(weights, "scenic_reward", 0.0)) if weights else 0.0
         ),
@@ -2671,9 +2642,7 @@ def _native_cost_spec(planner) -> object:
             float(getattr(weights, "highway_penalty", 0.0)) if weights else 0.0
         ),
         scenic_byway_bonus=(
-            float(getattr(weights, "scenic_byway_bonus", 0.0))
-            if weights
-            else 0.0
+            float(getattr(weights, "scenic_byway_bonus", 0.0)) if weights else 0.0
         ),
         lagrangian_multiplier=0.0,
         cost_limit=-1.0,
@@ -2711,30 +2680,50 @@ def _rank_permutation_graph() -> RoadGraph:
     # Edge insertion order defines canonical edge ranks.
     graph.add_edge(
         Edge(
-            "e0", "n3", "n1",
-            distance_km=1.0, scenic_score=10.0,
-            road_type="secondary", speed_limit_kmh=60, one_way=True,
+            "e0",
+            "n3",
+            "n1",
+            distance_km=1.0,
+            scenic_score=10.0,
+            road_type="secondary",
+            speed_limit_kmh=60,
+            one_way=True,
         )
     )
     graph.add_edge(
         Edge(
-            "e1", "n0", "n2",
-            distance_km=1.0, scenic_score=2.0,
-            road_type="secondary", speed_limit_kmh=60, one_way=True,
+            "e1",
+            "n0",
+            "n2",
+            distance_km=1.0,
+            scenic_score=2.0,
+            road_type="secondary",
+            speed_limit_kmh=60,
+            one_way=True,
         )
     )
     graph.add_edge(
         Edge(
-            "e2", "n2", "n1",
-            distance_km=1.0, scenic_score=8.0,
-            road_type="secondary", speed_limit_kmh=60, one_way=True,
+            "e2",
+            "n2",
+            "n1",
+            distance_km=1.0,
+            scenic_score=8.0,
+            road_type="secondary",
+            speed_limit_kmh=60,
+            one_way=True,
         )
     )
     graph.add_edge(
         Edge(
-            "e3", "n0", "n3",
-            distance_km=1.0, scenic_score=2.0,
-            road_type="secondary", speed_limit_kmh=60, one_way=True,
+            "e3",
+            "n0",
+            "n3",
+            distance_km=1.0,
+            scenic_score=2.0,
+            road_type="secondary",
+            speed_limit_kmh=60,
+            one_way=True,
         )
     )
     return graph
@@ -2764,20 +2753,16 @@ def _native_graph_spec(compact: CompactRoadGraph, arrays) -> object:
         reverse_indptr=get_ptr("reverse_indptr", _ctypes.c_int64),
         reverse_indices=get_ptr("reverse_indices", _ctypes.c_int32),
         reverse_positions=get_ptr("reverse_positions", _ctypes.c_int64),
-        trav_travel_time=get_ptr(
-            "trav_travel_time_minutes", _ctypes.c_double
-        ),
+        trav_travel_time=get_ptr("trav_travel_time_minutes", _ctypes.c_double),
         trav_highway_mask=get_ptr("trav_highway_mask", _ctypes.c_uint8),
         trav_scenic_score=get_ptr("trav_scenic_score", _ctypes.c_double),
-        trav_scenic_byway_mask=get_ptr(
-            "trav_scenic_byway_mask", _ctypes.c_uint8
-        ),
+        trav_scenic_byway_mask=get_ptr("trav_scenic_byway_mask", _ctypes.c_uint8),
         trav_edge_rank=get_ptr("trav_edge_rank", _ctypes.c_int32),
         trav_reverse=get_ptr("trav_reverse", _ctypes.c_uint8),
         edge_id_strings=(
-            _np.frombuffer(
-                arrays["edge_id_strings"], dtype=_np.uint8
-            ).ctypes.data_as(_ctypes.POINTER(_ctypes.c_uint8))
+            _np.frombuffer(arrays["edge_id_strings"], dtype=_np.uint8).ctypes.data_as(
+                _ctypes.POINTER(_ctypes.c_uint8)
+            )
             if arrays.get("edge_id_strings") is not None
             else None
         ),
@@ -2844,9 +2829,7 @@ def _call_native_search_ranked(
     if rc >= 0:
         positions = [int(out_pos_ptr[i]) for i in range(rc)]
         lib.compact_free_positions(out_pos_ptr)
-    return rc, positions, float(out_cost.value), int(out_fwd.value), int(
-        out_rev.value
-    )
+    return rc, positions, float(out_cost.value), int(out_fwd.value), int(out_rev.value)
 
 
 def _call_native_search_edge_scores(
@@ -2910,9 +2893,7 @@ def _call_native_search_edge_scores(
     if rc >= 0:
         positions = [int(out_pos_ptr[i]) for i in range(rc)]
         lib.compact_free_positions(out_pos_ptr)
-    return rc, positions, float(out_cost.value), int(out_fwd.value), int(
-        out_rev.value
-    )
+    return rc, positions, float(out_cost.value), int(out_fwd.value), int(out_rev.value)
 
 
 def test_compact_native_ranked_duplicate_seed_returns_winning_index(
@@ -3183,9 +3164,7 @@ def test_compact_native_negative_seed_count_and_deadline_return_code(
     # closed with -2, never return a route.
     edge_count = 8192
     chain = _long_chain_graph(edge_count)
-    chain_sqlite, chain_manifest, _rec = _publish_compact(
-        tmp_path / "chain", chain
-    )
+    chain_sqlite, chain_manifest, _rec = _publish_compact(tmp_path / "chain", chain)
     chain_compact = CompactRoadGraph.load(chain_manifest)
     chain_planner = ScenicRoutePlanner(graph=chain_compact)
     chain_cost = _native_cost_spec(chain_planner)
@@ -3221,8 +3200,7 @@ def test_compact_sidecar_native_uses_edge_rank_indexed_scores(
     _native_library()  # skips when the compiled search is unavailable
     graph = _rank_permutation_graph()
     assert all(
-        edge.travel_time_minutes == pytest.approx(1.0)
-        for edge in graph.edges.values()
+        edge.travel_time_minutes == pytest.approx(1.0) for edge in graph.edges.values()
     )
     sqlite_path, manifest_path, _record = _publish_compact(tmp_path, graph)
     scores = {"e0": 10.0, "e1": 2.0, "e2": 8.0, "e3": 2.0}
@@ -3253,6 +3231,7 @@ def test_compact_sidecar_native_uses_edge_rank_indexed_scores(
     eager_planner = ScenicRoutePlanner(graph=eager)
     compact_planner = ScenicRoutePlanner(graph=compact)
     from scenicdriver.route_planner.cost import ScenicCostFunction
+
     cost_function = ScenicCostFunction(scenic_weight=0.8)
     fwd = [("n0", 0.0, (), None)]
     rev = [("n1", 0.0, (), None)]
@@ -3319,10 +3298,7 @@ def test_compact_sidecar_native_uses_edge_rank_indexed_scores(
     # B while traversal-position-indexed costs prefer route A, so any
     # implementation reading sidecar[position] fails this test.
     def cost_of(score: float, duration: float = 1.0) -> float:
-        return (
-            (1.0 - 0.8) * duration
-            + 0.8 * duration * (10.0 - score) / 10.0 * 1.0
-        )
+        return (1.0 - 0.8) * duration + 0.8 * duration * (10.0 - score) / 10.0 * 1.0
 
     s = list(sidecar_values)
     rank_a = cost_of(s[1]) + cost_of(s[2])  # route A by edge rank: e1, e2
@@ -3352,9 +3328,7 @@ def test_compact_native_edge_score_entry_rejects_malformed_ranks(
     assert edge_count == 4
 
     edge_scores = np.array([10.0, 2.0, 8.0, 2.0], dtype=np.float64)
-    edge_scores_ptr = edge_scores.ctypes.data_as(
-        _ctypes.POINTER(_ctypes.c_double)
-    )
+    edge_scores_ptr = edge_scores.ctypes.data_as(_ctypes.POINTER(_ctypes.c_double))
     scenic_spec = _scenic_cost_spec()
     fwd = [(0, 0.0, 0, 0)]
     rev = [(1, 0.0, 0, 0)]
@@ -3400,8 +3374,7 @@ def test_compact_native_edge_score_entry_rejects_malformed_ranks(
 
     # Missing rank table cannot index by rank in sidecar mode.
     arrays_no_rank = {
-        name: value for name, value in arrays.items()
-        if name != "trav_edge_rank"
+        name: value for name, value in arrays.items() if name != "trav_edge_rank"
     }
     rc, positions, _cost, _fi, _ri = _call_native_search_edge_scores(
         lib,
@@ -3413,7 +3386,6 @@ def test_compact_native_edge_score_entry_rejects_malformed_ranks(
     )
     assert rc == -1
     assert positions is None
-
 
 
 # ---------------------------------------------------------------------------
@@ -3594,11 +3566,13 @@ def test_compact_comparator_alloc_failure_preserves_minus_one_and_frees_scratch(
         control_rss,
     )
 
+
 def test_compact_lagrangian_two_worker_overlap(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import time
     import threading
+    import time
+
     import scenicdriver.route_planner.planner as planner_module
 
     graph = _fixture_graph()
@@ -3668,13 +3642,9 @@ def test_compact_lagrangian_result_ordering_and_identical_evaluation(
     planner_parallel = ScenicRoutePlanner(graph=compact)
     start = (42.0, -72.0)
     end = (42.1, -72.1)
-    route_parallel = planner_parallel.find_scenic_route(
-        start, end, scenic_weight=0.8
-    )
+    route_parallel = planner_parallel.find_scenic_route(start, end, scenic_weight=0.8)
 
-    monkeypatch.setattr(
-        planner_module, "compact_search_available", lambda: False
-    )
+    monkeypatch.setattr(planner_module, "compact_search_available", lambda: False)
     planner_seq = ScenicRoutePlanner(graph=compact)
     route_seq = planner_seq.find_scenic_route(start, end, scenic_weight=0.8)
 
@@ -3698,6 +3668,7 @@ def test_compact_lagrangian_exception_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import time
+
     import scenicdriver.route_planner.planner as planner_module
 
     graph = _fixture_graph()
@@ -3724,9 +3695,7 @@ def test_compact_lagrangian_exception_cleanup(
     planner = ScenicRoutePlanner(graph=compact)
     start = (42.0, -72.0)
     end = (42.1, -72.1)
-    with pytest.raises(
-        RuntimeError, match="Lagrangian worker artificial failure"
-    ):
+    with pytest.raises(RuntimeError, match="Lagrangian worker artificial failure"):
         planner.find_scenic_route(start, end, scenic_weight=0.8)
 
     monkeypatch.undo()
@@ -3745,6 +3714,7 @@ def test_compact_lagrangian_sequential_fallback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import threading
+
     import scenicdriver.route_planner.planner as planner_module
 
     graph = _fixture_graph()
@@ -3757,9 +3727,7 @@ def test_compact_lagrangian_sequential_fallback(
     monkeypatch.setattr(ScenicRoutePlanner, "_EXACT_ORACLE_MAX_NODES", 0)
     monkeypatch.setattr(ScenicRoutePlanner, "_EXACT_ORACLE_MAX_EDGES", 0)
 
-    monkeypatch.setattr(
-        planner_module, "compact_search_available", lambda: False
-    )
+    monkeypatch.setattr(planner_module, "compact_search_available", lambda: False)
 
     executed_threads: set[int] = set()
     orig_bidirectional = ScenicRoutePlanner._bidirectional_search_core
@@ -3787,11 +3755,16 @@ def test_compact_lagrangian_sequential_fallback(
 @pytest.mark.parametrize("multiplier", [0.0, 0.75])
 @pytest.mark.parametrize("limit", [None, 0.0, 0.5, 1.0, 100.0])
 def test_compact_cost_weight_limit_parity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    weight: float, multiplier: float, limit: float | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    weight: float,
+    multiplier: float,
+    limit: float | None,
 ) -> None:
     from scenicdriver.route_planner import planner as planner_module
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
     from scenicdriver.route_planner.cost import CostWeights, ScenicCostFunction
 
     assert _native_library() is not None
@@ -3810,17 +3783,29 @@ def test_compact_cost_weight_limit_parity(
     fwd = [("n0", 0.0, (0, 0), None)]
     rev = [("n1", 0.0, (0, 0), None)]
     native = run_compact_bidirectional_search(
-        topology, cost, fwd, rev,
-        lagrangian_multiplier=multiplier, cost_limit=limit,
+        topology,
+        cost,
+        fwd,
+        rev,
+        lagrangian_multiplier=multiplier,
+        cost_limit=limit,
     )
-    monkeypatch.setattr(planner_module, "run_compact_bidirectional_search", lambda *a, **k: None)
+    monkeypatch.setattr(
+        planner_module, "run_compact_bidirectional_search", lambda *a, **k: None
+    )
     fallback = planner._bidirectional_search_core(
-        cost, fwd, rev, lagrangian_multiplier=multiplier, cost_limit=limit,
+        cost,
+        fwd,
+        rev,
+        lagrangian_multiplier=multiplier,
+        cost_limit=limit,
     )
     assert (native is None) == (fallback is None)
     if fallback is not None:
         edges = fallback[0]
-        expected_cost = sum(cost.calculate(e) + multiplier * e.travel_time_minutes for e in edges)
+        expected_cost = sum(
+            cost.calculate(e) + multiplier * e.travel_time_minutes for e in edges
+        )
         assert [topology.edge_refs[p][0] for p in native[0]] == [e.id for e in edges]
         assert native[1] == pytest.approx(expected_cost, rel=1e-12)
         if limit is not None:
@@ -3828,10 +3813,13 @@ def test_compact_cost_weight_limit_parity(
 
 
 def test_compact_lagrangian_seed_and_internal_costs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from scenicdriver.route_planner import planner as planner_module
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
     from scenicdriver.route_planner.cost import ScenicCostFunction
 
     assert _native_library() is not None
@@ -3848,56 +3836,94 @@ def test_compact_lagrangian_seed_and_internal_costs(
     fwd = [("n0", 1.25, (0, 0), None)]
     rev = [("n1", 0.75, (0, 0), None)]
     native = run_compact_bidirectional_search(
-        topology, cost, fwd, rev, lagrangian_multiplier=1.0, cost_limit=5.0,
+        topology,
+        cost,
+        fwd,
+        rev,
+        lagrangian_multiplier=1.0,
+        cost_limit=5.0,
     )
     assert native is not None
     assert [topology.edge_refs[p][0] for p in native[0]] == ["e1", "e2"]
     assert native[1] == pytest.approx(5.0)
-    monkeypatch.setattr(planner_module, "run_compact_bidirectional_search", lambda *a, **k: None)
+    monkeypatch.setattr(
+        planner_module, "run_compact_bidirectional_search", lambda *a, **k: None
+    )
     fallback = planner._bidirectional_search_core(
-        cost, fwd, rev, lagrangian_multiplier=1.0, cost_limit=5.0,
+        cost,
+        fwd,
+        rev,
+        lagrangian_multiplier=1.0,
+        cost_limit=5.0,
     )
     assert fallback is not None
     assert [e.id for e in fallback[0]] == ["e1", "e2"]
 
 
 def test_compact_highway_overflow_remains_expensive(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from scenicdriver.route_planner import planner as planner_module
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
     from scenicdriver.route_planner.cost import ScenicCostFunction
 
     assert _native_library() is not None
     graph = RoadGraph()
     graph.add_node(Node("s", 42.0, -72.0))
     graph.add_node(Node("t", 42.1, -72.0))
-    graph.add_edge(Edge("highway", "s", "t", distance_km=10.0, scenic_score=0.0,
-                        road_type="trunk", speed_limit_kmh=60, one_way=True))
+    graph.add_edge(
+        Edge(
+            "highway",
+            "s",
+            "t",
+            distance_km=10.0,
+            scenic_score=0.0,
+            road_type="trunk",
+            speed_limit_kmh=60,
+            one_way=True,
+        )
+    )
     _, manifest, _ = _publish_compact(tmp_path, graph)
     planner = ScenicRoutePlanner(graph=CompactRoadGraph.load(manifest))
     cost = ScenicCostFunction(highway_preference=1e308)
     native = run_compact_bidirectional_search(
-        planner._csr_topology(), cost,
-        [("s", 0.0, (), None)], [("t", 0.0, (), None)],
+        planner._csr_topology(),
+        cost,
+        [("s", 0.0, (), None)],
+        [("t", 0.0, (), None)],
     )
     assert native is not None
     assert native[1] == cost.calculate(graph.edges["highway"]) == sys.float_info.max
-    monkeypatch.setattr(planner_module, "run_compact_bidirectional_search", lambda *a, **k: None)
+    monkeypatch.setattr(
+        planner_module, "run_compact_bidirectional_search", lambda *a, **k: None
+    )
     fallback = planner._bidirectional_search_core(
-        cost, [("s", 0.0, (), None)], [("t", 0.0, (), None)],
+        cost,
+        [("s", 0.0, (), None)],
+        [("t", 0.0, (), None)],
     )
     assert fallback is not None
     assert [e.id for e in fallback[0]] == ["highway"]
     assert sum(cost.calculate(e) for e in fallback[0]) == native[1]
-    assert planner._bidirectional_search_core(
-        cost, [("s", 0.0, (), None)], [("t", 0.0, (), None)], cost_limit=1e307,
-    ) is None
+    assert (
+        planner._bidirectional_search_core(
+            cost,
+            [("s", 0.0, (), None)],
+            [("t", 0.0, (), None)],
+            cost_limit=1e307,
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize("native", [False, True])
 def test_compact_negative_cost_limit_rejected(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    native: bool,
 ) -> None:
     from scenicdriver.route_planner import planner as planner_module
     from scenicdriver.route_planner.cost import ScenicCostFunction
@@ -3906,39 +3932,61 @@ def test_compact_negative_cost_limit_rejected(
     _, manifest, _ = _publish_compact(tmp_path, _rank_permutation_graph())
     planner = ScenicRoutePlanner(graph=CompactRoadGraph.load(manifest))
     if not native:
-        monkeypatch.setattr(planner_module, "run_compact_bidirectional_search", lambda *a, **k: None)
+        monkeypatch.setattr(
+            planner_module, "run_compact_bidirectional_search", lambda *a, **k: None
+        )
     with pytest.raises(ValueError, match="cost limit"):
         planner._bidirectional_search_core(
-            ScenicCostFunction(), [("n0", 0.0, (), None)],
-            [("n1", 0.0, (), None)], cost_limit=-1.0,
+            ScenicCostFunction(),
+            [("n0", 0.0, (), None)],
+            [("n1", 0.0, (), None)],
+            cost_limit=-1.0,
         )
 
 
 @pytest.mark.parametrize("q", [0.0, 0.5, 1.0])
 @pytest.mark.parametrize("duration", [0.0, 1e-9, 10.0])
-@pytest.mark.parametrize("travel,scenic,bonus,normalized", [
-    (-1.0, 1.0, 1.0, (0.0, 1.0, 0.5)),
-    (float("nan"), 1.0, float("nan"), (0.0, 1.0, 0.0)),
-    (1.0, float("inf"), float("inf"), (1.0, 0.0, 0.0)),
-    (1.0, -1.0, -1.0, (1.0, 0.0, 0.0)),
-    (1e308, 1.0, 0.0, (1e308, 1.0, 0.0)),
-    (1.0, 1e308, 0.0, (1.0, 1e308, 0.0)),
-])
+@pytest.mark.parametrize(
+    "travel,scenic,bonus,normalized",
+    [
+        (-1.0, 1.0, 1.0, (0.0, 1.0, 0.5)),
+        (float("nan"), 1.0, float("nan"), (0.0, 1.0, 0.0)),
+        (1.0, float("inf"), float("inf"), (1.0, 0.0, 0.0)),
+        (1.0, -1.0, -1.0, (1.0, 0.0, 0.0)),
+        (1e308, 1.0, 0.0, (1e308, 1.0, 0.0)),
+        (1.0, 1e308, 0.0, (1.0, 1e308, 0.0)),
+    ],
+)
 def test_compact_single_edge_scalar_csr_native_parity(
-    tmp_path: Path, q: float, duration: float,
-    travel: float, scenic: float, bonus: float,
+    tmp_path: Path,
+    q: float,
+    duration: float,
+    travel: float,
+    scenic: float,
+    bonus: float,
     normalized: tuple[float, float, float],
 ) -> None:
     from decimal import Decimal
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
     from scenicdriver.route_planner.cost import CostWeights, ScenicCostFunction
 
     assert _native_library() is not None
     graph = RoadGraph()
     graph.add_node(Node("s", 42.0, -72.0))
     graph.add_node(Node("t", 42.1, -72.0))
-    edge = Edge("only", "s", "t", duration, 0.0, road_type="scenic_byway",
-                speed_limit_kmh=60, one_way=True)
+    edge = Edge(
+        "only",
+        "s",
+        "t",
+        duration,
+        0.0,
+        road_type="scenic_byway",
+        speed_limit_kmh=60,
+        one_way=True,
+    )
     graph.add_edge(edge)
     _, manifest, _ = _publish_compact(tmp_path, graph)
     planner = ScenicRoutePlanner(graph=CompactRoadGraph.load(manifest))
@@ -3951,7 +3999,8 @@ def test_compact_single_edge_scalar_csr_native_parity(
     travel_factor, scenic_factor, discount = map(lambda v: Decimal(str(v)), normalized)
     duration_decimal, q_decimal = Decimal(str(duration)), Decimal(str(q))
     base = max(
-        duration_decimal * ((1 - q_decimal) * travel_factor + q_decimal * scenic_factor),
+        duration_decimal
+        * ((1 - q_decimal) * travel_factor + q_decimal * scenic_factor),
         Decimal("1e-6") * duration_decimal,
     )
     exact = base * (1 - discount)
@@ -3959,7 +4008,10 @@ def test_compact_single_edge_scalar_csr_native_parity(
     assert cost.calculate(edge) == pytest.approx(expected, rel=1e-12, abs=0.0)
     assert csr[0] == pytest.approx(expected, rel=1e-12, abs=0.0)
     native = run_compact_bidirectional_search(
-        topology, cost, [("s", 0.0, (), None)], [("t", 0.0, (), None)],
+        topology,
+        cost,
+        [("s", 0.0, (), None)],
+        [("t", 0.0, (), None)],
     )
     assert native is not None
     assert native[0] == [0]
@@ -3968,10 +4020,14 @@ def test_compact_single_edge_scalar_csr_native_parity(
 
 @pytest.mark.parametrize("multiplier", [0.0, 1e308])
 def test_compact_fastest_zero_duration_accepts_zero_limit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, multiplier: float,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    multiplier: float,
 ) -> None:
     from scenicdriver.route_planner import planner as planner_module
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
 
     assert _native_library() is not None
     graph = RoadGraph()
@@ -3983,13 +4039,23 @@ def test_compact_fastest_zero_duration_accepts_zero_limit(
     cost = planner._make_fastest_cost_function()
     fwd, rev = [("s", 0.0, (), None)], [("t", 0.0, (), None)]
     native = run_compact_bidirectional_search(
-        planner._csr_topology(), cost, fwd, rev,
-        lagrangian_multiplier=multiplier, cost_limit=0.0,
+        planner._csr_topology(),
+        cost,
+        fwd,
+        rev,
+        lagrangian_multiplier=multiplier,
+        cost_limit=0.0,
     )
     assert native is not None and native[1] == 0.0
-    monkeypatch.setattr(planner_module, "run_compact_bidirectional_search", lambda *a, **k: None)
+    monkeypatch.setattr(
+        planner_module, "run_compact_bidirectional_search", lambda *a, **k: None
+    )
     fallback = planner._bidirectional_search_core(
-        cost, fwd, rev, lagrangian_multiplier=multiplier, cost_limit=0.0,
+        cost,
+        fwd,
+        rev,
+        lagrangian_multiplier=multiplier,
+        cost_limit=0.0,
     )
     assert fallback is not None
     assert [e.id for e in fallback[0]] == ["zero"]
@@ -3998,10 +4064,15 @@ def test_compact_fastest_zero_duration_accepts_zero_limit(
 @pytest.mark.parametrize("native", [False, True])
 @pytest.mark.parametrize("overflow", ["sum", "meeting", "multiplier"])
 def test_compact_rejects_cost_accumulation_overflow(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native: bool, overflow: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    native: bool,
+    overflow: str,
 ) -> None:
     from scenicdriver.route_planner import planner as planner_module
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
     from scenicdriver.route_planner.cost import CostWeights, ScenicCostFunction
 
     assert _native_library() is not None
@@ -4015,14 +4086,22 @@ def test_compact_rejects_cost_accumulation_overflow(
     if native:
         with pytest.raises(ValueError, match="calculated cost"):
             run_compact_bidirectional_search(
-                planner._csr_topology(), cost, fwd, rev,
+                planner._csr_topology(),
+                cost,
+                fwd,
+                rev,
                 lagrangian_multiplier=multiplier,
             )
     else:
-        monkeypatch.setattr(planner_module, "run_compact_bidirectional_search", lambda *a, **k: None)
+        monkeypatch.setattr(
+            planner_module, "run_compact_bidirectional_search", lambda *a, **k: None
+        )
         with pytest.raises(ValueError, match="calculated cost"):
             planner._bidirectional_search_core(
-                cost, fwd, rev, lagrangian_multiplier=multiplier,
+                cost,
+                fwd,
+                rev,
+                lagrangian_multiplier=multiplier,
             )
 
 
@@ -4031,8 +4110,11 @@ def test_highway_objective_ratio_prevents_intermediate_overflow() -> None:
 
     edge = Edge("h", "s", "t", 10.0, 0.0, road_type="trunk", speed_limit_kmh=60)
     evaluation = evaluate_path(
-        [edge], q=0.5, kappa=1.0,
-        fastest_duration_minutes=10.0, highway_preference=1e308,
+        [edge],
+        q=0.5,
+        kappa=1.0,
+        fastest_duration_minutes=10.0,
+        highway_preference=1e308,
     )
     assert evaluation.highway_cost == 1e308
     assert evaluation.objective == -1e308
@@ -4046,46 +4128,65 @@ def test_compact_projection_survives_unrelated_graph_mutation(tmp_path: Path) ->
         unrelated = _fixture_graph()
         unrelated.nodes["n0"].lat += 0.01
         unrelated.edges["e0"].distance_km += 1.0
-        assert compact.find_nearest_edge_positions_with_distance(42.025, -72.0) == before
+        assert (
+            compact.find_nearest_edge_positions_with_distance(42.025, -72.0) == before
+        )
 
 
 @pytest.mark.parametrize("speed", [5.0, 5.25])
-def test_compact_preserves_canonical_low_fractional_speed(tmp_path: Path, speed: float) -> None:
+def test_compact_preserves_canonical_low_fractional_speed(
+    tmp_path: Path, speed: float
+) -> None:
     graph = RoadGraph()
     graph.add_node(Node("s", 42.0, -72.0))
     graph.add_node(Node("t", 42.01, -72.0))
-    graph.add_edge(Edge("slow", "s", "t", 1.0, 5.0, speed_limit_kmh=speed, one_way=True))
+    graph.add_edge(
+        Edge("slow", "s", "t", 1.0, 5.0, speed_limit_kmh=speed, one_way=True)
+    )
     sqlite_path, manifest, _ = _publish_compact(tmp_path, graph)
     with CompactRoadGraph.load(manifest) as compact:
         eager = RoadGraph.load(sqlite_path)
-        assert compact.edges["slow"].speed_limit_kmh == eager.edges["slow"].speed_limit_kmh == speed
+        assert (
+            compact.edges["slow"].speed_limit_kmh
+            == eager.edges["slow"].speed_limit_kmh
+            == speed
+        )
         assert compact.edges["slow"].travel_time_minutes == pytest.approx(60.0 / speed)
-        assert compact.compact_csr_arrays().travel_time_minutes.tolist() == pytest.approx([60.0 / speed])
+        assert (
+            compact.compact_csr_arrays().travel_time_minutes.tolist()
+            == pytest.approx([60.0 / speed])
+        )
 
 
-@pytest.mark.parametrize("section,index,value", [
-    ("node_id_offsets", 1, -1),
-    ("edge_id_offsets", 1, 10**8),
-    ("road_type_offsets", 0, 1),
-    ("node_hash_keys", 0, 123456),
-    ("edge_hash_values", 0, 999),
-    ("forward_indptr", 0, 1),
-    ("forward_indptr", 1, 10**8),
-    ("reverse_indptr", 0, 1),
-    ("forward_indices", 0, 999),
-    ("reverse_indices", 0, 999),
-    ("reverse_positions", 0, 999),
-    ("trav_edge_rank", 0, 999),
-    ("edge_start_rank", 0, 999),
-    ("edge_road_type_codes", 0, 999),
-    ("trav_reverse", 0, 2),
-    ("edge_one_way", 0, 2),
-    ("trav_highway_mask", 0, 2),
-    ("trav_distance_km", 0, -1),
-    ("trav_travel_time_minutes", 0, float("inf")),
-])
+@pytest.mark.parametrize(
+    "section,index,value",
+    [
+        ("node_id_offsets", 1, -1),
+        ("edge_id_offsets", 1, 10**8),
+        ("road_type_offsets", 0, 1),
+        ("node_hash_keys", 0, 123456),
+        ("edge_hash_values", 0, 999),
+        ("forward_indptr", 0, 1),
+        ("forward_indptr", 1, 10**8),
+        ("reverse_indptr", 0, 1),
+        ("forward_indices", 0, 999),
+        ("reverse_indices", 0, 999),
+        ("reverse_positions", 0, 999),
+        ("trav_edge_rank", 0, 999),
+        ("edge_start_rank", 0, 999),
+        ("edge_road_type_codes", 0, 999),
+        ("trav_reverse", 0, 2),
+        ("edge_one_way", 0, 2),
+        ("trav_highway_mask", 0, 2),
+        ("trav_distance_km", 0, -1),
+        ("trav_travel_time_minutes", 0, float("inf")),
+    ],
+)
 def test_compact_rejects_malformed_native_inputs_without_hash_verification(
-    tmp_path: Path, section: str, index: int, value: float,
+    tmp_path: Path,
+    section: str,
+    index: int,
+    value: float,
 ) -> None:
     import struct
 
@@ -4102,7 +4203,9 @@ def test_compact_rejects_malformed_native_inputs_without_hash_verification(
 
 
 @pytest.mark.parametrize("mutation", ["dtype", "count", "fractional_count"])
-def test_compact_rejects_section_contract_mismatch(tmp_path: Path, mutation: str) -> None:
+def test_compact_rejects_section_contract_mismatch(
+    tmp_path: Path, mutation: str
+) -> None:
     _, path, _ = _publish_compact(tmp_path, _fixture_graph())
     manifest = json.loads(path.read_text())
     if mutation == "dtype":
@@ -4118,7 +4221,8 @@ def test_compact_rejects_section_contract_mismatch(tmp_path: Path, mutation: str
 
 
 def test_compact_conversion_rejects_source_replacement(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import scenicdriver.route_planner.graph as graph_module
 
@@ -4146,7 +4250,9 @@ def test_compact_conversion_rejects_source_replacement(
 @pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
 @pytest.mark.parametrize("fallback", [False, True])
 def test_compact_rejects_nonfinite_report_scores(
-    tmp_path: Path, value: float, fallback: bool,
+    tmp_path: Path,
+    value: float,
+    fallback: bool,
 ) -> None:
     graph = _fixture_graph()
     _, manifest, _ = _publish_compact(tmp_path, graph)
@@ -4154,13 +4260,17 @@ def test_compact_rejects_nonfinite_report_scores(
     with CompactRoadGraph.load(manifest) as compact:
         with pytest.raises(ValueError, match="finite"):
             compact.activate_report_scores(
-                {} if fallback else scores, zoom=14,
+                {} if fallback else scores,
+                zoom=14,
                 fallback=value if fallback else None,
-                report_sha256=_report_sha256(report), normalization="test",
+                report_sha256=_report_sha256(report),
+                normalization="test",
             )
 
 
-def test_compact_projection_rejects_wrong_total_without_decoding_keys(tmp_path: Path) -> None:
+def test_compact_projection_rejects_wrong_total_without_decoding_keys(
+    tmp_path: Path,
+) -> None:
 
     _, manifest, _ = _publish_compact(tmp_path, _fixture_graph())
     with CompactRoadGraph.load(manifest) as compact:
@@ -4190,7 +4300,9 @@ result = lib.compact_bidirectional_search_alloc_ranked(
 )
 assert result == -1, result
 """.replace("MISSING", str(missing))
-    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True
+    )
     assert result.returncode == 0, result.stderr
 
 
@@ -4210,8 +4322,16 @@ def _isolated_edge_graph() -> RoadGraph:
     graph.add_node(Node("n8", 43.0, -73.0))
     graph.add_node(Node("n9", 43.01, -73.0))
     graph.add_edge(
-        Edge("e9", "n8", "n9", distance_km=1.0, scenic_score=5.0,
-             road_type="secondary", speed_limit_kmh=50, one_way=True)
+        Edge(
+            "e9",
+            "n8",
+            "n9",
+            distance_km=1.0,
+            scenic_score=5.0,
+            road_type="secondary",
+            speed_limit_kmh=50,
+            one_way=True,
+        )
     )
     return graph
 
@@ -4225,15 +4345,20 @@ def _write_score(path: Path, rank: int, value: float) -> None:
 
 
 def test_compact_rejects_nonfinite_cached_score_payload(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import scenicdriver.route_planner.graph as graph_module
 
     graph = _fixture_graph()
     _, manifest, _ = _publish_compact(tmp_path, graph)
     report, scores = _tile_report(tmp_path, graph, {"e0": 8.0})
-    kwargs = dict(zoom=14, fallback=None, report_sha256=_report_sha256(report),
-                  normalization="test")
+    kwargs = dict(
+        zoom=14,
+        fallback=None,
+        report_sha256=_report_sha256(report),
+        normalization="test",
+    )
     with CompactRoadGraph.load(manifest) as compact:
         compact.activate_report_scores(scores, **kwargs)
         score_path = compact._active_score_sidecar.path
@@ -4251,8 +4376,12 @@ def test_compact_rejects_nonfinite_cached_score_payload(
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), 1.0])
-def test_native_rejects_score_payload_changed_after_activation(tmp_path: Path, value: float) -> None:
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+def test_native_rejects_score_payload_changed_after_activation(
+    tmp_path: Path, value: float
+) -> None:
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
     from scenicdriver.route_planner.cost import ScenicCostFunction
     from scenicdriver.route_planner.graph import RouteAssetChangedError
 
@@ -4261,26 +4390,29 @@ def test_native_rejects_score_payload_changed_after_activation(tmp_path: Path, v
     report, scores = _tile_report(tmp_path, graph, {"e0": 8.0})
     with CompactRoadGraph.load(manifest) as compact:
         compact.activate_report_scores(
-            scores, zoom=14, fallback=None, report_sha256=_report_sha256(report),
+            scores,
+            zoom=14,
+            fallback=None,
+            report_sha256=_report_sha256(report),
             normalization="test",
         )
         planner = ScenicRoutePlanner(graph=compact)
         topology = planner._csr_topology()
         seeds = ([("n0", 0.0, (), None)], [("n3", 0.0, (), None)])
-        assert run_compact_bidirectional_search(
-            topology, ScenicCostFunction(0.8), *seeds
-        ) is not None
+        assert (
+            run_compact_bidirectional_search(topology, ScenicCostFunction(0.8), *seeds)
+            is not None
+        )
         # Any in-place write (finite or not) breaks the admitted identity;
         # the O(1) fstat guard rejects the handle before the native call.
         _write_score(compact._active_score_sidecar.path, 0, value)
         with pytest.raises(RouteAssetChangedError, match="changed after admission"):
-            run_compact_bidirectional_search(
-                topology, ScenicCostFunction(0.8), *seeds
-            )
+            run_compact_bidirectional_search(topology, ScenicCostFunction(0.8), *seeds)
 
 
 def test_native_trusts_admitted_sidecar_without_rescanning(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Admission scans the payload once; the native entry never rescans it.
 
@@ -4290,7 +4422,9 @@ def test_native_trusts_admitted_sidecar_without_rescanning(
     closed through the O(1) per-edge guard.
     """
     import scenicdriver.route_planner.graph as graph_module
-    from scenicdriver.route_planner._compact_search import run_compact_bidirectional_search
+    from scenicdriver.route_planner._compact_search import (
+        run_compact_bidirectional_search,
+    )
     from scenicdriver.route_planner.cost import ScenicCostFunction
 
     admissions = 0
@@ -4307,7 +4441,10 @@ def test_native_trusts_admitted_sidecar_without_rescanning(
     report, scores = _tile_report(tmp_path, graph, {"e0": 8.0})
     with CompactRoadGraph.load(manifest) as compact:
         compact.activate_report_scores(
-            scores, zoom=14, fallback=None, report_sha256=_report_sha256(report),
+            scores,
+            zoom=14,
+            fallback=None,
+            report_sha256=_report_sha256(report),
             normalization="test",
         )
         planner = ScenicRoutePlanner(graph=compact)
@@ -4318,24 +4455,28 @@ def test_native_trusts_admitted_sidecar_without_rescanning(
         )
         assert baseline is not None
         for _ in range(5):
-            assert run_compact_bidirectional_search(
-                topology, ScenicCostFunction(0.8), *seeds
-            ) == baseline
+            assert (
+                run_compact_bidirectional_search(
+                    topology, ScenicCostFunction(0.8), *seeds
+                )
+                == baseline
+            )
         for _ in range(2):
             planner.find_scenic_route((42.0, -72.0), (42.1, -72.1), scenic_weight=0.8)
         assert admissions == 1
 
-        monkeypatch.setattr(graph_module._ScoreSidecar, "is_admitted", lambda self: True)
+        monkeypatch.setattr(
+            graph_module._ScoreSidecar, "is_admitted", lambda self: True
+        )
         score_path = compact._active_score_sidecar.path
         _write_score(score_path, compact._rank_for_id("e9", "edge"), float("nan"))
-        assert run_compact_bidirectional_search(
-            topology, ScenicCostFunction(0.8), *seeds
-        ) == baseline
+        assert (
+            run_compact_bidirectional_search(topology, ScenicCostFunction(0.8), *seeds)
+            == baseline
+        )
         _write_score(score_path, compact._rank_for_id("e0", "edge"), float("nan"))
         with pytest.raises(ValueError, match="non-finite scenic scores"):
-            run_compact_bidirectional_search(
-                topology, ScenicCostFunction(0.8), *seeds
-            )
+            run_compact_bidirectional_search(topology, ScenicCostFunction(0.8), *seeds)
         assert admissions == 1
 
 
@@ -4360,7 +4501,10 @@ def test_service_readmits_scored_variant_after_sidecar_mutation(
     )
     route_service.plan_routes(request)
     route_service.clear_route_response_cache()
-    assert route_service.plan_routes(request)["diagnostics"]["scored_graph_cache_hit"] is True
+    assert (
+        route_service.plan_routes(request)["diagnostics"]["scored_graph_cache_hit"]
+        is True
+    )
     (variant,) = route_service._SCORED_GRAPH_CACHE.values()
     _write_score(variant._active_score_sidecar.path, 0, 1.0)
     route_service.clear_route_response_cache()
@@ -4370,7 +4514,8 @@ def test_service_readmits_scored_variant_after_sidecar_mutation(
 
 
 def test_scored_graph_hits_do_not_rescan_admitted_report(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     graph = _fixture_graph()
     _, manifest_path, _ = _publish_compact(tmp_path, graph)
@@ -4402,7 +4547,8 @@ def test_scored_graph_hits_do_not_rescan_admitted_report(
 
 
 def test_nonnative_lagrangian_reuses_one_weight_arena(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import numpy as np
 
@@ -4448,9 +4594,7 @@ def test_nonnative_lagrangian_reuses_one_weight_arena(
         with np.errstate(over="ignore", invalid="ignore"):
             return np.where(
                 np.isfinite(base),
-                np.maximum(
-                    base + multiplier * data.topology.travel_time_minutes, 0.0
-                ),
+                np.maximum(base + multiplier * data.topology.travel_time_minutes, 0.0),
                 np.inf,
             )
 

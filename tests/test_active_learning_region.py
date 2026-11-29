@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from scripts.ingest import plan_active_learning_region as planner
 from scripts.ingest import naip_3dep_workflow as workflow
+from scripts.ingest import plan_active_learning_region as planner
 from scripts.ingest.naip_3dep_workflow import PLAN_SCHEMA_VERSION
 from tests.naip3dep_fixtures import (
     CT_BBOX,
@@ -142,7 +142,8 @@ def test_parse_args_exposes_canonical_flags_and_no_mapbox(
 
 
 def test_planning_requires_explicit_region_spec_with_canonical_config_message(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
 ) -> None:
     monkeypatch.setattr(
         "sys.argv", ["plan_active_learning_region.py", "--run-name", "pilot"]
@@ -511,20 +512,34 @@ def test_source_contract_and_preprocessing_artifacts_written(tmp_path: Path) -> 
 def discovered_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Real metered raw discovery, ready for the authorized metadata boundary."""
     source_tree_sha = workflow.repository_source_tree_digest()
-    monkeypatch.setattr(planner, "repository_source_tree_digest", lambda: source_tree_sha)
-    monkeypatch.setattr(workflow, "repository_source_tree_digest", lambda: source_tree_sha)
+    monkeypatch.setattr(
+        planner, "repository_source_tree_digest", lambda: source_tree_sha
+    )
+    monkeypatch.setattr(
+        workflow, "repository_source_tree_digest", lambda: source_tree_sha
+    )
     contract_path = write_contract_with_catalogs(
         tmp_path, imagery_catalog=None, terrain_records=None
     )
     land_path = tmp_path / "land geometry.geojson"
     min_lon, min_lat, max_lon, max_lat = CT_BBOX
-    land_path.write_text(json.dumps({
-        "type": "Polygon",
-        "coordinates": [[
-            [min_lon, min_lat], [max_lon, min_lat], [max_lon, max_lat],
-            [min_lon, max_lat], [min_lon, min_lat],
-        ]],
-    }), encoding="utf-8")
+    land_path.write_text(
+        json.dumps(
+            {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [min_lon, min_lat],
+                        [max_lon, min_lat],
+                        [max_lon, max_lat],
+                        [min_lon, max_lat],
+                        [min_lon, min_lat],
+                    ]
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     spec_path = tmp_path / "region spec.json"
     spec = _spec()
     spec["regions"][0].update(
@@ -590,21 +605,35 @@ def test_metadata_discovery_cli_continues_frozen_acquisition(
         [
             "plan_active_learning_region.py",
             "--discover-catalog-metadata",
-            "--run-name", options["run_name"],
-            "--region-spec", options["spec_path"],
-            "--output-root", str(options["output_root"]),
-            "--image-root", str(options["image_root"]),
-            "--source-contract", str(options["source_contract_path"]),
-            "--budget", "50", "--pilot-budget", "2",
-            "--max-runtime-minutes", "3",
-            "--metadata-request", str(metadata_options["metadata_request_path"]),
+            "--run-name",
+            options["run_name"],
+            "--region-spec",
+            options["spec_path"],
+            "--output-root",
+            str(options["output_root"]),
+            "--image-root",
+            str(options["image_root"]),
+            "--source-contract",
+            str(options["source_contract_path"]),
+            "--budget",
+            "50",
+            "--pilot-budget",
+            "2",
+            "--max-runtime-minutes",
+            "3",
+            "--metadata-request",
+            str(metadata_options["metadata_request_path"]),
             "--expected-metadata-request-sha256",
             metadata_options["expected_metadata_request_sha256"],
             "--allow-requester-pays",
-            "--max-source-requests", "1000",
-            "--max-transfer-bytes", "1000000000",
-            "--max-local-bytes", "1000000000",
-            "--max-requester-pays-usd", "50",
+            "--max-source-requests",
+            "1000",
+            "--max-transfer-bytes",
+            "1000000000",
+            "--max-local-bytes",
+            "1000000000",
+            "--max-requester-pays-usd",
+            "50",
         ],
     )
     planner.main()
@@ -648,25 +677,42 @@ def test_metadata_discovery_cli_continues_frozen_acquisition(
                 assert image.mode == "RGB"
 
 
-@pytest.mark.parametrize("state", ["failed", "aborted_cap", "acquired", "paused_deadline"])
+@pytest.mark.parametrize(
+    "state", ["failed", "aborted_cap", "acquired", "paused_deadline"]
+)
 def test_execute_cli_terminal_status(
     state: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ) -> None:
     monkeypatch.setattr(
-        planner, "execute_plan",
+        planner,
+        "execute_plan",
         lambda *args, **kwargs: {
-            "run_dir": "run", "plan_sha256": "a" * 64, "state": state,
-            "completed_coordinates": 0, "failed_coordinates": int(state == "failed"),
-            "pending_coordinates": 1, "counters": {},
+            "run_dir": "run",
+            "plan_sha256": "a" * 64,
+            "state": state,
+            "completed_coordinates": 0,
+            "failed_coordinates": int(state == "failed"),
+            "pending_coordinates": 1,
+            "counters": {},
         },
     )
     monkeypatch.setattr(
         "sys.argv",
         [
-            "plan_active_learning_region.py", "--execute-plan", "execution_plan.json",
-            "--expected-plan-sha256", "a" * 64, "--allow-requester-pays",
-            "--max-source-requests", "10", "--max-transfer-bytes", "1000",
-            "--max-local-bytes", "1000", "--max-requester-pays-usd", "1",
+            "plan_active_learning_region.py",
+            "--execute-plan",
+            "execution_plan.json",
+            "--expected-plan-sha256",
+            "a" * 64,
+            "--allow-requester-pays",
+            "--max-source-requests",
+            "10",
+            "--max-transfer-bytes",
+            "1000",
+            "--max-local-bytes",
+            "1000",
+            "--max-requester-pays-usd",
+            "1",
         ],
     )
     if state in {"failed", "aborted_cap"}:
@@ -681,9 +727,20 @@ def test_execute_cli_terminal_status(
 @pytest.mark.parametrize(
     "mutation",
     [
-        "unacknowledged", "origin", "resolved_hash", "preprocessing", "rate_card",
-        "catalog_path", "catalog_hash", "budget", "pilot_budget", "geometry",
-        "source_tree", "image_root", "frozen_plan", "wrong_stage",
+        "unacknowledged",
+        "origin",
+        "resolved_hash",
+        "preprocessing",
+        "rate_card",
+        "catalog_path",
+        "catalog_hash",
+        "budget",
+        "pilot_budget",
+        "geometry",
+        "source_tree",
+        "image_root",
+        "frozen_plan",
+        "wrong_stage",
     ],
 )
 def test_source_resolution_rejects_unauthorized_mutations(
@@ -709,7 +766,9 @@ def test_source_resolution_rejects_unauthorized_mutations(
         contract["rate_card"]["request_cost_usd"] = "1"
     elif mutation == "catalog_path":
         copy_path = resolved_path.parent / "unauthorized_catalog.json"
-        copy_path.write_bytes(Path(contract["imagery"]["catalog_snapshot"]).read_bytes())
+        copy_path.write_bytes(
+            Path(contract["imagery"]["catalog_snapshot"]).read_bytes()
+        )
         contract["imagery"]["catalog_snapshot"] = str(copy_path)
     elif mutation == "catalog_hash":
         contract["imagery"]["catalog_sha256"] = "0" * 64
@@ -718,10 +777,12 @@ def test_source_resolution_rejects_unauthorized_mutations(
     elif mutation == "pilot_budget":
         options["pilot_budget"] = None
     elif mutation == "geometry":
+
         def changed_geometry(*args, **kwargs):
             planned = fake_planned_dict()
             planned["geometry_digest"] = "0" * 64
             return planned
+
         monkeypatch.setattr(planner, "parse_and_validate_region_spec", changed_geometry)
     elif mutation == "source_tree":
         monkeypatch.setattr(planner, "repository_source_tree_digest", lambda: "0" * 64)
@@ -733,7 +794,13 @@ def test_source_resolution_rejects_unauthorized_mutations(
         manifest = json.loads(original_manifest)
         manifest["stage_state"] = "planned"
         manifest_path.write_text(json.dumps(manifest))
-    if mutation in {"origin", "preprocessing", "rate_card", "catalog_path", "catalog_hash"}:
+    if mutation in {
+        "origin",
+        "preprocessing",
+        "rate_card",
+        "catalog_path",
+        "catalog_hash",
+    }:
         resolved_path.write_text(json.dumps(contract))
         resolution["resolved_contract_sha256"] = workflow.file_sha256(resolved_path)
     before = manifest_path.read_bytes()
@@ -763,7 +830,9 @@ def test_source_resolution_cannot_rebind_frozen_plan(discovered_run) -> None:
     # A valid ordinary re-plan may refresh timestamps, but refused resolution
     # must leave that already-published manifest untouched.
     current_manifest = (run_dir / "region_manifest.json").read_bytes()
-    assert json.loads(current_manifest)["inputs"] == json.loads(frozen_manifest)["inputs"]
+    assert (
+        json.loads(current_manifest)["inputs"] == json.loads(frozen_manifest)["inputs"]
+    )
     assert current_manifest == replanned_manifest
 
 
@@ -783,7 +852,9 @@ def test_metadata_discovery_rejects_insufficient_caps_without_resolution(
     )
 
     def forbidden_transport(*args, **kwargs):
-        pytest.fail("insufficient authorization must fail before transport construction")
+        pytest.fail(
+            "insufficient authorization must fail before transport construction"
+        )
 
     metadata_options["transport_factory"] = forbidden_transport
     with pytest.raises(ValueError):

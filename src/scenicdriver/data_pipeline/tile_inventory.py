@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any
 
 from PIL import Image
 
-from scenicdriver.data_pipeline.source_contracts import compute_acquisition_tile_identity
+from scenicdriver.data_pipeline.source_contracts import (
+    compute_acquisition_tile_identity,
+)
 
 
 def acquisition_provenance_reason(row: Mapping[str, Any]) -> str | None:
@@ -162,7 +165,9 @@ def scan_tile_inventory(
             expected_dimensions,
         )
         provenance_reason = acquisition_provenance_reason(row)
-        satellite_reason = _proven_output_reason(row, "satellite", sat, provenance_reason)
+        satellite_reason = _proven_output_reason(
+            row, "satellite", sat, provenance_reason
+        )
         terrain_reason = _proven_output_reason(row, "terrain", ter, provenance_reason)
         row["satellite_present"] = satellite_reason is None
         row["terrain_present"] = terrain_reason is None

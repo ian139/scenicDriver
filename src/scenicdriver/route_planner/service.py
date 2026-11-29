@@ -1,37 +1,41 @@
+"""Route service: graph/score loading, request validation, caching, and route response assembly."""
+
 from __future__ import annotations
 
-from collections import OrderedDict
-from collections.abc import Callable, Mapping
-from copy import copy, deepcopy
-from dataclasses import dataclass
 import gc
 import hashlib
 import json
 import math
 import os
 import weakref
+from collections import OrderedDict
+from collections.abc import Callable, Mapping
+from copy import copy, deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 from threading import RLock
 from time import perf_counter
 from types import MappingProxyType
 from typing import Any
 
+from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
+
+from .cancellation import (
+    RoutingCancelled,
+    RoutingDeadline,
+    RoutingTimeout,
+)
 from .cost import (
     HIGHWAY_ROAD_TYPES,
     SCENIC_NORMALIZATION_VERSION,
     duration_component,
     normalize_scenic_score,
 )
-from .cancellation import (
-    RoutingCancelled,
-    RoutingDeadline,
-    RoutingTimeout,
-)
 from .graph import (
+    _COMPACT_BOOTSTRAP_HINT,
     CompactRoadGraph,
     RoadGraph,
     RouteAssetChangedError,
-    _COMPACT_BOOTSTRAP_HINT,
     _sha256_file,
 )
 from .planner import (
@@ -39,8 +43,6 @@ from .planner import (
     ScenicRoutePlanner,
     _normalize_search_diagnostics,
 )
-
-from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
 
 _DEFAULT_AVOID_HIGHWAYS = False
 _DEFAULT_MAX_DETOUR_FACTOR = 1.8
@@ -159,7 +161,7 @@ class RouteRequest:
         )
 
     @classmethod
-    def from_dict(cls, payload: dict[str, Any]) -> "RouteRequest":
+    def from_dict(cls, payload: dict[str, Any]) -> RouteRequest:
         if "graph_geojson" not in payload:
             raise ValueError("Missing required field: graph_geojson")
         if "start" not in payload:
@@ -262,7 +264,7 @@ _TileCacheValue = tuple[Mapping[tuple[int, int, int], float], int, str]
 
 
 def _signature_digest(path_key: str, signature: _FileSignature) -> str:
-    payload = f"{path_key}|{signature}".encode("utf-8")
+    payload = f"{path_key}|{signature}".encode()
     return hashlib.sha256(payload).hexdigest()[:16]
 
 
@@ -276,7 +278,9 @@ _GRAPH_CACHE: OrderedDict[_GraphCacheKey, RoadGraph] = OrderedDict()
 _TILE_SCORE_CACHE: OrderedDict[_GraphCacheKey, _TileCacheValue] = OrderedDict()
 _ScoredGraphCacheKey = tuple[_GraphCacheKey, _GraphCacheKey, int, float | None, str]
 _SCORED_GRAPH_CACHE: OrderedDict[_ScoredGraphCacheKey, RoadGraph] = OrderedDict()
-_ACTIVE_GRAPH_VARIANT_KEYS: OrderedDict[_GraphCacheKey, _ScoredGraphCacheKey] = OrderedDict()
+_ACTIVE_GRAPH_VARIANT_KEYS: OrderedDict[_GraphCacheKey, _ScoredGraphCacheKey] = (
+    OrderedDict()
+)
 _CACHE_CAPACITY = 2
 _TILE_CACHE_CAPACITY = 2
 _SCORED_GRAPH_CACHE_CAPACITY = 2
@@ -287,7 +291,9 @@ _RouteResponseCacheKey = tuple[
     _FileSignature | None,
     str | None,
 ]
-_ROUTE_RESPONSE_CACHE: OrderedDict[_RouteResponseCacheKey, dict[str, Any]] = OrderedDict()
+_ROUTE_RESPONSE_CACHE: OrderedDict[_RouteResponseCacheKey, dict[str, Any]] = (
+    OrderedDict()
+)
 _ROUTE_RESPONSE_CACHE_CAPACITY = 8
 _CACHE_LOCK = RLock()
 
@@ -434,9 +440,7 @@ def _finish_compact_graph_close(
 
 def _finish_released_compact_graphs_locked() -> None:
     """Finish closes for every compact graph whose web was already collected."""
-    for _graph_id, (finalizer, handles) in tuple(
-        _COMPACT_GRAPH_FINALIZERS.items()
-    ):
+    for _graph_id, (finalizer, handles) in tuple(_COMPACT_GRAPH_FINALIZERS.items()):
         if not finalizer.alive:
             _finish_compact_graph_close(*handles)
 
@@ -801,9 +805,7 @@ def load_tile_scores(
 def _load_cached_tile_scores(
     path: Path,
     deadline: RoutingDeadline | None = None,
-) -> tuple[
-    Mapping[tuple[int, int, int], float], int, str, str, _FileSignature, bool
-]:
+) -> tuple[Mapping[tuple[int, int, int], float], int, str, str, _FileSignature, bool]:
     """Return ``(scores, zoom, report_sha256, path_key, signature, hit)``.
 
     ``report_sha256`` is the content digest of the exact bytes parsed; the
@@ -861,9 +863,7 @@ def _load_cached_tile_scores(
                 )
             signature = final_signature
             cache_key = (path_key, signature)
-        raise RouteAssetChangedError(
-            f"Tile score report changed while loading: {path}"
-        )
+        raise RouteAssetChangedError(f"Tile score report changed while loading: {path}")
 
 
 def _get_scored_graph(

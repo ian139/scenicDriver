@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from scenicdriver.scenic_scorer.active_training import ActiveTrainingConfig
 from scripts.modeling.run_active_scenic_autoresearch import (
     EXPOSURE_MIN_FRESH_TEST_ROWS,
     EXPOSURE_REJECTION_REASON,
@@ -38,7 +39,6 @@ from scripts.modeling.run_active_scenic_autoresearch import (
     validate_prepared_dataset_manifest,
     write_prepared_dataset_manifest,
 )
-from scenicdriver.scenic_scorer.active_training import ActiveTrainingConfig
 
 
 @pytest.fixture(autouse=True)
@@ -101,7 +101,7 @@ def _create_valid_exp_files(
     exp_dir = tmp_path / exp_id
     exp_dir.mkdir(parents=True, exist_ok=True)
     ckpt_path = exp_dir / "candidate_model.pt"
-    ckpt_path.write_bytes(f"model_data_{exp_id}".encode("utf-8"))
+    ckpt_path.write_bytes(f"model_data_{exp_id}".encode())
     ckpt_hash = compute_sha256(ckpt_path)
 
     eval_path = exp_dir / "eval_decision.json"
@@ -269,7 +269,7 @@ def _mock_prepare(
 def _write_completed_candidate(exp_dir: Path) -> Path:
     """Write candidate.pt plus a completed training sidecar for ``exp_dir``."""
     ckpt = exp_dir / "candidate.pt"
-    ckpt.write_bytes(f"ckpt_{exp_dir.name}".encode("utf-8"))
+    ckpt.write_bytes(f"ckpt_{exp_dir.name}".encode())
     (exp_dir / "training_summary.json").write_text(
         json.dumps({"state": "completed"}), encoding="utf-8"
     )
@@ -291,7 +291,11 @@ def _reused_completed_candidate(exp_dir: Path, resume: bool) -> dict[str, Any] |
     summary = exp_dir / "training_summary.json"
     if resume and ckpt.is_file() and summary.is_file():
         if json.loads(summary.read_text(encoding="utf-8")).get("state") == "completed":
-            return {"state": "completed", "candidate_checkpoint": str(ckpt), "reused": True}
+            return {
+                "state": "completed",
+                "candidate_checkpoint": str(ckpt),
+                "reused": True,
+            }
     return None
 
 
@@ -309,7 +313,7 @@ def _make_train_mock(train_calls: dict[str, Any]):
         exp_name = exp_dir.name
         train_calls[exp_name] = {"resume": resume}
         ckpt = exp_dir / "candidate.pt"
-        ckpt.write_bytes(f"candidate_{exp_name}".encode("utf-8"))
+        ckpt.write_bytes(f"candidate_{exp_name}".encode())
         (exp_dir / "training_summary.json").write_text(
             json.dumps({"state": "completed"}), encoding="utf-8"
         )
@@ -1151,14 +1155,20 @@ def test_is_valid_resumable_experiment_follows_authoritative_resume_checkpoint(
     assert is_valid_resumable_experiment(exp_dir)
 
 
-@pytest.mark.parametrize("sidecar", ["missing", "outdated", "superseded_failed", "same_run_failed"])
+@pytest.mark.parametrize(
+    "sidecar", ["missing", "outdated", "superseded_failed", "same_run_failed"]
+)
 def test_resume_generation_admission_survives_stale_sidecar(
     tmp_path: Path, sidecar: str
 ) -> None:
     import dataclasses
+
     import numpy as np
 
-    from scenicdriver.scenic_scorer.active_training import ActiveTrainingError, train_active_model
+    from scenicdriver.scenic_scorer.active_training import (
+        ActiveTrainingError,
+        train_active_model,
+    )
 
     dataset = tmp_path / "prepared.npz"
     splits = tmp_path / "splits.csv"
@@ -1174,9 +1184,13 @@ def test_resume_generation_admission_survives_stale_sidecar(
         regions=np.array(["region"] * 4),
         splits=np.array(["train", "train", "val", "test"]),
     )
-    splits.write_text("image_path,split\na,train\nb,train\nc,val\nd,test\n", encoding="utf-8")
+    splits.write_text(
+        "image_path,split\na,train\nb,train\nc,val\nd,test\n", encoding="utf-8"
+    )
     output = tmp_path / "experiment"
-    config = ActiveTrainingConfig(epochs=1, batch_size=1, hidden_dim=8, max_steps=1, device="cpu")
+    config = ActiveTrainingConfig(
+        epochs=1, batch_size=1, hidden_dim=8, max_steps=1, device="cpu"
+    )
     paused = train_active_model(dataset, splits, output, config)
     assert paused["state"] == "paused"
     summary_path = output / "training_summary.json"
@@ -1200,7 +1214,9 @@ def test_resume_generation_admission_survives_stale_sidecar(
         with pytest.raises(ActiveTrainingError, match="failed training run"):
             train_active_model(dataset, splits, output, resumed_config, resume=True)
     else:
-        resumed = train_active_model(dataset, splits, output, resumed_config, resume=True)
+        resumed = train_active_model(
+            dataset, splits, output, resumed_config, resume=True
+        )
         assert resumed["state"] == "completed"
         assert resumed["run_id"] == paused["run_id"]
         assert resumed["global_step"] == 2
@@ -3704,7 +3720,9 @@ def test_resume_rejects_reused_candidate_whose_training_provenance_drifted(
     run_dir = tmp_path / "data" / "processed" / "modeling_autoresearch" / run_name
     records = [
         json.loads(line)
-        for line in (run_dir / "experiments.jsonl").read_text(encoding="utf-8").splitlines()
+        for line in (run_dir / "experiments.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
         if line.strip()
     ]
     newest = {rec["exp_id"]: rec for rec in records}
@@ -3774,7 +3792,9 @@ def test_dry_run_publishes_runnable_execution_command(
     run_dir = tmp_path / "data" / "processed" / "modeling_autoresearch" / run_name
     planned = [
         json.loads(line)
-        for line in (run_dir / "experiments.jsonl").read_text(encoding="utf-8").splitlines()
+        for line in (run_dir / "experiments.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
         if line.strip()
     ]
     commands = {rec["command"] for rec in planned}
@@ -3818,7 +3838,9 @@ def test_dry_run_without_thresholds_publishes_no_command(
     run_dir = tmp_path / "data" / "processed" / "modeling_autoresearch" / run_name
     (planned,) = [
         json.loads(line)
-        for line in (run_dir / "experiments.jsonl").read_text(encoding="utf-8").splitlines()
+        for line in (run_dir / "experiments.jsonl")
+        .read_text(encoding="utf-8")
+        .splitlines()
         if line.strip()
     ]
     assert planned["command"] is None
@@ -4176,7 +4198,7 @@ def test_human_finetune_orchestrator_no_validation_improvement(
     def _mock_train(dataset_path, split_csv, output_dir, config, resume):
         train_calls.append(output_dir.name)
         ckpt = output_dir / "candidate_model.pt"
-        ckpt.write_bytes(f"ckpt_{output_dir.name}".encode("utf-8"))
+        ckpt.write_bytes(f"ckpt_{output_dir.name}".encode())
         return {
             "state": "completed",
             "candidate_checkpoint": str(ckpt),
@@ -5238,7 +5260,9 @@ def test_human_finetune_resume_rejects_tampered_prepared_dataset(
     assert len(val_calls) == 5
 
 
-def _regression_export(tmp_path: Path, *, paths: list[str], splits: list[str] | None = None) -> Path:
+def _regression_export(
+    tmp_path: Path, *, paths: list[str], splits: list[str] | None = None
+) -> Path:
     import numpy as np
 
     rows = len(paths)
@@ -5264,16 +5288,22 @@ def test_baseline_excludes_benchmark_and_geographic_heldout_rows(
     from scripts.modeling.regression_split import holdout_population_mask
 
     names = ["test", "train2", "val", "train1", "geo_val", "extra"]
-    paths = [f"images/satellite/z14/region/{10 * (i + 1)}_{10 * (i + 1)}.png" for i in range(len(names))]
+    paths = [
+        f"images/satellite/z14/region/{10 * (i + 1)}_{10 * (i + 1)}.png"
+        for i in range(len(names))
+    ]
     tile = dict(zip(names, paths, strict=True))
     dataset = _regression_export(
         tmp_path,
         paths=paths,
-        splits=["test", "train", "val", "train", "val", "train"] if embedded_splits else None,
+        splits=["test", "train", "val", "train", "val", "train"]
+        if embedded_splits
+        else None,
     )
     labels = tmp_path / "labels.csv"
     labels.write_text(
-        "image_path,scenic_score\n" + "".join(f"{path},9\n" for path in paths), encoding="utf-8"
+        "image_path,scenic_score\n" + "".join(f"{path},9\n" for path in paths),
+        encoding="utf-8",
     )
     benchmark = tmp_path / "benchmark.csv"
     benchmark.write_text(
@@ -5287,16 +5317,23 @@ def test_baseline_excludes_benchmark_and_geographic_heldout_rows(
     # An explicit conflicting assignment cannot quietly turn a heldout row
     # into a training row when the export and benchmark disagree.
     if embedded_splits:
-        benchmark.write_text(f"image_path,split\n{tile['train1']},test\n", encoding="utf-8")
+        benchmark.write_text(
+            f"image_path,split\n{tile['train1']},test\n", encoding="utf-8"
+        )
         with pytest.raises(ValueError, match="conflicts"):
             holdout_population_mask(dataset, labels, benchmark, holdout_buffer_tiles=1)
 
 
-def test_regression_benchmark_joins_features_by_identity_and_human_targets(tmp_path: Path) -> None:
+def test_regression_benchmark_joins_features_by_identity_and_human_targets(
+    tmp_path: Path,
+) -> None:
     import torch
 
-    from scripts.modeling.compare_regression_on_benchmark import benchmark_dataset, _evaluate
     from scenicdriver.scenic_scorer.regression import ScenicRegressionModel
+    from scripts.modeling.compare_regression_on_benchmark import (
+        _evaluate,
+        benchmark_dataset,
+    )
 
     dataset = _regression_export(tmp_path, paths=["second", "training", "first"])
     labels = tmp_path / "labels.csv"
@@ -5305,7 +5342,9 @@ def test_regression_benchmark_joins_features_by_identity_and_human_targets(tmp_p
         encoding="utf-8",
     )
     benchmark = tmp_path / "benchmark.csv"
-    benchmark.write_text("image_path,split\nfirst,test\nsecond,test\ntraining,train\n", encoding="utf-8")
+    benchmark.write_text(
+        "image_path,split\nfirst,test\nsecond,test\ntraining,train\n", encoding="utf-8"
+    )
     population = benchmark_dataset(dataset, labels, benchmark)
     assert [population[i][0].item() for i in range(2)] == [2, 0]
     assert [population[i][3].item() for i in range(2)] == [2, 8]
@@ -5314,7 +5353,9 @@ def test_regression_benchmark_joins_features_by_identity_and_human_targets(tmp_p
         for parameter in model.parameters():
             parameter.zero_()
     model.eval()
-    metrics = _evaluate(model, torch.utils.data.DataLoader(population, batch_size=1), "cpu")
+    metrics = _evaluate(
+        model, torch.utils.data.DataLoader(population, batch_size=1), "cpu"
+    )
     assert metrics == {"samples": 2, "mae": 3.0, "rmse": 3.0, "corr": 0.0}
 
 
@@ -5334,7 +5375,9 @@ def test_regression_benchmark_rejects_untrustworthy_population(
 
     from scripts.modeling.compare_regression_on_benchmark import benchmark_dataset
 
-    paths = ["first", "first"] if defect == "duplicate_identity" else ["first", "second"]
+    paths = (
+        ["first", "first"] if defect == "duplicate_identity" else ["first", "second"]
+    )
     dataset = _regression_export(tmp_path, paths=paths)
     if defect == "missing_identity":
         with np.load(dataset, allow_pickle=False) as data:

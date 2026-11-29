@@ -1,4 +1,4 @@
-"""Export regression predictions over a full feature pool to a heuristic run.
+r"""Export regression predictions over a full feature pool to a heuristic run.
 
 Creates a standard ``data/processed/heuristic_runs/<run_name>/`` run containing
 ``labels.csv``, ``run.json`` and ``report/report.json`` from:
@@ -20,6 +20,17 @@ metadata row positions; each selected row's ``embedding_row_index`` must match
 its dense feature-array position. Sparse original indices are allowed. Output is
 published atomically via a sibling temporary directory, and pre-existing run
 directories are rejected so a failure can never leave a partially written run.
+
+Usage:
+    uv run python scripts/modeling/export_prediction_heatmap.py \
+        --dataset <dataset> \
+        --expected-dataset-sha256 <expected-dataset-sha256> \
+        --metadata-csv <metadata-csv> \
+        --expected-metadata-sha256 <expected-metadata-sha256> \
+        --checkpoint <checkpoint> \
+        --expected-checkpoint-sha256 <expected-checkpoint-sha256> \
+        --run-name <run-name> \
+        --identity-manifest <identity-manifest>
 """
 
 from __future__ import annotations
@@ -33,24 +44,19 @@ import re
 import shutil
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.heuristics.report import build_report  # noqa: E402
-from scenicdriver.scenic_scorer.active_evaluation import (  # noqa: E402
+from scenicdriver.heuristics.report import build_report
+from scenicdriver.scenic_scorer.active_evaluation import (
     file_sha256,
     load_model_checkpoint,
     predict_dataset,
 )
-from scenicdriver.scenic_scorer.regression import resolve_device  # noqa: E402
+from scenicdriver.scenic_scorer.regression import resolve_device
 
 IMAGE_PATH_RE = re.compile(r"^images/satellite/z(\d+)/([^/]+)/(\d+)_(\d+)\.png$")
 
@@ -211,7 +217,9 @@ def _load_feature_pool(dataset_path: Path) -> dict[str, Any]:
 
     ri = row_indices.astype(np.int64, copy=False)
     if np.any(ri < 0) or len(np.unique(ri)) != n:
-        raise ValueError("row_indices must contain unique non-negative original-row indices")
+        raise ValueError(
+            "row_indices must contain unique non-negative original-row indices"
+        )
     return {
         "embeddings": embeddings,
         "terrain": terrain,
@@ -239,10 +247,14 @@ def _parse_float_field(row: dict[str, str], name: str, path: Path) -> float:
         ) from None
 
 
-def _load_metadata(metadata_path: Path, row_indices: np.ndarray) -> list[dict[str, Any]]:
+def _load_metadata(
+    metadata_path: Path, row_indices: np.ndarray
+) -> list[dict[str, Any]]:
     """Select original metadata rows and verify their dense feature positions."""
     n = len(row_indices)
-    feature_positions = {int(original): feature for feature, original in enumerate(row_indices)}
+    feature_positions = {
+        int(original): feature for feature, original in enumerate(row_indices)
+    }
     rows_by_index: dict[int, dict[str, Any]] = {}
     with open(metadata_path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
@@ -775,7 +787,7 @@ def export_heatmap_run(
         )
         run_record = {
             "run_name": run_name,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "labels_path": str(labels_final),
             "raw_labels_path": None,
             "report_dir": str(report_final),

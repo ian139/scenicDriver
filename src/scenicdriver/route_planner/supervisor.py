@@ -47,11 +47,8 @@ On non-POSIX systems the supervisor refuses to start, because neither
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
 import math
 import multiprocessing
-from multiprocessing.context import ForkContext
-from multiprocessing.process import BaseProcess
 import os
 import pickle
 import select
@@ -62,7 +59,11 @@ import sys
 import threading
 import time
 import traceback
-from typing import Any, Callable
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from multiprocessing.context import ForkContext
+from multiprocessing.process import BaseProcess
+from typing import Any
 
 from .cancellation import (
     CancelToken,
@@ -71,7 +72,6 @@ from .cancellation import (
     RoutingTimeout,
     SharedCancelFlag,
 )
-
 
 _PRELOAD_MARKER: Any = None
 
@@ -270,7 +270,9 @@ def _guard_worker(control: socket.socket, worker_pid: int, wakeup_fd: int) -> No
             break
     try:
         control.sendall(
-            _GUARDIAN_STATUS.pack(_STATUS_WORKER_EXIT, os.waitstatus_to_exitcode(status))
+            _GUARDIAN_STATUS.pack(
+                _STATUS_WORKER_EXIT, os.waitstatus_to_exitcode(status)
+            )
         )
     except OSError:
         pass
@@ -410,7 +412,9 @@ class _GuardedWorker:
     def is_alive(self) -> bool:
         """Whether the worker may still run (its exit is unreported)."""
         self._read_status(0.0)
-        return self.exitcode is None and not self._detached and self._guardian.is_alive()
+        return (
+            self.exitcode is None and not self._detached and self._guardian.is_alive()
+        )
 
     def _signal_guardian(self, signum: int) -> None:
         # Unjoined child: its PID cannot be reused while is_alive() is true.
@@ -635,7 +639,9 @@ class _FramedChannel:
             if self._receive_some():
                 continue
             try:
-                select.select([self._sock], [], [], None if limit is None else limit - now)
+                select.select(
+                    [self._sock], [], [], None if limit is None else limit - now
+                )
             except (OSError, ValueError) as exc:
                 raise _ChannelBroken(f"receive failed: {exc!r}") from exc
 
@@ -680,9 +686,7 @@ class _FramedChannel:
         return payload
 
 
-def _send_result(
-    channel: _FramedChannel, result: _WorkerResult | _JobResult
-) -> None:
+def _send_result(channel: _FramedChannel, result: _WorkerResult | _JobResult) -> None:
     """Send ``result``; if it cannot be framed, send a job-scoped error instead."""
     try:
         channel.send(result)
@@ -852,7 +856,11 @@ class _WorkerHandle:
 
     def shutdown(self) -> None:
         """Politely stop the worker, then reap it."""
-        if self._channel is not None and self._proc is not None and self._proc.is_alive():
+        if (
+            self._channel is not None
+            and self._proc is not None
+            and self._proc.is_alive()
+        ):
             try:
                 self._channel.send(_Stop(), deadline_at=time.monotonic() + 0.5)
             except _ChannelBroken:
@@ -958,7 +966,9 @@ class _WorkerHandle:
                 continue
             except _FrameDecodeError as exc:
                 return self._dispose_failure(
-                    deadline_at, f"worker result could not be decoded: {exc}", worker_pid
+                    deadline_at,
+                    f"worker result could not be decoded: {exc}",
+                    worker_pid,
                 )
             except _ChannelBroken as exc:
                 return self._dispose_failure(
@@ -982,14 +992,18 @@ class _WorkerHandle:
                 RoutingCancelled("routing request was cancelled"), worker_pid
             )
         if worker_result.error is None:
-            return _JobResult(value=worker_result.value, worker_pid=worker_result.worker_pid)
+            return _JobResult(
+                value=worker_result.value, worker_pid=worker_result.worker_pid
+            )
 
         # Cancellation and timeout from the worker dispose the child; other
         # exceptions keep it alive and travel on in their original envelope.
         error = _reconstruct_error(worker_result.error)
         if isinstance(error, (RoutingCancelled, RoutingTimeout)):
             return self._dispose(error, worker_result.worker_pid)
-        return _JobResult(error=worker_result.error, worker_pid=worker_result.worker_pid)
+        return _JobResult(
+            error=worker_result.error, worker_pid=worker_result.worker_pid
+        )
 
 
 def _supervisor_entry(
@@ -1030,7 +1044,9 @@ def _supervisor_entry(
                 channel.send(
                     _JobResult(
                         error=_serialize_error(
-                            SupervisorError(f"supervisor could not decode the job: {exc}")
+                            SupervisorError(
+                                f"supervisor could not decode the job: {exc}"
+                            )
                         )
                     )
                 )
@@ -1050,7 +1066,9 @@ def _supervisor_entry(
                 worker.kill()
                 result = _JobResult(
                     error=_serialize_error(
-                        SupervisorError(f"supervisor failed while running the job: {exc!r}")
+                        SupervisorError(
+                            f"supervisor failed while running the job: {exc!r}"
+                        )
                     )
                 )
             _send_result(channel, result)
@@ -1121,7 +1139,7 @@ class PreloadedRouteSupervisor:
         default_deadline_seconds: float | None = 60.0,
         default_grace_seconds: float = 2.0,
         start_timeout: float = 30.0,
-    ) -> "PreloadedRouteSupervisor":
+    ) -> PreloadedRouteSupervisor:
         """Fork a long-lived supervisor process that inherits preload state."""
         if not _is_posix():
             raise SupervisorError(
@@ -1148,9 +1166,13 @@ class PreloadedRouteSupervisor:
             try:
                 ready = channel.recv(timeout=start_timeout)
             except _FrameTimeout as exc:
-                raise SupervisorError("supervisor process did not become ready") from exc
+                raise SupervisorError(
+                    "supervisor process did not become ready"
+                ) from exc
             except (_ChannelBroken, _FrameDecodeError) as exc:
-                raise SupervisorError("supervisor process failed during startup") from exc
+                raise SupervisorError(
+                    "supervisor process failed during startup"
+                ) from exc
             if not isinstance(ready, _Ready):
                 raise SupervisorError(
                     f"supervisor sent unexpected ready message: {ready!r}"
@@ -1195,7 +1217,11 @@ class PreloadedRouteSupervisor:
         """
         while True:
             remaining = deadline.remaining_seconds()
-            wait = _POLL_SLICE_SECONDS if remaining is None else min(_POLL_SLICE_SECONDS, remaining)
+            wait = (
+                _POLL_SLICE_SECONDS
+                if remaining is None
+                else min(_POLL_SLICE_SECONDS, remaining)
+            )
             if self._slot.acquire(timeout=wait):
                 break
         try:
@@ -1227,13 +1253,19 @@ class PreloadedRouteSupervisor:
             if stop_at is not None and now >= stop_at:
                 self._abandon()
                 raise SupervisorError("supervisor did not respond before its deadline")
-            wait = _POLL_SLICE_SECONDS if stop_at is None else min(_POLL_SLICE_SECONDS, stop_at - now)
+            wait = (
+                _POLL_SLICE_SECONDS
+                if stop_at is None
+                else min(_POLL_SLICE_SECONDS, stop_at - now)
+            )
             try:
                 return self._channel.recv(timeout=wait)
             except _FrameTimeout:
                 continue
             except _FrameDecodeError as exc:
-                raise SupervisorError(f"supervisor reply could not be decoded: {exc}") from exc
+                raise SupervisorError(
+                    f"supervisor reply could not be decoded: {exc}"
+                ) from exc
             except _ChannelBroken as exc:
                 self._abandon()
                 raise SupervisorError("supervisor process closed unexpectedly") from exc
@@ -1244,8 +1276,12 @@ class PreloadedRouteSupervisor:
             self._channel.send(_DiscardWorker())
         except _ChannelBroken as exc:
             self._abandon()
-            raise SupervisorError("supervisor process closed while discarding worker") from exc
-        response = self._recv_bounded(time.monotonic() + _SUPERVISOR_RESPONSE_MARGIN_SECONDS)
+            raise SupervisorError(
+                "supervisor process closed while discarding worker"
+            ) from exc
+        response = self._recv_bounded(
+            time.monotonic() + _SUPERVISOR_RESPONSE_MARGIN_SECONDS
+        )
         if not isinstance(response, _Discarded):
             raise SupervisorError(
                 f"unexpected discard response from supervisor: {response!r}"
@@ -1373,7 +1409,7 @@ class PreloadedRouteSupervisor:
             self._process.join(timeout=timeout)
         _force_stop_supervisor(self._process)
 
-    def __enter__(self) -> "PreloadedRouteSupervisor":
+    def __enter__(self) -> PreloadedRouteSupervisor:
         return self
 
     def __exit__(self, *args: object) -> None:

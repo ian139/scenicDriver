@@ -1,4 +1,4 @@
-"""
+r"""
 Evaluate a trained scenic regression baseline checkpoint on an exported .npz dataset.
 
 Validation membership is not guessed here: the run is first admitted through
@@ -7,32 +7,51 @@ artifact, dataset, labels CSV, benchmark split CSV and classifier checkpoint
 match the content digests bound by the training run manifest (and that the
 classifier's preprocessing identity matches), then reproduces exactly the
 trained model's geographic validation membership through the shared derivation.
+
+Usage:
+    uv run python scripts/modeling/evaluate_regression_baseline.py \
+        --dataset <dataset> \
+        --checkpoint <checkpoint> \
+        --split-artifact <split-artifact> \
+        --run-manifest <run-manifest> \
+        --labels-csv <labels-csv> \
+        --benchmark-split-csv <benchmark-split-csv> \
+        --classifier-checkpoint <classifier-checkpoint>
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 import torch
 
-import sys
+from scenicdriver.scenic_scorer.regression import (
+    ScenicRegressionModel,
+    ScenicScoreDataset,
+    resolve_device,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.scenic_scorer.regression import ScenicRegressionModel, ScenicScoreDataset, resolve_device  # noqa: E402
+if str(PROJECT_ROOT) not in sys.path:  # repo root hosts the `scripts` package
+    sys.path.insert(0, str(PROJECT_ROOT))
 from scripts.modeling.regression_split import load_validation_membership  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Evaluate scenic regression baseline")
-    parser.add_argument("--dataset", type=Path, required=True, help="Path to exported .npz dataset")
-    parser.add_argument("--checkpoint", type=Path, required=True, help="Path to trained baseline checkpoint")
+    parser.add_argument(
+        "--dataset", type=Path, required=True, help="Path to exported .npz dataset"
+    )
+    parser.add_argument(
+        "--checkpoint",
+        type=Path,
+        required=True,
+        help="Path to trained baseline checkpoint",
+    )
     parser.add_argument(
         "--split-artifact",
         type=Path,
@@ -45,9 +64,17 @@ def parse_args() -> argparse.Namespace:
         required=True,
         help="Training run manifest binding every run input and output by content digest",
     )
-    parser.add_argument("--labels-csv", type=Path, required=True, help="Labels CSV bound by the run manifest")
     parser.add_argument(
-        "--benchmark-split-csv", type=Path, required=True, help="Benchmark split CSV bound by the run manifest"
+        "--labels-csv",
+        type=Path,
+        required=True,
+        help="Labels CSV bound by the run manifest",
+    )
+    parser.add_argument(
+        "--benchmark-split-csv",
+        type=Path,
+        required=True,
+        help="Benchmark split CSV bound by the run manifest",
     )
     parser.add_argument(
         "--classifier-checkpoint",
@@ -56,8 +83,15 @@ def parse_args() -> argparse.Namespace:
         help="Classifier checkpoint bound by the run manifest",
     )
     parser.add_argument("--batch-size", type=int, default=256)
-    parser.add_argument("--device", choices=["auto", "cpu", "cuda", "mps"], default="auto")
-    parser.add_argument("--metrics-json", type=Path, default=None, help="Optional output metrics json path")
+    parser.add_argument(
+        "--device", choices=["auto", "cpu", "cuda", "mps"], default="auto"
+    )
+    parser.add_argument(
+        "--metrics-json",
+        type=Path,
+        default=None,
+        help="Optional output metrics json path",
+    )
     return parser.parse_args()
 
 
@@ -84,7 +118,9 @@ def main() -> None:
     )
     ds = ScenicScoreDataset(args.dataset)
     val_ds = torch.utils.data.Subset(ds, membership.val_dataset_indices.tolist())
-    val_loader = torch.utils.data.DataLoader(val_ds, batch_size=args.batch_size, shuffle=False, num_workers=0)
+    val_loader = torch.utils.data.DataLoader(
+        val_ds, batch_size=args.batch_size, shuffle=False, num_workers=0
+    )
 
     ckpt = torch.load(args.checkpoint, map_location=device)
     model = ScenicRegressionModel(

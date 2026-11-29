@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from PIL import Image
+
 from scenicdriver.active_learning.common import sha256_file
 from scenicdriver.active_learning.finalize import finalize_stage1
 from scenicdriver.active_learning.scoring import (
@@ -51,7 +52,10 @@ def _worker_transform(image: Image.Image) -> np.ndarray:
 
 
 def _worker_terrain(
-    _terrain: Image.Image, _satellite: Image.Image, *, valid_mask: np.ndarray,
+    _terrain: Image.Image,
+    _satellite: Image.Image,
+    *,
+    valid_mask: np.ndarray,
     pixel_spacing_m: float,
 ) -> dict[str, object]:
     """Top-level, picklable terrain feature function for spawn workers."""
@@ -100,7 +104,10 @@ def _dependencies(counters: dict[str, int]) -> ScoringDependencies:
         return np.asarray(image, dtype=np.float32).transpose(2, 0, 1) / 255.0
 
     def terrain(
-        _terrain: Image.Image, _satellite: Image.Image, *, valid_mask: np.ndarray,
+        _terrain: Image.Image,
+        _satellite: Image.Image,
+        *,
+        valid_mask: np.ndarray,
         pixel_spacing_m: float,
     ) -> dict[str, object]:
         return {
@@ -223,7 +230,8 @@ def test_injected_same_class_state_changes_invalidate_cache(tmp_path, changed_mo
     assert changed["counts"]["scored_rows"] == 1
     assert pd.read_csv(root / "candidate_pool.csv").iloc[0]["model_prediction"] == 2
     identity_key = (
-        "classifier_checkpoint_sha256" if changed_model == "classifier"
+        "classifier_checkpoint_sha256"
+        if changed_model == "classifier"
         else "regression_checkpoint_sha256"
     )
     assert changed["models"][identity_key] != first["models"][identity_key]
@@ -234,11 +242,12 @@ def test_opaque_injected_models_require_content_identity(tmp_path):
     deps.classifier_predictor = None
     deps.classifier_hash = None
     deps.classifier = object()
-    with pytest.raises(ValueError, match="classifier requires a content hash or state_dict"):
+    with pytest.raises(
+        ValueError, match="classifier requires a content hash or state_dict"
+    ):
         score_tile_manifest(
             _manifest(tmp_path).iloc[:1], run_root=tmp_path / "run", dependencies=deps
         )
-
 
 
 def test_scoring_defaults_and_dry_run_create_no_artifacts(tmp_path: Path) -> None:
@@ -461,7 +470,10 @@ def test_scorer_flushes_pending_images_at_batch_size(tmp_path: Path) -> None:
         return np.asarray(image, dtype=np.float32).transpose(2, 0, 1) / 255.0
 
     def terrain(
-        _terrain: Image.Image, _satellite: Image.Image, *, valid_mask: np.ndarray,
+        _terrain: Image.Image,
+        _satellite: Image.Image,
+        *,
+        valid_mask: np.ndarray,
         pixel_spacing_m: float,
     ) -> dict[str, object]:
         return {
@@ -622,6 +634,7 @@ def test_scoring_rejects_invalid_run_names(tmp_path: Path) -> None:
 
 def test_validate_canonical_regression_checkpoint(tmp_path: Path) -> None:
     import torch
+
     from scenicdriver.active_learning.scoring import _validate_regression_checkpoint
     from scenicdriver.scenic_scorer.regression import ScenicRegressionModel
 
@@ -676,7 +689,9 @@ def test_validate_canonical_regression_checkpoint(tmp_path: Path) -> None:
 def test_resolve_active_regression_checkpoint_sha256_read_only_validation(
     tmp_path: Path,
 ) -> None:
-    from scenicdriver.active_learning.scoring import resolve_active_regression_checkpoint
+    from scenicdriver.active_learning.scoring import (
+        resolve_active_regression_checkpoint,
+    )
 
     ckpt = tmp_path / "model.pt"
     ckpt.write_bytes(b"dummy_checkpoint_data")
@@ -706,6 +721,7 @@ def test_resolve_active_regression_checkpoint_sha256_read_only_validation(
     with pytest.raises(ValueError, match="sha256 mismatch"):
         resolve_active_regression_checkpoint(registry_file)
 
+
 @pytest.mark.parametrize("with_hash", [False, True])
 def test_registry_relative_checkpoint_wins_over_cwd(tmp_path, monkeypatch, with_hash):
     published = tmp_path / "published"
@@ -724,7 +740,6 @@ def test_registry_relative_checkpoint_wins_over_cwd(tmp_path, monkeypatch, with_
     registry.write_text(json.dumps({"active": active}), encoding="utf-8")
     monkeypatch.chdir(cwd)
     assert resolve_active_regression_checkpoint(registry) == checkpoint
-
 
 
 def test_water_scoring_classification_fresh_and_cache_hit(
@@ -794,7 +809,10 @@ def test_water_scoring_classification_fresh_and_cache_hit(
     counters = {"classifier": 0, "regression": 0}
 
     def terrain_fn(
-        _terrain: Image.Image, satellite: Image.Image, *, valid_mask: np.ndarray,
+        _terrain: Image.Image,
+        satellite: Image.Image,
+        *,
+        valid_mask: np.ndarray,
         pixel_spacing_m: float,
     ) -> dict[str, object]:
         # Custom terrain function providing a 0.60 sea-level proxy for item 2.
@@ -1026,7 +1044,9 @@ def test_water_geometry_counts_canonical_black_sea_with_sparse_land():
     land = np.zeros((10, 10), dtype=bool)
     land[0, 0] = True
     satellite[0, 0] = [40, 120, 70]
-    assert compute_satellite_water_fraction(satellite, land_mask=land) == pytest.approx(0.99)
+    assert compute_satellite_water_fraction(satellite, land_mask=land) == pytest.approx(
+        0.99
+    )
     land[:] = False
     assert compute_satellite_water_fraction(satellite, land_mask=land) == 1.0
 
@@ -1040,10 +1060,13 @@ def test_flat_blue_water_with_clouds_retains_local_water_detection():
     assert compute_satellite_water_fraction(satellite) == pytest.approx(0.84, abs=0.03)
 
 
-@pytest.mark.parametrize("mask,error", [
-    (np.ones((2, 2), dtype=np.uint8), TypeError),
-    (np.ones((1, 2), dtype=bool), ValueError),
-])
+@pytest.mark.parametrize(
+    "mask,error",
+    [
+        (np.ones((2, 2), dtype=np.uint8), TypeError),
+        (np.ones((1, 2), dtype=bool), ValueError),
+    ],
+)
 def test_water_rejects_invalid_land_masks(mask, error):
     from scenicdriver.active_learning.water import compute_satellite_water_fraction
 
@@ -1062,7 +1085,9 @@ def test_scoring_passes_tile_ground_spacing_and_requires_tile_xy(tmp_path):
 
     def spy(terrain, satellite, *, valid_mask, pixel_spacing_m):
         spacings.append(pixel_spacing_m)
-        return fake(terrain, satellite, valid_mask=valid_mask, pixel_spacing_m=pixel_spacing_m)
+        return fake(
+            terrain, satellite, valid_mask=valid_mask, pixel_spacing_m=pixel_spacing_m
+        )
 
     deps.terrain_feature_fn = spy
     result = score_tile_manifest(manifest, run_root=tmp_path / "run", dependencies=deps)
@@ -1102,8 +1127,14 @@ def test_labeler_and_scorer_share_one_water_component(tmp_path, monkeypatch):
     from scenicdriver.heuristics import labeler
     from scenicdriver.terrain.features import compute_terrain_features
 
-    assert labeler.compute_satellite_water_fraction is water.compute_satellite_water_fraction
-    assert scoring.compute_satellite_water_fraction is water.compute_satellite_water_fraction
+    assert (
+        labeler.compute_satellite_water_fraction
+        is water.compute_satellite_water_fraction
+    )
+    assert (
+        scoring.compute_satellite_water_fraction
+        is water.compute_satellite_water_fraction
+    )
     assert labeler.weak_score_water_components is water.weak_score_water_components
     assert scoring.weak_score_water_components is water.weak_score_water_components
 
@@ -1117,48 +1148,73 @@ def test_labeler_and_scorer_share_one_water_component(tmp_path, monkeypatch):
         satellite, terrain = _water_case(name)
         Image.fromarray(satellite).save(sat_dir / f"{100 + offset}_200.png")
         Image.fromarray(terrain).save(terr_dir / f"{100 + offset}_200.png")
-        rows.append({
-            "image_path": f"images/satellite/z14/{100 + offset}_200.png",
-            "provider": "mapbox_v1", "region": "fixture",
-            "z": 14, "x": 100 + offset, "y": 200, "lat": 40.0, "lon": -70.0,
-            "satellite_path": str(sat_dir / f"{100 + offset}_200.png"),
-            "terrain_path": str(terr_dir / f"{100 + offset}_200.png"),
-            "satellite_present": True, "terrain_present": True,
-        })
+        rows.append(
+            {
+                "image_path": f"images/satellite/z14/{100 + offset}_200.png",
+                "provider": "mapbox_v1",
+                "region": "fixture",
+                "z": 14,
+                "x": 100 + offset,
+                "y": 200,
+                "lat": 40.0,
+                "lon": -70.0,
+                "satellite_path": str(sat_dir / f"{100 + offset}_200.png"),
+                "terrain_path": str(terr_dir / f"{100 + offset}_200.png"),
+                "satellite_present": True,
+                "terrain_present": True,
+            }
+        )
 
     _, tiles, _ = labeler.run_heuristic_labeling(
-        satellite_dir=sat_dir, terrain_dir=terr_dir, raw_dir=raw, max_tiles=None,
-        use_classifier=False, classifier_best_ckpt=tmp_path / "missing.pt",
-        default_lat=0.0, default_lon=0.0, seed=0, device="cpu",
+        satellite_dir=sat_dir,
+        terrain_dir=terr_dir,
+        raw_dir=raw,
+        max_tiles=None,
+        use_classifier=False,
+        classifier_best_ckpt=tmp_path / "missing.pt",
+        default_lat=0.0,
+        default_lon=0.0,
+        seed=0,
+        device="cpu",
     )
     deps = _dependencies({"classifier": 0, "regression": 0})
     deps.terrain_feature_fn = compute_terrain_features
     deps.terrain_feature_identity = None
-    score_tile_manifest(pd.DataFrame(rows), run_root=tmp_path / "run", dependencies=deps)
+    score_tile_manifest(
+        pd.DataFrame(rows), run_root=tmp_path / "run", dependencies=deps
+    )
     pool = pd.read_csv(tmp_path / "run" / "candidate_pool.csv")
 
     by_x = {tile["x"]: tile for tile in tiles}
     for offset, (name, expected) in enumerate(_WATER_CASES.items()):
         tile = by_x[100 + offset]
-        assert tile["water_fraction"] == pytest.approx(pool.loc[offset, "water_fraction"]), name
+        assert tile["water_fraction"] == pytest.approx(
+            pool.loc[offset, "water_fraction"]
+        ), name
         if expected is not None:
             assert tile["water_fraction"] == pytest.approx(expected), name
         # Labeler weak score equals the scorer's heuristic for identical inputs.
         components = scoring._heuristic_components(
             tile["class_score"],
             {
-                "relief": tile["relief"], "roughness": tile["roughness"],
-                "slope_mean": tile["slope_mean"], "water_proximity": tile["water_proxy"],
+                "relief": tile["relief"],
+                "roughness": tile["roughness"],
+                "slope_mean": tile["slope_mean"],
+                "water_proximity": tile["water_proxy"],
                 "vegetation_density": tile["veg_proxy"],
             },
             {"water_fraction": tile["water_fraction"]},
         )
-        assert tile["scenic_score"] == pytest.approx(components["heuristic_score"]), name
+        assert tile["scenic_score"] == pytest.approx(components["heuristic_score"]), (
+            name
+        )
     # Local texture keeps the smooth water half despite textured land.
     assert 0.4 <= by_x[100]["water_fraction"] <= 0.6
 
 
-def test_labeler_run_metadata_records_water_and_terrain_contracts(tmp_path, monkeypatch):
+def test_labeler_run_metadata_records_water_and_terrain_contracts(
+    tmp_path, monkeypatch
+):
     from scenicdriver.active_learning.scoring import TERRAIN_FEATURE_CONTRACT
     from scenicdriver.active_learning.water import WATER_METRIC
     from scenicdriver.heuristics import labeler
@@ -1172,9 +1228,14 @@ def test_labeler_run_metadata_records_water_and_terrain_contracts(tmp_path, monk
     Image.fromarray(satellite).save(sat_dir / "19073_24793.png")
     Image.fromarray(terrain).save(terr_dir / "19073_24793.png")
     kwargs = dict(
-        raw_dir=raw, max_tiles=None, use_classifier=False,
-        classifier_best_ckpt=tmp_path / "missing.pt", default_lat=0.0, default_lon=0.0,
-        seed=0, device="cpu",
+        raw_dir=raw,
+        max_tiles=None,
+        use_classifier=False,
+        classifier_best_ckpt=tmp_path / "missing.pt",
+        default_lat=0.0,
+        default_lon=0.0,
+        seed=0,
+        device="cpu",
     )
     _, _, run_info = labeler.run_heuristic_labeling(
         satellite_dir=sat_dir, terrain_dir=terr_dir, **kwargs
@@ -1196,7 +1257,9 @@ def test_labeler_run_metadata_records_water_and_terrain_contracts(tmp_path, monk
 
 
 @pytest.mark.parametrize("provider", [None, "", "  ", "mapbox_v1"])
-def test_scoring_coast_requires_attribution_and_uses_land_only_features(tmp_path, provider):
+def test_scoring_coast_requires_attribution_and_uses_land_only_features(
+    tmp_path, provider
+):
     from scenicdriver.terrain.features import compute_terrain_features
 
     manifest = _manifest(tmp_path).iloc[:1].copy()
@@ -1242,18 +1305,28 @@ def test_scoring_coast_requires_attribution_and_uses_land_only_features(tmp_path
 
 
 def _acquisition_digest(value):
-    return hashlib.sha256(json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-        allow_nan=False,
-    ).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode()
+    ).hexdigest()
 
 
 def _bind_acquisition_identity(manifest):
-    from scenicdriver.data_pipeline.source_contracts import compute_acquisition_tile_identity
+    from scenicdriver.data_pipeline.source_contracts import (
+        compute_acquisition_tile_identity,
+    )
 
     row = manifest.iloc[0]
     manifest["acquisition_tile_identity_sha256"] = compute_acquisition_tile_identity(
-        z=int(row["z"]), x=int(row["x"]), y=int(row["y"]), region=row["region"],
+        z=int(row["z"]),
+        x=int(row["x"]),
+        y=int(row["y"]),
+        region=row["region"],
         target_grid_sha256=row["grid_sha256"],
         source_contract_sha256=row["source_contract_sha256"],
         preprocessing_contract_sha256=row["preprocessing_contract_sha256"],
@@ -1269,27 +1342,46 @@ def _acquisition_manifest(root):
     manifest["satellite_source"] = "naip-visualization"
     manifest["terrain_source"] = "usgs-3dep"
     preprocessing = {
-        "zoom": 14, "tile_width": 4, "tile_height": 4, "target_crs": "EPSG:3857",
-        "satellite_resampling": "nearest", "terrain_resampling": "cubic",
+        "zoom": 14,
+        "tile_width": 4,
+        "tile_height": 4,
+        "target_crs": "EPSG:3857",
+        "satellite_resampling": "nearest",
+        "terrain_resampling": "cubic",
     }
     contract = root / "source_contract.json"
     contract.write_text(json.dumps({"preprocessing": preprocessing}), encoding="utf-8")
     contract_hash = sha256_file(contract)
     preprocessing_hash = _acquisition_digest(preprocessing)
-    (root / "execution_plan.json").write_text(json.dumps({
-        "zoom": 14,
-        "grid_contract": {"tile_width": 4, "tile_height": 4, "crs": "EPSG:3857"},
-        "inputs": {"source_contract_path": str(contract)},
-        "hashes": {
-            "source_contract_sha256": contract_hash,
-            "preprocessing_contract_sha256": preprocessing_hash,
-        },
-    }), encoding="utf-8")
+    (root / "execution_plan.json").write_text(
+        json.dumps(
+            {
+                "zoom": 14,
+                "grid_contract": {
+                    "tile_width": 4,
+                    "tile_height": 4,
+                    "crs": "EPSG:3857",
+                },
+                "inputs": {"source_contract_path": str(contract)},
+                "hashes": {
+                    "source_contract_sha256": contract_hash,
+                    "preprocessing_contract_sha256": preprocessing_hash,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     row = manifest.iloc[0]
-    manifest["grid_sha256"] = _acquisition_digest({
-        "z": int(row["z"]), "x": int(row["x"]), "y": int(row["y"]),
-        "width": 4, "height": 4, "crs": "EPSG:3857",
-    })
+    manifest["grid_sha256"] = _acquisition_digest(
+        {
+            "z": int(row["z"]),
+            "x": int(row["x"]),
+            "y": int(row["y"]),
+            "width": 4,
+            "height": 4,
+            "crs": "EPSG:3857",
+        }
+    )
     manifest["source_contract_sha256"] = contract_hash
     manifest["preprocessing_contract_sha256"] = preprocessing_hash
     manifest["satellite_output_sha256"] = sha256_file(root / "sat-0.png")
@@ -1316,29 +1408,43 @@ def test_canonical_scoring_requires_acquisition_provenance(tmp_path):
 def test_canonical_scoring_accepts_matching_acquisition(tmp_path):
     manifest = _acquisition_manifest(tmp_path)
     result = score_tile_manifest(
-        manifest, run_root=tmp_path / "run",
+        manifest,
+        run_root=tmp_path / "run",
         dependencies=_dependencies({"classifier": 0, "regression": 0}),
     )
     assert result["counts"]["scored_rows"] == 1
     assert result["counts"]["error_rows"] == 0
     assert result["grid"] == {
-        "zoom": 14, "width": 4, "height": 4, "crs": "EPSG:3857", "has_coords": True,
+        "zoom": 14,
+        "width": 4,
+        "height": 4,
+        "crs": "EPSG:3857",
+        "has_coords": True,
     }
     assert result["preprocessing"]["satellite_resampling"] == "nearest"
     assert result["preprocessing"]["terrain_resampling"] == "cubic"
     assert result["preprocessing"]["resample_alg"] is None
 
 
-@pytest.mark.parametrize("field,value,error", [
-    ("z", 13, "acquisition_zoom_mismatch"),
-    ("grid_sha256", "a" * 64, "acquisition_grid_mismatch"),
-    ("width", 5, "acquisition_width_mismatch"),
-    ("height", 5, "acquisition_height_mismatch"),
-    ("crs", "EPSG:4326", "acquisition_crs_mismatch"),
-    ("satellite_resampling", "average", "acquisition_satellite_resampling_mismatch"),
-    ("terrain_resampling", "bilinear", "acquisition_terrain_resampling_mismatch"),
-])
-def test_acquisition_metadata_mismatch_cannot_reuse_cache(tmp_path, field, value, error):
+@pytest.mark.parametrize(
+    "field,value,error",
+    [
+        ("z", 13, "acquisition_zoom_mismatch"),
+        ("grid_sha256", "a" * 64, "acquisition_grid_mismatch"),
+        ("width", 5, "acquisition_width_mismatch"),
+        ("height", 5, "acquisition_height_mismatch"),
+        ("crs", "EPSG:4326", "acquisition_crs_mismatch"),
+        (
+            "satellite_resampling",
+            "average",
+            "acquisition_satellite_resampling_mismatch",
+        ),
+        ("terrain_resampling", "bilinear", "acquisition_terrain_resampling_mismatch"),
+    ],
+)
+def test_acquisition_metadata_mismatch_cannot_reuse_cache(
+    tmp_path, field, value, error
+):
     manifest = _acquisition_manifest(tmp_path)
     counters = {"classifier": 0, "regression": 0}
     deps = _dependencies(counters)
@@ -1362,7 +1468,9 @@ def test_acquisition_dimensions_are_verified_against_png_bytes(tmp_path):
     _bind_acquisition_identity(manifest)
     counters = {"classifier": 0, "regression": 0}
     result = score_tile_manifest(
-        manifest, run_root=tmp_path / "run", dependencies=_dependencies(counters),
+        manifest,
+        run_root=tmp_path / "run",
+        dependencies=_dependencies(counters),
     )
     assert result["counts"]["scored_rows"] == 0
     assert counters == {"classifier": 0, "regression": 0}
@@ -1384,7 +1492,9 @@ def test_acquisition_metadata_requires_hash_verified_contract(tmp_path, change):
         expected = "invalid_acquisition_metadata"
     counters = {"classifier": 0, "regression": 0}
     result = score_tile_manifest(
-        manifest, run_root=tmp_path / "run", dependencies=_dependencies(counters),
+        manifest,
+        run_root=tmp_path / "run",
+        dependencies=_dependencies(counters),
     )
     assert result["counts"]["scored_rows"] == 0
     assert counters == {"classifier": 0, "regression": 0}
@@ -1396,7 +1506,8 @@ def test_legacy_grid_reports_observed_size_and_unknown_resampling(tmp_path):
     manifest = _manifest(tmp_path).iloc[:1]
     manifest["z"] = 13
     result = score_tile_manifest(
-        manifest, run_root=tmp_path / "run",
+        manifest,
+        run_root=tmp_path / "run",
         dependencies=_dependencies({"classifier": 0, "regression": 0}),
     )
     assert result["counts"]["scored_rows"] == 1
@@ -1466,7 +1577,9 @@ def test_planner_coastal_inventory_counts_black_sea(tmp_path):
 
 
 @pytest.mark.parametrize("geometry", ["missing", "different_grid"])
-def test_planner_inventory_without_matching_geometry_remains_unknown(tmp_path, geometry):
+def test_planner_inventory_without_matching_geometry_remains_unknown(
+    tmp_path, geometry
+):
     from scripts.ingest.plan_active_learning_region import _assess_water_inventory
 
     satellite_path = tmp_path / "satellite.png"
@@ -1502,21 +1615,37 @@ def test_cache_identity_binds_checkpoint_transform_config(tmp_path: Path) -> Non
     def digest(preprocessing: PreprocessingContract) -> str:
         deps = ScoringDependencies(
             classifier_transform=lambda image: image,
-            classifier_preprocess_identity=classifier_preprocess_identity(preprocessing),
+            classifier_preprocess_identity=classifier_preprocess_identity(
+                preprocessing
+            ),
             device="cpu",
         )
         return _preprocessing_contract(deps)["pipeline_sha256"]
 
     resisc45 = PreprocessingContract.for_normalization("resisc45", class_names=names)
     baseline = digest(resisc45)
-    assert digest(PreprocessingContract.for_normalization("resisc45", class_names=names)) == baseline
-    assert digest(PreprocessingContract.for_normalization("imagenet", class_names=names)) != baseline
-    assert digest(
-        PreprocessingContract.for_normalization("resisc45", class_names=names, image_size=256)
-    ) != baseline
-    assert digest(
-        PreprocessingContract.for_normalization("resisc45", class_names=names[::-1])
-    ) != baseline
+    assert (
+        digest(PreprocessingContract.for_normalization("resisc45", class_names=names))
+        == baseline
+    )
+    assert (
+        digest(PreprocessingContract.for_normalization("imagenet", class_names=names))
+        != baseline
+    )
+    assert (
+        digest(
+            PreprocessingContract.for_normalization(
+                "resisc45", class_names=names, image_size=256
+            )
+        )
+        != baseline
+    )
+    assert (
+        digest(
+            PreprocessingContract.for_normalization("resisc45", class_names=names[::-1])
+        )
+        != baseline
+    )
 
 
 def test_cache_identity_requires_injected_preprocessor_identities() -> None:
@@ -1536,10 +1665,14 @@ def test_cache_identity_requires_injected_preprocessor_identities() -> None:
     default = _preprocessing_contract(ScoringDependencies(device="cpu"))
     assert json.loads(default["terrain_features"]) == TERRAIN_FEATURE_CONTRACT
     injected = ScoringDependencies(
-        terrain_feature_fn=lambda *a, **k: {}, terrain_feature_identity="terrain:v1", device="cpu"
+        terrain_feature_fn=lambda *a, **k: {},
+        terrain_feature_identity="terrain:v1",
+        device="cpu",
     )
     changed = ScoringDependencies(
-        terrain_feature_fn=lambda *a, **k: {}, terrain_feature_identity="terrain:v2", device="cpu"
+        terrain_feature_fn=lambda *a, **k: {},
+        terrain_feature_identity="terrain:v2",
+        device="cpu",
     )
     assert (
         _preprocessing_contract(injected)["pipeline_sha256"]
@@ -1760,7 +1893,9 @@ def test_torch_heads_receive_identical_device_tensors_between_forwards(
         assert tuple(terrain.shape) == (len(features), 6)
     # Only the terrain features may move to the device between forwards.
     assert all(name == "to" and shape[-1] == 6 for name, shape in transfers), transfers
-    with np.load(tmp_path / "run" / "feature_embeddings.npz", allow_pickle=False) as arrays:
+    with np.load(
+        tmp_path / "run" / "feature_embeddings.npz", allow_pickle=False
+    ) as arrays:
         expected = np.concatenate(
             [features.detach().numpy() for _logits, features in classifier_outputs]
         )
@@ -1836,7 +1971,9 @@ def test_per_row_and_batch_errors_do_not_stop_single_loader(
     candidates = pd.read_csv(tmp_path / "run" / "candidate_pool.csv")
     assert candidates.loc[1, "score_status"] == "missing"
     assert candidates.loc[3, "score_status"] != "scored"
-    batch_failures = candidates["error"].fillna("").str.contains("classifier batch failed")
+    batch_failures = (
+        candidates["error"].fillna("").str.contains("classifier batch failed")
+    )
     assert int(batch_failures.sum()) == 2
     assert not _producer_threads()
 

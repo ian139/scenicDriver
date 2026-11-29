@@ -8,7 +8,7 @@ import hashlib
 import json
 import math
 from dataclasses import dataclass, field
-from typing import Any, Tuple
+from typing import Any
 
 # Exact Web Mercator maximum latitude in degrees (~85.05112877980659)
 WEB_MERCATOR_MAX_LAT: float = math.degrees(math.atan(math.sinh(math.pi)))
@@ -41,7 +41,7 @@ def _validate_tile_coords(x: int, y: int, zoom: int) -> None:
         )
 
 
-def lat_lon_to_tile(lat: float, lon: float, zoom: int) -> Tuple[int, int]:
+def lat_lon_to_tile(lat: float, lon: float, zoom: int) -> tuple[int, int]:
     """
     Convert lat/lon in degrees to tile coordinates (x, y) at given zoom level.
 
@@ -84,7 +84,7 @@ def lat_lon_to_tile(lat: float, lon: float, zoom: int) -> Tuple[int, int]:
     return x, y
 
 
-def tile_to_lat_lon(x: int, y: int, zoom: int) -> Tuple[float, float]:
+def tile_to_lat_lon(x: int, y: int, zoom: int) -> tuple[float, float]:
     """
     Convert tile coordinates to lat/lon (northwest corner of tile).
 
@@ -104,7 +104,7 @@ def tile_to_lat_lon(x: int, y: int, zoom: int) -> Tuple[float, float]:
     return lat, lon
 
 
-def tile_to_lat_lon_center(x: int, y: int, zoom: int) -> Tuple[float, float]:
+def tile_to_lat_lon_center(x: int, y: int, zoom: int) -> tuple[float, float]:
     """
     Convert tile coordinates to lat/lon (center of tile) using exact inverse Mercator.
 
@@ -124,7 +124,7 @@ def tile_to_lat_lon_center(x: int, y: int, zoom: int) -> Tuple[float, float]:
     return lat, lon
 
 
-def tile_bounds_wgs84(x: int, y: int, zoom: int) -> Tuple[float, float, float, float]:
+def tile_bounds_wgs84(x: int, y: int, zoom: int) -> tuple[float, float, float, float]:
     """
     Get WGS84 bounding box (min_lon, min_lat, max_lon, max_lat) in degrees for a tile.
 
@@ -149,7 +149,7 @@ def tile_bounds_wgs84(x: int, y: int, zoom: int) -> Tuple[float, float, float, f
 
 def tile_bounds_web_mercator(
     x: int, y: int, zoom: int
-) -> Tuple[float, float, float, float]:
+) -> tuple[float, float, float, float]:
     """
     Get exact EPSG:3857 bounding box (min_x, min_y, max_x, max_y) in meters for a tile.
 
@@ -173,7 +173,7 @@ def tile_bounds_web_mercator(
 
 def tile_transform_web_mercator(
     x: int, y: int, zoom: int, width: int = 256, height: int = 256
-) -> Tuple[float, float, float, float, float, float]:
+) -> tuple[float, float, float, float, float, float]:
     """
     Get exact EPSG:3857 affine transform coefficients (a, b, c, d, e, f) for a tile image.
 
@@ -225,7 +225,7 @@ def tile_pixel_ground_spacing_m(
 
 
 def _validate_derived_values(
-    name: str, values: Any, size: int, computed: Tuple[float, ...]
+    name: str, values: Any, size: int, computed: tuple[float, ...]
 ) -> None:
     """Require a supplied bounds/affine to be exactly ``size`` finite reals matching ``computed``."""
     if not isinstance(values, (list, tuple)):
@@ -244,8 +244,7 @@ def _validate_derived_values(
                 f"Provided {name} elements must be finite numbers, got {value!r}"
             )
     if not all(
-        math.isclose(v, c, rel_tol=1e-9, abs_tol=1e-9)
-        for v, c in zip(values, computed)
+        math.isclose(v, c, rel_tol=1e-9, abs_tol=1e-9) for v, c in zip(values, computed)
     ):
         raise ValueError(
             f"Provided {name} {tuple(values)} does not match computed {name} {computed}"
@@ -269,8 +268,8 @@ class TargetGrid:
     width: int = 256
     height: int = 256
     crs: str = EPSG3857_CRS
-    bounds: Tuple[float, float, float, float] = field(default_factory=tuple)
-    affine: Tuple[float, float, float, float, float, float] = field(
+    bounds: tuple[float, float, float, float] = field(default_factory=tuple)
+    affine: tuple[float, float, float, float, float, float] = field(
         default_factory=tuple
     )
 
@@ -315,21 +314,6 @@ class TargetGrid:
     ) -> TargetGrid:
         """Construct a TargetGrid for a tile coordinate."""
         return cls(z=z, x=x, y=y, width=width, height=height, crs=crs)
-
-    @property
-    def bounds_wgs84(self) -> Tuple[float, float, float, float]:
-        """Get WGS84 bounding box (min_lon, min_lat, max_lon, max_lat)."""
-        return tile_bounds_wgs84(self.x, self.y, self.z)
-
-    @property
-    def center_lat_lon(self) -> Tuple[float, float]:
-        """Get tile center lat/lon (lat, lon)."""
-        return tile_to_lat_lon_center(self.x, self.y, self.z)
-
-    @property
-    def nw_lat_lon(self) -> Tuple[float, float]:
-        """Get tile northwest corner lat/lon (lat, lon)."""
-        return tile_to_lat_lon(self.x, self.y, self.z)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert TargetGrid to a canonical dictionary for serialization."""

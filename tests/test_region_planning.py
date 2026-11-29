@@ -10,14 +10,13 @@ import pytest
 from shapely.geometry import MultiPolygon, Point, Polygon, box
 
 from scenicdriver.data_pipeline import region_planning
-
 from scenicdriver.data_pipeline.region_planning import (
     enumerate_bbox_tiles,
     enumerate_land_tiles,
     enumerate_polygon_tiles,
     parse_and_validate_region_spec,
-    project_geometry_to_5070,
     parse_geojson_geometry,
+    project_geometry_to_5070,
 )
 from scenicdriver.data_pipeline.web_mercator import (
     tile_bounds_wgs84,
@@ -1082,7 +1081,8 @@ def test_jurisdiction_equal_positive_shares_use_first_sorted_state() -> None:
 
 
 def test_aggregate_region_cap_stops_on_first_overflowing_unique_coordinate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     west, _, east, north = tile_bounds_wgs84(4800, 6200, 14)
     _, south, _, _ = tile_bounds_wgs84(4800, 6201, 14)
@@ -1134,7 +1134,8 @@ def test_aggregate_region_cap_stops_on_first_overflowing_unique_coordinate(
 
     monkeypatch.setattr(region_planning, "enumerate_land_tiles", observed_enumerate)
     with pytest.raises(
-        ValueError, match=r"Total unique tile coordinates \(4\) exceeds hard budget cap of 3"
+        ValueError,
+        match=r"Total unique tile coordinates \(4\) exceeds hard budget cap of 3",
     ):
         parse_and_validate_region_spec(
             spec, app_regions_path=app_regions, max_budget_coords=3
@@ -1150,7 +1151,9 @@ def test_aggregate_region_cap_stops_on_first_overflowing_unique_coordinate(
         north - inset,
     )
     spec["regions"][3] = {
-        "name": "duplicate_at_cap", "type": "bbox", "bbox": baseline_bbox
+        "name": "duplicate_at_cap",
+        "type": "bbox",
+        "bbox": baseline_bbox,
     }
     planned = parse_and_validate_region_spec(
         spec, app_regions_path=app_regions, max_budget_coords=3

@@ -12,17 +12,17 @@ membership.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
 import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import random
 import re
 import time
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass
 from numbers import Integral
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -38,7 +38,6 @@ from .regression import (
     resolve_device,
     restore_rng_state,
 )
-
 
 HANDOFF_SCHEMA_VERSION = 1
 DATASET_SCHEMA_VERSION = 1
@@ -472,9 +471,7 @@ def _bind_registry_active_checkpoint(
         )
 
 
-def _validate_split_registry_binding(
-    splits_path: Path, registry_path: Path
-) -> None:
+def _validate_split_registry_binding(splits_path: Path, registry_path: Path) -> None:
     """Fail closed when handoff splits disagree with their registry snapshot."""
     registry = _load_json(registry_path, "geographic split registry snapshot")
     regions = registry.get("regions")
@@ -492,13 +489,10 @@ def _validate_split_registry_binding(
         region = str(row["region"])
         block = str(row["geographic_block"])
         assignments = regions.get(region)
-        assigned = (
-            assignments.get(block) if isinstance(assignments, Mapping) else None
-        )
+        assigned = assignments.get(block) if isinstance(assignments, Mapping) else None
         if not isinstance(assigned, str) or not assigned:
             raise ActiveTrainingError(
-                "geographic block missing from registry snapshot: "
-                f"{region}/{block}"
+                f"geographic block missing from registry snapshot: {region}/{block}"
             )
         if str(row["split"]) != assigned:
             raise ActiveTrainingError(
@@ -1628,16 +1622,17 @@ def _metrics(
             tensor = tensor.pin_memory()
         return tensor.to(device, non_blocking=use_cuda)
 
-    target = np.asarray(arrays["scenic_scores"])[indices].astype(
-        np.float32, copy=False
-    )
+    target = np.asarray(arrays["scenic_scores"])[indices].astype(np.float32, copy=False)
     weight = np.asarray(arrays["sample_weights"])[indices].astype(
         np.float32, copy=False
     )
     prediction = np.empty(len(indices), dtype=np.float32)
     model.eval()
     try:
-        with torch.inference_mode(), torch.autocast(device_type="cuda", enabled=use_cuda):
+        with (
+            torch.inference_mode(),
+            torch.autocast(device_type="cuda", enabled=use_cuda),
+        ):
             for start in range(0, len(indices), batch_size):
                 batch_indices = indices[start : start + batch_size]
                 vit = move(np.asarray(arrays["vit_embeddings"])[batch_indices])
@@ -1895,9 +1890,7 @@ def _resume_bundle_identity(bundle: Mapping[str, Any]) -> tuple[str, int]:
     return run_id, int(generation)
 
 
-def _bundle_summary_record(
-    bundle: Mapping[str, Any], state: str
-) -> Mapping[str, Any]:
+def _bundle_summary_record(bundle: Mapping[str, Any], state: str) -> Mapping[str, Any]:
     run_id, generation = _resume_bundle_identity(bundle)
     record = bundle.get("summary_record")
     if (
@@ -2440,7 +2433,11 @@ def train_active_model(
         metrics = (
             {
                 split: _metrics(
-                    model, arrays, splits[split], device, config.use_sample_weights,
+                    model,
+                    arrays,
+                    splits[split],
+                    device,
+                    config.use_sample_weights,
                     batch_size=int(config.batch_size),
                 )
                 for split in metric_splits

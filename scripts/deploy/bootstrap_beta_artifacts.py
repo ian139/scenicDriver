@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Bootstrap the ignored beta deployment artifacts from S3.
 
 The manifest deliberately keeps the destination path and S3-relative ``source_key``
@@ -6,6 +5,9 @@ separate.  The object key is ``<prefix>/<source_key>`` (with a single slash),
 where ``prefix`` comes from ``--s3-prefix``/``SCENIC_S3_PREFIX``.  Gzip sources
 are decompressed into a temporary file under the manifest's uncompressed size
 bound before the final digest and exact size check.
+
+Usage:
+    uv run python scripts/deploy/bootstrap_beta_artifacts.py [options]
 """
 
 from __future__ import annotations
@@ -17,13 +19,16 @@ import json
 import os
 import sys
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
-from typing import Any, Iterable
+from typing import Any
 
 import boto3
 
-DEFAULT_MANIFEST = Path(__file__).resolve().parents[2] / "deploy" / "beta_artifacts.json"
+DEFAULT_MANIFEST = (
+    Path(__file__).resolve().parents[2] / "deploy" / "beta_artifacts.json"
+)
 
 
 class ArtifactBootstrapError(RuntimeError):
@@ -42,15 +47,23 @@ class ArtifactSpec:
 
 def _relative_path(value: Any, *, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
-        raise ArtifactBootstrapError(f"manifest {field} must be a non-empty relative path")
+        raise ArtifactBootstrapError(
+            f"manifest {field} must be a non-empty relative path"
+        )
     raw = value.strip()
     path = Path(raw)
     # PureWindowsPath catches drive-qualified and UNC paths even on POSIX runners.
-    if path.is_absolute() or PureWindowsPath(raw).is_absolute() or PureWindowsPath(raw).drive:
+    if (
+        path.is_absolute()
+        or PureWindowsPath(raw).is_absolute()
+        or PureWindowsPath(raw).drive
+    ):
         raise ArtifactBootstrapError(f"manifest {field} must be relative: {raw!r}")
     parts = raw.replace("\\", "/").split("/")
     if any(part in {"", ".", ".."} for part in parts):
-        raise ArtifactBootstrapError(f"manifest {field} contains unsafe path components: {raw!r}")
+        raise ArtifactBootstrapError(
+            f"manifest {field} contains unsafe path components: {raw!r}"
+        )
     return "/".join(parts)
 
 
@@ -77,23 +90,47 @@ def load_manifest(path: Path) -> list[ArtifactSpec]:
             size_bytes = item.get("size_bytes", item.get("size"))
             compression = item.get("compression")
         except KeyError as exc:
-            raise ArtifactBootstrapError(f"manifest artifact {index} missing {exc.args[0]!r}") from exc
+            raise ArtifactBootstrapError(
+                f"manifest artifact {index} missing {exc.args[0]!r}"
+            ) from exc
         if not isinstance(name, str) or not name.strip():
-            raise ArtifactBootstrapError(f"manifest artifact {index} has an invalid name")
+            raise ArtifactBootstrapError(
+                f"manifest artifact {index} has an invalid name"
+            )
         name = name.strip()
         if name in names:
             raise ArtifactBootstrapError(f"duplicate artifact name: {name}")
         destination = _relative_path(destination, field=f"artifact {name} destination")
         source_key = _relative_path(source_key, field=f"artifact {name} source_key")
         if destination in destinations:
-            raise ArtifactBootstrapError(f"duplicate artifact destination: {destination}")
-        if not isinstance(sha256, str) or len(sha256) != 64 or any(c not in "0123456789abcdefABCDEF" for c in sha256):
-            raise ArtifactBootstrapError(f"artifact {name} sha256 must be a 64-character hexadecimal digest")
-        if not isinstance(size_bytes, int) or isinstance(size_bytes, bool) or size_bytes < 0:
-            raise ArtifactBootstrapError(f"artifact {name} size_bytes must be a non-negative integer")
+            raise ArtifactBootstrapError(
+                f"duplicate artifact destination: {destination}"
+            )
+        if (
+            not isinstance(sha256, str)
+            or len(sha256) != 64
+            or any(c not in "0123456789abcdefABCDEF" for c in sha256)
+        ):
+            raise ArtifactBootstrapError(
+                f"artifact {name} sha256 must be a 64-character hexadecimal digest"
+            )
+        if (
+            not isinstance(size_bytes, int)
+            or isinstance(size_bytes, bool)
+            or size_bytes < 0
+        ):
+            raise ArtifactBootstrapError(
+                f"artifact {name} size_bytes must be a non-negative integer"
+            )
         if compression not in (None, "gzip"):
-            raise ArtifactBootstrapError(f"artifact {name} compression must be null or 'gzip'")
-        specs.append(ArtifactSpec(name, destination, source_key, sha256.lower(), size_bytes, compression))
+            raise ArtifactBootstrapError(
+                f"artifact {name} compression must be null or 'gzip'"
+            )
+        specs.append(
+            ArtifactSpec(
+                name, destination, source_key, sha256.lower(), size_bytes, compression
+            )
+        )
         names.add(name)
         destinations.add(destination)
     if not specs:
@@ -107,7 +144,9 @@ def _safe_destination(project_root: Path, relative: str) -> Path:
     try:
         destination.relative_to(root)
     except ValueError as exc:
-        raise ArtifactBootstrapError(f"artifact destination escapes project root: {relative!r}") from exc
+        raise ArtifactBootstrapError(
+            f"artifact destination escapes project root: {relative!r}"
+        ) from exc
     return destination
 
 
@@ -139,7 +178,9 @@ def _download_with_boto3(client: Any, bucket: str, key: str, destination: Path) 
     try:
         client.download_file(bucket, key, str(destination))
     except Exception as exc:
-        raise ArtifactBootstrapError(f"boto3 failed downloading s3://{bucket}/{key}: {exc}") from exc
+        raise ArtifactBootstrapError(
+            f"boto3 failed downloading s3://{bucket}/{key}: {exc}"
+        ) from exc
 
 
 def _download(bucket: str, key: str, destination: Path, client: Any | None) -> None:
@@ -147,7 +188,9 @@ def _download(bucket: str, key: str, destination: Path, client: Any | None) -> N
         try:
             client = boto3.client("s3")
         except Exception as exc:
-            raise ArtifactBootstrapError(f"boto3 failed downloading s3://{bucket}/{key}: {exc}") from exc
+            raise ArtifactBootstrapError(
+                f"boto3 failed downloading s3://{bucket}/{key}: {exc}"
+            ) from exc
     _download_with_boto3(client, bucket, key, destination)
 
 
@@ -179,10 +222,14 @@ def bootstrap(
     if check_only:
         if missing_or_mismatched:
             details = ", ".join(spec.name for spec, _ in missing_or_mismatched)
-            raise ArtifactBootstrapError(f"artifact check failed (missing or mismatched): {details}")
+            raise ArtifactBootstrapError(
+                f"artifact check failed (missing or mismatched): {details}"
+            )
         return tuple(statuses)
     if missing_or_mismatched and not (bucket and bucket.strip()):
-        raise ArtifactBootstrapError("--s3-bucket/SCENIC_S3_BUCKET is required when artifacts need downloading")
+        raise ArtifactBootstrapError(
+            "--s3-bucket/SCENIC_S3_BUCKET is required when artifacts need downloading"
+        )
     if prefix is None:
         prefix = ""
 
@@ -191,10 +238,17 @@ def bootstrap(
         download_name: str | None = None
         materialized_name: str | None = None
         try:
-            with tempfile.NamedTemporaryFile(prefix=f".{destination.name}.", dir=destination.parent, delete=False) as stream:
+            with tempfile.NamedTemporaryFile(
+                prefix=f".{destination.name}.", dir=destination.parent, delete=False
+            ) as stream:
                 download_path = Path(stream.name)
             download_name = str(download_path)
-            _download(bucket.strip(), _s3_key(prefix, spec.source_key), download_path, s3_client)
+            _download(
+                bucket.strip(),
+                _s3_key(prefix, spec.source_key),
+                download_path,
+                s3_client,
+            )
 
             candidate = download_path
             if spec.compression == "gzip":
@@ -204,7 +258,10 @@ def bootstrap(
                     materialized_path = Path(stream.name)
                 materialized_name = str(materialized_path)
                 try:
-                    with gzip.open(download_path, "rb") as source, materialized_path.open("wb") as target:
+                    with (
+                        gzip.open(download_path, "rb") as source,
+                        materialized_path.open("wb") as target,
+                    ):
                         remaining = spec.size_bytes
                         while True:
                             chunk = source.read(min(1024 * 1024, remaining + 1))
@@ -218,7 +275,9 @@ def bootstrap(
                             target.write(chunk)
                             remaining -= len(chunk)
                 except (OSError, gzip.BadGzipFile) as exc:
-                    raise ArtifactBootstrapError(f"downloaded artifact {spec.name} is not valid gzip: {exc}") from exc
+                    raise ArtifactBootstrapError(
+                        f"downloaded artifact {spec.name} is not valid gzip: {exc}"
+                    ) from exc
                 candidate = materialized_path
 
             if not _matches(candidate, spec):
@@ -243,7 +302,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--project-root", type=Path, default=None)
     parser.add_argument("--s3-bucket", dest="bucket", default=None)
     parser.add_argument("--s3-prefix", dest="prefix", default=None)
-    parser.add_argument("--check-only", action="store_true", help="verify local artifacts without contacting S3")
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="verify local artifacts without contacting S3",
+    )
     return parser
 
 

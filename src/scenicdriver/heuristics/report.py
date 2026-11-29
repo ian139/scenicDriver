@@ -1,12 +1,15 @@
+"""Heuristic run reports: tile aggregation, union validation, and provenance recovery."""
+
 from __future__ import annotations
 
-from pathlib import Path
-import shutil
-import re
-from typing import Any, Sequence
 import json
 import os
+import re
+import shutil
+from collections.abc import Sequence
 from io import BytesIO
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -45,8 +48,14 @@ def union_report_tiles(
             row_copy = dict(tile)
             for coord_col in ("z", "x", "y"):
                 supplied = tile.get(coord_col)
-                value = int(supplied) if supplied is not None else inferred.get(coord_col)
-                if supplied is not None and coord_col in inferred and value != inferred[coord_col]:
+                value = (
+                    int(supplied) if supplied is not None else inferred.get(coord_col)
+                )
+                if (
+                    supplied is not None
+                    and coord_col in inferred
+                    and value != inferred[coord_col]
+                ):
                     raise ValueError(
                         f"Coordinate disagreement for column {coord_col!r} "
                         f"in image {img_path!r}: {value} != {inferred[coord_col]}"
@@ -102,7 +111,8 @@ def union_report_tiles(
                 merged[key] = row_copy
 
     sorted_keys = sorted(
-        merged, key=lambda key: (tuple((v is not None, v or 0) for v in key[:3]), key[3])
+        merged,
+        key=lambda key: (tuple((v is not None, v or 0) for v in key[:3]), key[3]),
     )
     result_tiles = [merged[k] for k in sorted_keys]
     for idx, tile in enumerate(result_tiles):
@@ -291,17 +301,25 @@ def recover_report_run_info(
         raise ValueError(f"Invalid run_info in {source}; {guidance}")
     run_info = dict(raw_info or {})
     dim_map, fields = _extract_report_identities(content)
-    mode = str(run_info.get("scoring_mode") or content.get("scoring_mode") or "").strip().lower()
+    mode = (
+        str(run_info.get("scoring_mode") or content.get("scoring_mode") or "")
+        .strip()
+        .lower()
+    )
     if mode not in {"learned", "heuristic"}:
         raise ValueError(f"Missing or invalid scoring_mode in {source}; {guidance}")
     if mode == "heuristic" and _is_learned_report(content, dim_map, fields):
-        raise ValueError(f"Conflicting heuristic scoring_mode and learned identity in {source}; {guidance}")
+        raise ValueError(
+            f"Conflicting heuristic scoring_mode and learned identity in {source}; {guidance}"
+        )
     run_info.update(fields)
     run_info["scoring_mode"] = mode
     if _is_learned_report(content, dim_map, fields):
         for field in REQUIRED_LEARNED_FIELDS.values():
             if field not in fields:
-                raise ValueError(f"Missing required learned identity {field!r} in {source}; {guidance}")
+                raise ValueError(
+                    f"Missing required learned identity {field!r} in {source}; {guidance}"
+                )
     validate_report_union_compatibility([{"run_info": run_info}])
     return run_info
 
@@ -452,7 +470,9 @@ def union_reports(
             run_info=merged_run_info,
             include_thumbs=include_thumbs,
         )
-    scores = np.array([float(t["scenic_score"]) for t in unified_tiles], dtype=np.float32)
+    scores = np.array(
+        [float(t["scenic_score"]) for t in unified_tiles], dtype=np.float32
+    )
     hist_counts, hist_edges = np.histogram(scores, bins=20, range=(0.0, 10.0))
     summary = {
         "total_tiles": int(len(unified_tiles)),

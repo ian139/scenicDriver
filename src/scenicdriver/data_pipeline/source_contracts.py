@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
 import hashlib
 import json
 import math
 import re
-from typing import Any, Mapping
+from collections.abc import Mapping
+from dataclasses import dataclass, fields
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 FORBIDDEN_QUERY_PARAMS = {
@@ -265,9 +266,7 @@ class SourceAsset:
             self, "band_contract", _freeze_json(self.band_contract, "band_contract")
         )
         if isinstance(self.native_resolution, list):
-            object.__setattr__(
-                self, "native_resolution", tuple(self.native_resolution)
-            )
+            object.__setattr__(self, "native_resolution", tuple(self.native_resolution))
         self.validate()
 
     def validate(self) -> None:

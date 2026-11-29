@@ -1,41 +1,73 @@
+"""SQLite repository for contributor profiles, labeling sessions, and review state."""
+
 from __future__ import annotations
 
-from contextlib import contextmanager
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from pathlib import Path
 import hashlib
 import json
 import math
-from decimal import Decimal, InvalidOperation
 import os
 import secrets
 import shutil
 import sqlite3
 import tempfile
 import uuid
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
 
 import pandas as pd
 
-
 DEFAULT_PROFILE_COLUMNS = [
-    "contributor_id", "display_name", "credits", "approved_labels",
-    "pending_labels", "agreement_score", "agreement_count", "created_at", "updated_at",
+    "contributor_id",
+    "display_name",
+    "credits",
+    "approved_labels",
+    "pending_labels",
+    "agreement_score",
+    "agreement_count",
+    "created_at",
+    "updated_at",
     "token_sha256",
 ]
 # Stored for QA/auth only; never part of a public profile or leaderboard row.
 PRIVATE_PROFILE_COLUMNS = ["agreement_count", "token_sha256"]
 DEFAULT_LABEL_COLUMNS = [
-    "task_id", "contributor_id", "image_path", "region", "scenic_human",
-    "confidence", "skip", "notes", "status", "timestamp", "agreement_score", "qa_reason",
+    "task_id",
+    "contributor_id",
+    "image_path",
+    "region",
+    "scenic_human",
+    "confidence",
+    "skip",
+    "notes",
+    "status",
+    "timestamp",
+    "agreement_score",
+    "qa_reason",
 ]
 EVENT_COLUMNS = ["timestamp", "contributor_id", "event", "credits_delta", "metadata"]
 TASK_COLUMNS = ["task_id", "contributor_id", "image_path", "status"]
 TEXT_COLUMNS = {
-    column: str for column in [
-        "contributor_id", "display_name", "task_id", "image_path", "region",
-        "confidence", "notes", "status", "timestamp", "qa_reason", "created_at",
-        "updated_at", "event", "metadata", "class_name", "token_sha256",
+    column: str
+    for column in [
+        "contributor_id",
+        "display_name",
+        "task_id",
+        "image_path",
+        "region",
+        "confidence",
+        "notes",
+        "status",
+        "timestamp",
+        "qa_reason",
+        "created_at",
+        "updated_at",
+        "event",
+        "metadata",
+        "class_name",
+        "token_sha256",
     ]
 }
 
@@ -44,7 +76,9 @@ TEXT_COLUMNS = {
 class ContribConfig:
     root_dir: Path = Path("data/processed/contrib")
     approved_seed_csv: Path = Path("data/raw/labels_human.csv")
-    labels_source_csv: Path = Path("data/processed/heuristic_runs/masswhites_z14_learned_h4_v2/labels.csv")
+    labels_source_csv: Path = Path(
+        "data/processed/heuristic_runs/masswhites_z14_learned_h4_v2/labels.csv"
+    )
 
 
 class ContribRepo:
@@ -178,24 +212,42 @@ class ContribRepo:
                     "INSERT OR IGNORE INTO issued_tasks VALUES (?, ?, ?, 'submitted')",
                     (record["task_id"], record["contributor_id"], record["image_path"]),
                 )
-                connection.execute("UPDATE issued_tasks SET status='submitted' WHERE task_id=?",
-                                   (record["task_id"],))
+                connection.execute(
+                    "UPDATE issued_tasks SET status='submitted' WHERE task_id=?",
+                    (record["task_id"],),
+                )
                 record["skip"] = int(str(record["skip"]).lower() == "true")
                 for column in ("scenic_human", "agreement_score"):
-                    record[column] = None if record[column] == "" else float(record[column])
+                    record[column] = (
+                        None if record[column] == "" else float(record[column])
+                    )
                 self._insert(connection, "annotations", DEFAULT_LABEL_COLUMNS, record)
         for record in self._read_csv(self.events_path).to_dict(orient="records"):
             self._insert(connection, "events", EVENT_COLUMNS, record)
 
     def _refresh_input(self, connection, kind):
-        path = self.cfg.labels_source_csv if kind == "source" else self.cfg.approved_seed_csv
+        path = (
+            self.cfg.labels_source_csv
+            if kind == "source"
+            else self.cfg.approved_seed_csv
+        )
         try:
             stat = path.stat()
-            fingerprint = json.dumps([str(path.resolve()), stat.st_dev, stat.st_ino,
-                                      stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns])
+            fingerprint = json.dumps(
+                [
+                    str(path.resolve()),
+                    stat.st_dev,
+                    stat.st_ino,
+                    stat.st_size,
+                    stat.st_mtime_ns,
+                    stat.st_ctime_ns,
+                ]
+            )
         except FileNotFoundError:
             fingerprint = json.dumps([str(path.resolve()), None])
-        previous = connection.execute("SELECT * FROM input_files WHERE kind=?", (kind,)).fetchone()
+        previous = connection.execute(
+            "SELECT * FROM input_files WHERE kind=?", (kind,)
+        ).fetchone()
         if previous is not None and previous["fingerprint"] == fingerprint:
             return bool(previous["has_region"])
         data = self._read_csv(path)
@@ -203,31 +255,82 @@ class ContribRepo:
         if kind == "source":
             connection.execute("DELETE FROM source_images")
             if not data.empty:
-                for position, record in enumerate(data.drop_duplicates("image_path").to_dict(orient="records")):
-                    connection.execute("INSERT INTO source_images VALUES (?, ?, ?, ?, ?, ?)", (
-                        record["image_path"], record.get("region"), str(record.get("class_id", "")),
-                        record.get("class_name", ""), str(record.get("scenic_score", "")), position))
+                for position, record in enumerate(
+                    data.drop_duplicates("image_path").to_dict(orient="records")
+                ):
+                    connection.execute(
+                        "INSERT INTO source_images VALUES (?, ?, ?, ?, ?, ?)",
+                        (
+                            record["image_path"],
+                            record.get("region"),
+                            str(record.get("class_id", "")),
+                            record.get("class_name", ""),
+                            str(record.get("scenic_score", "")),
+                            position,
+                        ),
+                    )
         else:
             connection.execute("DELETE FROM seed_references")
             if not data.empty:
-                if "scenic_human" not in data.columns and "scenic_score" in data.columns:
+                if (
+                    "scenic_human" not in data.columns
+                    and "scenic_score" in data.columns
+                ):
                     data = data.rename(columns={"scenic_score": "scenic_human"})
-                data["scenic_human"] = pd.to_numeric(data["scenic_human"], errors="coerce")
-                references = data.loc[data["scenic_human"].map(math.isfinite)].groupby("image_path")["scenic_human"].agg(["mean", "count"])
-                connection.executemany("INSERT INTO seed_references VALUES (?, ?, ?)",
-                                       [(image, row["mean"], int(row["count"])) for image, row in references.iterrows()])
-        connection.execute("INSERT OR REPLACE INTO input_files VALUES (?, ?, ?)",
-                           (kind, fingerprint, int(has_region)))
+                data["scenic_human"] = pd.to_numeric(
+                    data["scenic_human"], errors="coerce"
+                )
+                references = (
+                    data.loc[data["scenic_human"].map(math.isfinite)]
+                    .groupby("image_path")["scenic_human"]
+                    .agg(["mean", "count"])
+                )
+                connection.executemany(
+                    "INSERT INTO seed_references VALUES (?, ?, ?)",
+                    [
+                        (image, row["mean"], int(row["count"]))
+                        for image, row in references.iterrows()
+                    ],
+                )
+        connection.execute(
+            "INSERT OR REPLACE INTO input_files VALUES (?, ?, ?)",
+            (kind, fingerprint, int(has_region)),
+        )
         return has_region
 
     def export_csvs(self) -> dict[str, Path]:
         """Export all five legacy-shaped CSV snapshots from one read transaction."""
         exports = [
-            ("profiles", self.profiles_path, DEFAULT_PROFILE_COLUMNS, "SELECT * FROM profiles ORDER BY rowid"),
-            ("pending", self.pending_path, DEFAULT_LABEL_COLUMNS, "SELECT * FROM annotations WHERE status='pending' ORDER BY rowid"),
-            ("approved", self.approved_path, DEFAULT_LABEL_COLUMNS, "SELECT * FROM annotations WHERE status='approved' ORDER BY rowid"),
-            ("events", self.events_path, EVENT_COLUMNS, "SELECT * FROM events ORDER BY rowid"),
-            ("tasks", self.tasks_path, TASK_COLUMNS, "SELECT * FROM issued_tasks ORDER BY rowid"),
+            (
+                "profiles",
+                self.profiles_path,
+                DEFAULT_PROFILE_COLUMNS,
+                "SELECT * FROM profiles ORDER BY rowid",
+            ),
+            (
+                "pending",
+                self.pending_path,
+                DEFAULT_LABEL_COLUMNS,
+                "SELECT * FROM annotations WHERE status='pending' ORDER BY rowid",
+            ),
+            (
+                "approved",
+                self.approved_path,
+                DEFAULT_LABEL_COLUMNS,
+                "SELECT * FROM annotations WHERE status='approved' ORDER BY rowid",
+            ),
+            (
+                "events",
+                self.events_path,
+                EVENT_COLUMNS,
+                "SELECT * FROM events ORDER BY rowid",
+            ),
+            (
+                "tasks",
+                self.tasks_path,
+                TASK_COLUMNS,
+                "SELECT * FROM issued_tasks ORDER BY rowid",
+            ),
         ]
         staged = []
         try:
@@ -237,10 +340,18 @@ class ContribRepo:
                     if "skip" in columns:
                         for record in records:
                             record["skip"] = bool(record["skip"])
-                    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
-                                                     dir=path.parent, prefix=".contrib-export-", delete=False) as stream:
+                    with tempfile.NamedTemporaryFile(
+                        mode="w",
+                        encoding="utf-8",
+                        newline="",
+                        dir=path.parent,
+                        prefix=".contrib-export-",
+                        delete=False,
+                    ) as stream:
                         staged.append((Path(stream.name), path))
-                        pd.DataFrame(records, columns=columns).to_csv(stream, index=False)
+                        pd.DataFrame(records, columns=columns).to_csv(
+                            stream, index=False
+                        )
                         stream.flush()
                         os.fsync(stream.fileno())
             for temporary, path in staged:
@@ -252,7 +363,7 @@ class ContribRepo:
 
     @staticmethod
     def _now() -> str:
-        return datetime.now(timezone.utc).isoformat()
+        return datetime.now(UTC).isoformat()
 
     @staticmethod
     def _identifier(value: str, name: str) -> str:
@@ -270,11 +381,19 @@ class ContribRepo:
 
     @staticmethod
     def _public_profile(row):
-        return {column: row[column] for column in DEFAULT_PROFILE_COLUMNS if column not in PRIVATE_PROFILE_COLUMNS}
+        return {
+            column: row[column]
+            for column in DEFAULT_PROFILE_COLUMNS
+            if column not in PRIVATE_PROFILE_COLUMNS
+        }
 
     @staticmethod
     def _display_name(display_name: str) -> str:
-        if not isinstance(display_name, str) or not display_name.strip() or len(display_name) > 128:
+        if (
+            not isinstance(display_name, str)
+            or not display_name.strip()
+            or len(display_name) > 128
+        ):
             raise ValueError("display_name must not be blank or exceed 128 characters")
         return display_name
 
@@ -292,36 +411,47 @@ class ContribRepo:
             try:
                 connection.execute(
                     "INSERT INTO profiles (contributor_id, display_name, created_at, updated_at, token_sha256) VALUES (?, ?, ?, ?, ?)",
-                    (contributor_id, display_name, now, now, self._token_hash(token)))
+                    (contributor_id, display_name, now, now, self._token_hash(token)),
+                )
             except sqlite3.IntegrityError as exc:
                 raise ValueError("contributor_id already exists") from exc
-            row = connection.execute("SELECT * FROM profiles WHERE contributor_id=?", (contributor_id,)).fetchone()
+            row = connection.execute(
+                "SELECT * FROM profiles WHERE contributor_id=?", (contributor_id,)
+            ).fetchone()
             return self._public_profile(row), token
 
     def authenticate(self, token: str) -> str | None:
         if not isinstance(token, str) or not token:
             return None
         with self._transaction() as connection:
-            row = connection.execute("SELECT contributor_id FROM profiles WHERE token_sha256 != '' AND token_sha256=?",
-                                     (self._token_hash(token),)).fetchone()
+            row = connection.execute(
+                "SELECT contributor_id FROM profiles WHERE token_sha256 != '' AND token_sha256=?",
+                (self._token_hash(token),),
+            ).fetchone()
             return None if row is None else row["contributor_id"]
 
     def update_display_name(self, contributor_id: str, display_name: str) -> dict:
         self._identifier(contributor_id, "contributor_id")
         self._display_name(display_name)
         with self._transaction(write=True) as connection:
-            updated = connection.execute("UPDATE profiles SET display_name=?, updated_at=? WHERE contributor_id=?",
-                                         (display_name, self._now(), contributor_id))
+            updated = connection.execute(
+                "UPDATE profiles SET display_name=?, updated_at=? WHERE contributor_id=?",
+                (display_name, self._now(), contributor_id),
+            )
             if not updated.rowcount:
                 raise ValueError("contributor does not exist")
-            row = connection.execute("SELECT * FROM profiles WHERE contributor_id=?", (contributor_id,)).fetchone()
+            row = connection.execute(
+                "SELECT * FROM profiles WHERE contributor_id=?", (contributor_id,)
+            ).fetchone()
             return self._public_profile(row)
 
     def get_profile(self, contributor_id: str) -> dict | None:
         """Read-only public profile lookup; unknown contributors return None."""
         self._identifier(contributor_id, "contributor_id")
         with self._transaction() as connection:
-            row = connection.execute("SELECT * FROM profiles WHERE contributor_id=?", (contributor_id,)).fetchone()
+            row = connection.execute(
+                "SELECT * FROM profiles WHERE contributor_id=?", (contributor_id,)
+            ).fetchone()
             return None if row is None else self._public_profile(row)
 
     @staticmethod
@@ -356,9 +486,15 @@ class ContribRepo:
             raise ValueError(f"{column} must be finite")
         return score
 
-    def next_tasks(self, contributor_id: str, region: str, count: int = 25) -> list[dict]:
+    def next_tasks(
+        self, contributor_id: str, region: str, count: int = 25
+    ) -> list[dict]:
         self._identifier(contributor_id, "contributor_id")
-        if not isinstance(count, int) or isinstance(count, bool) or not 1 <= count <= 100:
+        if (
+            not isinstance(count, int)
+            or isinstance(count, bool)
+            or not 1 <= count <= 100
+        ):
             raise ValueError("count must be between 1 and 100")
         with self._transaction(write=True) as connection:
             has_region = self._refresh_input(connection, "source")
@@ -366,24 +502,40 @@ class ContribRepo:
             filter_sql = ""
             parameters = [contributor_id]
             if region:
-                filter_sql = "AND s.region=? COLLATE NOCASE" if has_region else "AND instr(lower(s.image_path), ?) > 0"
+                filter_sql = (
+                    "AND s.region=? COLLATE NOCASE"
+                    if has_region
+                    else "AND instr(lower(s.image_path), ?) > 0"
+                )
                 parameters.append(region)
             parameters.append(count)
-            rows = connection.execute(f"""SELECT s.*, t.task_id FROM source_images s
+            rows = connection.execute(
+                f"""SELECT s.*, t.task_id FROM source_images s
                 LEFT JOIN issued_tasks t ON t.contributor_id=? AND t.image_path=s.image_path
                 WHERE (t.task_id IS NULL OR t.status='issued') {filter_sql}
-                ORDER BY s.position LIMIT ?""", parameters).fetchall()
+                ORDER BY s.position LIMIT ?""",
+                parameters,
+            ).fetchall()
             out = []
             for row in rows:
                 task_id = row["task_id"] or str(uuid.uuid4())
-                out.append({"task_id": task_id, "image_path": row["image_path"],
-                            "class_id": self._optional_numeric(row["class_id"], "class_id"),
-                            "class_name": row["class_name"] or None,
-                            "scenic_score": self._optional_numeric(row["scenic_score"], "scenic_score")})
+                out.append(
+                    {
+                        "task_id": task_id,
+                        "image_path": row["image_path"],
+                        "class_id": self._optional_numeric(row["class_id"], "class_id"),
+                        "class_name": row["class_name"] or None,
+                        "scenic_score": self._optional_numeric(
+                            row["scenic_score"], "scenic_score"
+                        ),
+                    }
+                )
                 if row["task_id"] is None:
                     try:
-                        connection.execute("INSERT INTO issued_tasks VALUES (?, ?, ?, 'issued')",
-                                           (task_id, contributor_id, row["image_path"]))
+                        connection.execute(
+                            "INSERT INTO issued_tasks VALUES (?, ?, ?, 'issued')",
+                            (task_id, contributor_id, row["image_path"]),
+                        )
                     except sqlite3.IntegrityError as exc:
                         raise ValueError("task_id already exists") from exc
             return out
@@ -405,44 +557,74 @@ class ContribRepo:
         elif not skip:
             raise ValueError("scenic_human is required unless skip is true")
         with self._transaction(write=True) as connection:
-            binding = connection.execute("SELECT * FROM issued_tasks WHERE task_id=? AND contributor_id=? AND image_path=?",
-                                         (task_id, contributor_id, payload["image_path"])).fetchone()
+            binding = connection.execute(
+                "SELECT * FROM issued_tasks WHERE task_id=? AND contributor_id=? AND image_path=?",
+                (task_id, contributor_id, payload["image_path"]),
+            ).fetchone()
             if binding is None:
-                raise ValueError("task_id was not issued to this contributor for this image")
+                raise ValueError(
+                    "task_id was not issued to this contributor for this image"
+                )
             if binding["status"] != "issued":
                 raise ValueError("task_id has already been submitted")
             self._refresh_input(connection, "source")
-            image = connection.execute("SELECT * FROM source_images WHERE image_path=?", (payload["image_path"],)).fetchone()
+            image = connection.execute(
+                "SELECT * FROM source_images WHERE image_path=?",
+                (payload["image_path"],),
+            ).fetchone()
             if image is None:
                 raise ValueError("assigned image is no longer available")
-            record = {"task_id": task_id, "contributor_id": contributor_id,
-                      "image_path": payload["image_path"], "region": self._image_region(dict(image)),
-                      "scenic_human": score, "confidence": payload.get("confidence", "medium"),
-                      "skip": skip, "notes": payload.get("notes", ""), "status": "pending",
-                      "timestamp": self._now(), "agreement_score": None, "qa_reason": ""}
+            record = {
+                "task_id": task_id,
+                "contributor_id": contributor_id,
+                "image_path": payload["image_path"],
+                "region": self._image_region(dict(image)),
+                "scenic_human": score,
+                "confidence": payload.get("confidence", "medium"),
+                "skip": skip,
+                "notes": payload.get("notes", ""),
+                "status": "pending",
+                "timestamp": self._now(),
+                "agreement_score": None,
+                "qa_reason": "",
+            }
             try:
                 self._insert(connection, "annotations", DEFAULT_LABEL_COLUMNS, record)
             except sqlite3.IntegrityError as exc:
                 raise ValueError("image already submitted by this contributor") from exc
             self._ensure_profile(connection, contributor_id)
-            connection.execute("UPDATE profiles SET pending_labels=pending_labels+1, updated_at=? WHERE contributor_id=?",
-                               (self._now(), contributor_id))
-            connection.execute("UPDATE issued_tasks SET status='submitted' WHERE task_id=?", (task_id,))
+            connection.execute(
+                "UPDATE profiles SET pending_labels=pending_labels+1, updated_at=? WHERE contributor_id=?",
+                (self._now(), contributor_id),
+            )
+            connection.execute(
+                "UPDATE issued_tasks SET status='submitted' WHERE task_id=?", (task_id,)
+            )
             return record
 
-    def run_qa_promotion(self, min_overlap: int = 1, min_agreement: float = 0.65) -> dict:
-        if not isinstance(min_overlap, int) or isinstance(min_overlap, bool) or min_overlap < 1:
+    def run_qa_promotion(
+        self, min_overlap: int = 1, min_agreement: float = 0.65
+    ) -> dict:
+        if (
+            not isinstance(min_overlap, int)
+            or isinstance(min_overlap, bool)
+            or min_overlap < 1
+        ):
             raise ValueError("min_overlap must be at least 1")
         if not math.isfinite(min_agreement) or not 0 <= min_agreement <= 1:
             raise ValueError("min_agreement must be finite and between 0 and 1")
         with self._transaction(write=True) as connection:
-            pending = connection.execute("SELECT * FROM annotations WHERE status='pending' ORDER BY rowid").fetchall()
+            pending = connection.execute(
+                "SELECT * FROM annotations WHERE status='pending' ORDER BY rowid"
+            ).fetchall()
             promoted = rejected = skipped = 0
             remaining = len(pending)
             if pending:
                 self._refresh_input(connection, "seed")
             for row in pending:
-                contributor_id = self._identifier(row["contributor_id"], "contributor_id")
+                contributor_id = self._identifier(
+                    row["contributor_id"], "contributor_id"
+                )
                 self._identifier(row["task_id"], "task_id")
                 rec = dict(row)
                 rec["skip"] = bool(rec["skip"])
@@ -452,13 +634,18 @@ class ContribRepo:
                     rec.update(status="skipped", qa_reason="contributor_skipped")
                     skipped += 1
                 else:
-                    reference = connection.execute("SELECT * FROM seed_references WHERE image_path=?", (row["image_path"],)).fetchone()
+                    reference = connection.execute(
+                        "SELECT * FROM seed_references WHERE image_path=?",
+                        (row["image_path"],),
+                    ).fetchone()
                     if reference is None or reference["count"] < min_overlap:
                         continue
                     score = float(row["scenic_human"])
                     if not math.isfinite(score) or not 0 <= score <= 10:
                         raise ValueError("Invalid pending scenic_human score")
-                    agreement = max(0.0, 1.0 - abs(score - float(reference["mean"])) / 10.0)
+                    agreement = max(
+                        0.0, 1.0 - abs(score - float(reference["mean"])) / 10.0
+                    )
                     rec["agreement_score"] = round(agreement, 4)
                     if agreement >= min_agreement:
                         rec.update(status="approved", qa_reason="agreement_pass")
@@ -468,23 +655,55 @@ class ContribRepo:
                         rec.update(status="rejected", qa_reason="low_agreement")
                         rejected += 1
                 self._ensure_profile(connection, contributor_id)
-                connection.execute("UPDATE profiles SET pending_labels=max(0, pending_labels-1), updated_at=? WHERE contributor_id=?",
-                                   (self._now(), contributor_id))
+                connection.execute(
+                    "UPDATE profiles SET pending_labels=max(0, pending_labels-1), updated_at=? WHERE contributor_id=?",
+                    (self._now(), contributor_id),
+                )
                 if rec["status"] == "approved":
-                    connection.execute("""UPDATE profiles SET credits=credits+?, approved_labels=approved_labels+1,
+                    connection.execute(
+                        """UPDATE profiles SET credits=credits+?, approved_labels=approved_labels+1,
                         agreement_score=(CASE WHEN agreement_count=0 THEN 0 ELSE agreement_score*agreement_count END + ?) / (agreement_count+1),
-                        agreement_count=agreement_count+1 WHERE contributor_id=?""", (credits, agreement, contributor_id))
-                connection.execute("UPDATE annotations SET status=?, agreement_score=?, qa_reason=? WHERE task_id=?",
-                                   (rec["status"], rec["agreement_score"], rec["qa_reason"], rec["task_id"]))
-                connection.execute("INSERT INTO events VALUES (?, ?, ?, ?, ?)",
-                                   (self._now(), contributor_id, f"label_{rec['status']}", credits, json.dumps(rec)))
+                        agreement_count=agreement_count+1 WHERE contributor_id=?""",
+                        (credits, agreement, contributor_id),
+                    )
+                connection.execute(
+                    "UPDATE annotations SET status=?, agreement_score=?, qa_reason=? WHERE task_id=?",
+                    (
+                        rec["status"],
+                        rec["agreement_score"],
+                        rec["qa_reason"],
+                        rec["task_id"],
+                    ),
+                )
+                connection.execute(
+                    "INSERT INTO events VALUES (?, ?, ?, ?, ?)",
+                    (
+                        self._now(),
+                        contributor_id,
+                        f"label_{rec['status']}",
+                        credits,
+                        json.dumps(rec),
+                    ),
+                )
                 remaining -= 1
-            return {"pending_rows": len(pending), "promoted": promoted, "rejected": rejected,
-                    "skipped": skipped, "remaining_pending": remaining}
+            return {
+                "pending_rows": len(pending),
+                "promoted": promoted,
+                "rejected": rejected,
+                "skipped": skipped,
+                "remaining_pending": remaining,
+            }
 
     def leaderboard(self, limit: int = 25) -> list[dict]:
-        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+        if (
+            not isinstance(limit, int)
+            or isinstance(limit, bool)
+            or not 1 <= limit <= 100
+        ):
             raise ValueError("limit must be between 1 and 100")
         with self._transaction() as connection:
-            rows = connection.execute("SELECT * FROM profiles ORDER BY credits DESC, approved_labels DESC, rowid LIMIT ?", (limit,))
+            rows = connection.execute(
+                "SELECT * FROM profiles ORDER BY credits DESC, approved_labels DESC, rowid LIMIT ?",
+                (limit,),
+            )
             return [self._public_profile(row) for row in rows]

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import sqlite3
+from pathlib import Path
 
 import networkx as nx
 import pytest
@@ -18,6 +18,7 @@ from scenicdriver.route_planner.graph import (
     write_compact_graph,
 )
 from scenicdriver.route_planner.planner import ScenicRoutePlanner
+
 
 def _fake_osm_graph() -> nx.MultiDiGraph:
     graph = nx.MultiDiGraph()
@@ -193,7 +194,10 @@ def test_streamed_osm_rows_match_roadgraph_conversion(tmp_path: Path) -> None:
         assert loaded.scenic_score == pytest.approx(edge.scenic_score)
         assert loaded.road_type == edge.road_type
         assert loaded.one_way is edge.one_way
-        assert actual.nodes[loaded.start_node_id].coords == expected.nodes[edge.start_node_id].coords
+        assert (
+            actual.nodes[loaded.start_node_id].coords
+            == expected.nodes[edge.start_node_id].coords
+        )
 
 
 def _replacement_graph(path: Path) -> None:
@@ -349,7 +353,13 @@ def test_canonical_loader_rejects_reverse_oneway_value(tmp_path: Path) -> None:
                     {"id": "B", "lat": 42.1, "lon": -72.0},
                 ],
                 "edges": [
-                    {"id": "AB", "start": "A", "end": "B", "distance_km": 1.0, "one_way": "-1"}
+                    {
+                        "id": "AB",
+                        "start": "A",
+                        "end": "B",
+                        "distance_km": 1.0,
+                        "one_way": "-1",
+                    }
                 ],
             }
         ),
@@ -365,7 +375,13 @@ def test_osm_reciprocal_requires_same_road_identity_and_reversed_geometry() -> N
     matched = _graph_from_osmnx(
         _two_node_osm(
             ab={"u": "A", "v": "B", "oneway": False, "osmid": 1, "geometry": forward},
-            ba={"u": "B", "v": "A", "oneway": False, "osmid": 1, "geometry": forward[::-1]},
+            ba={
+                "u": "B",
+                "v": "A",
+                "oneway": False,
+                "osmid": 1,
+                "geometry": forward[::-1],
+            },
         ),
         {},
     )
@@ -434,9 +450,21 @@ def test_edge_mapping_replace_and_delete_keep_adjacency_in_sync() -> None:
     assert all(_traversals(graph, node_id) == [] for node_id in graph.nodes)
 
     with pytest.raises(ValueError, match="does not match"):
-        graph.edges["X"] = Edge(id="Y", start_node_id="A", end_node_id="B", distance_km=1.0, scenic_score=5.0)
+        graph.edges["X"] = Edge(
+            id="Y",
+            start_node_id="A",
+            end_node_id="B",
+            distance_km=1.0,
+            scenic_score=5.0,
+        )
     with pytest.raises(ValueError, match="Unknown end node"):
-        graph.edges["Z"] = Edge(id="Z", start_node_id="A", end_node_id="missing", distance_km=1.0, scenic_score=5.0)
+        graph.edges["Z"] = Edge(
+            id="Z",
+            start_node_id="A",
+            end_node_id="missing",
+            distance_km=1.0,
+            scenic_score=5.0,
+        )
     assert "Z" not in graph.edges
 
 
@@ -444,7 +472,12 @@ def test_edge_topology_fields_are_immutable_but_scores_are_not() -> None:
     graph = _basic_graph()
     edge = graph.edges["AB"]
 
-    for field, value in (("start_node_id", "B"), ("end_node_id", "A"), ("one_way", True), ("id", "BA")):
+    for field, value in (
+        ("start_node_id", "B"),
+        ("end_node_id", "A"),
+        ("one_way", True),
+        ("id", "BA"),
+    ):
         with pytest.raises(AttributeError, match="immutable"):
             setattr(edge, field, value)
     with pytest.raises(AttributeError, match="immutable"):
@@ -461,7 +494,14 @@ def test_node_delete_rejects_referenced_nodes_and_replacement_keeps_topology() -
     for node_id, lat in (("A", 42.0), ("B", 42.1), ("lonely", 42.2)):
         graph.add_node(Node(id=node_id, lat=lat, lon=-72.0))
     graph.add_edge(
-        Edge(id="AB", start_node_id="A", end_node_id="B", distance_km=1.0, scenic_score=5.0, one_way=True)
+        Edge(
+            id="AB",
+            start_node_id="A",
+            end_node_id="B",
+            distance_km=1.0,
+            scenic_score=5.0,
+            one_way=True,
+        )
     )
 
     # B is only the target of a one-way edge, so it has no adjacency refs.
@@ -514,7 +554,10 @@ def test_all_loaders_reject_duplicate_normalized_node_ids(tmp_path: Path) -> Non
         )
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
-            [("graph_format", json.dumps("scenic-roadgraph-sqlite")), ("schema_version", "1")],
+            [
+                ("graph_format", json.dumps("scenic-roadgraph-sqlite")),
+                ("schema_version", "1"),
+            ],
         )
         connection.executemany(
             "INSERT INTO nodes(id, lat, lon) VALUES (?, ?, ?)",
@@ -608,14 +651,18 @@ def test_sub_one_speed_scalar_and_native_csr_durations_match(tmp_path: Path) -> 
 
 def test_osm_maxspeed_parsing_stays_separate_from_persisted_speed() -> None:
     graph = _graph_from_osmnx(
-        _two_node_osm(ab={"u": "A", "v": "B", "maxspeed": "5", "oneway": True, "osmid": 1}),
+        _two_node_osm(
+            ab={"u": "A", "v": "B", "maxspeed": "5", "oneway": True, "osmid": 1}
+        ),
         {},
     )
     assert graph.edges["A-B-0-segment-0"].speed_limit_kmh == 10
 
 
 @pytest.mark.parametrize("bad_speed", [0.0, -5.0, "fast"])
-def test_sqlite_rejects_invalid_persisted_speed(tmp_path: Path, bad_speed: object) -> None:
+def test_sqlite_rejects_invalid_persisted_speed(
+    tmp_path: Path, bad_speed: object
+) -> None:
     path = tmp_path / "graph.sqlite3"
     _basic_graph().save(path)
     with sqlite3.connect(path) as connection:

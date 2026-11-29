@@ -16,21 +16,22 @@ from __future__ import annotations
 import hashlib
 import math
 import os
-from pathlib import Path
 import tempfile
 import urllib.parse
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
 from xml.etree import ElementTree
 
 import numpy as np
-from PIL import Image
 import pyproj
 import rasterio
 import rasterio.features
-from rasterio.enums import Resampling
 import rasterio.transform
 import rasterio.warp
 import shapely.geometry
+from PIL import Image
+from rasterio.enums import Resampling
 from shapely.ops import transform as shapely_transform
 
 from scenicdriver.data_pipeline.web_mercator import TargetGrid
@@ -271,9 +272,7 @@ def rasterize_land_geometry(land_geometry: Any, target_grid: TargetGrid) -> np.n
     return mask.astype(bool)
 
 
-def _source_window(
-    src: Any, target_grid: TargetGrid
-) -> rasterio.windows.Window | None:
+def _source_window(src: Any, target_grid: TargetGrid) -> rasterio.windows.Window | None:
     """Cover the tile in source pixels, plus scale-aware resampling support.
 
     Densified transformed bounds enclose the curved projected tile edges.
@@ -287,9 +286,7 @@ def _source_window(
     )
     inverse = ~src.transform
     pixels = [
-        inverse * (x, y)
-        for x in (bounds[0], bounds[2])
-        for y in (bounds[1], bounds[3])
+        inverse * (x, y) for x in (bounds[0], bounds[2]) for y in (bounds[1], bounds[3])
     ]
     left = min(p[0] for p in pixels)
     right = max(p[0] for p in pixels)
@@ -330,15 +327,25 @@ def _window_vrt(
         )
         ElementTree.SubElement(node, "NoDataValue").text = "nan"
         source = ElementTree.SubElement(node, "SimpleSource")
-        ElementTree.SubElement(source, "SourceFilename", relativeToVRT="0").text = source_name
+        ElementTree.SubElement(
+            source, "SourceFilename", relativeToVRT="0"
+        ).text = source_name
         ElementTree.SubElement(source, "SourceBand").text = str(band)
         ElementTree.SubElement(
-            source, "SrcRect", xOff="0", yOff="0",
-            xSize=str(int(window.width)), ySize=str(int(window.height)),
+            source,
+            "SrcRect",
+            xOff="0",
+            yOff="0",
+            xSize=str(int(window.width)),
+            ySize=str(int(window.height)),
         )
         ElementTree.SubElement(
-            source, "DstRect", xOff=str(int(window.col_off)), yOff=str(int(window.row_off)),
-            xSize=str(int(window.width)), ySize=str(int(window.height)),
+            source,
+            "DstRect",
+            xOff=str(int(window.col_off)),
+            yOff=str(int(window.row_off)),
+            xSize=str(int(window.width)),
+            ySize=str(int(window.height)),
         )
     return ElementTree.tostring(root)
 
@@ -409,13 +416,20 @@ def _load_and_reproject_raster(
             source_data = src.read(indexes, window=window, out_dtype="float64")
             src_valid = src.dataset_mask(window=window) > 0
             for index, band in enumerate(indexes):
-                src_valid &= (src.read_masks(band, window=window) > 0) & np.isfinite(source_data[index])
+                src_valid &= (src.read_masks(band, window=window) > 0) & np.isfinite(
+                    source_data[index]
+                )
             source_data[:, ~src_valid] = np.nan
             with rasterio.io.MemoryFile() as buffer:
                 with buffer.open(
-                    driver="GTiff", width=int(window.width), height=int(window.height),
-                    count=src_count, dtype="float64", nodata=np.nan,
-                    crs=src.crs, transform=src.window_transform(window),
+                    driver="GTiff",
+                    width=int(window.width),
+                    height=int(window.height),
+                    count=src_count,
+                    dtype="float64",
+                    nodata=np.nan,
+                    crs=src.crs,
+                    transform=src.window_transform(window),
                 ) as writer:
                     writer.write(source_data)
                 del source_data
@@ -540,7 +554,9 @@ def process_imagery(
     land_pixel_count = int(np.sum(land_mask))
 
     land_data = target_data[:, land_mask]
-    land_variance = float(np.var(land_data.astype(np.float64))) if land_pixel_count else 0.0
+    land_variance = (
+        float(np.var(land_data.astype(np.float64))) if land_pixel_count else 0.0
+    )
     if land_pixel_count and reject_all_black and bool(np.all(land_data == 0)):
         raise ValueError("Satellite tile is all black over land")
     if land_pixel_count and reject_all_white and bool(np.all(land_data == 255)):

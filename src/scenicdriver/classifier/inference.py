@@ -9,17 +9,15 @@ loaded checkpoint's contract instead of re-declaring normalization stats.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-import math
 from typing import Any
 
 try:
     from torchvision import transforms
 except ImportError:
-    raise ImportError(
-        "torchvision required. Install with: uv sync"
-    )
+    raise ImportError("torchvision required. Install with: uv sync")
 
 
 # ImageNet normalization statistics
@@ -61,7 +59,7 @@ class PreprocessingContract:
         *,
         class_names: Sequence[str],
         image_size: int = DEFAULT_IMAGE_SIZE,
-    ) -> "PreprocessingContract":
+    ) -> PreprocessingContract:
         if normalization not in NORMALIZATION_STATS:
             raise ValueError(
                 f"unknown classifier normalization {normalization!r}; "
@@ -79,7 +77,7 @@ class PreprocessingContract:
         )
 
     @classmethod
-    def from_dict(cls, value: Any) -> "PreprocessingContract":
+    def from_dict(cls, value: Any) -> PreprocessingContract:
         """Validate a persisted contract; stats must match the named normalization."""
         if not isinstance(value, Mapping):
             raise ValueError("classifier preprocessing contract must be a mapping")
@@ -102,12 +100,15 @@ class PreprocessingContract:
                 not isinstance(raw, (list, tuple))
                 or len(raw) != 3
                 or not all(
-                    isinstance(item, (int, float)) and not isinstance(item, bool)
+                    isinstance(item, (int, float))
+                    and not isinstance(item, bool)
                     and math.isfinite(item)
                     for item in raw
                 )
             ):
-                raise ValueError(f"classifier preprocessing {key} must be 3 finite numbers")
+                raise ValueError(
+                    f"classifier preprocessing {key} must be 3 finite numbers"
+                )
             stats[key] = tuple(float(item) for item in raw)
         expected_mean, expected_std = NORMALIZATION_STATS[normalization]
         if stats["mean"] != tuple(expected_mean) or stats["std"] != tuple(expected_std):
@@ -115,8 +116,14 @@ class PreprocessingContract:
                 f"classifier preprocessing stats do not match {normalization!r} normalization"
             )
         image_size = value["image_size"]
-        if isinstance(image_size, bool) or not isinstance(image_size, int) or image_size < 1:
-            raise ValueError("classifier preprocessing image_size must be a positive integer")
+        if (
+            isinstance(image_size, bool)
+            or not isinstance(image_size, int)
+            or image_size < 1
+        ):
+            raise ValueError(
+                "classifier preprocessing image_size must be a positive integer"
+            )
         class_names = value["class_names"]
         if (
             not isinstance(class_names, (list, tuple))
@@ -158,11 +165,13 @@ class PreprocessingContract:
 def get_inference_transform(preprocessing: PreprocessingContract) -> transforms.Compose:
     """Inference pipeline defined by a checkpoint's preprocessing contract."""
     size = preprocessing.image_size
-    return transforms.Compose([
-        transforms.Resize((size, size)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=preprocessing.mean, std=preprocessing.std),
-    ])
+    return transforms.Compose(
+        [
+            transforms.Resize((size, size)),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=preprocessing.mean, std=preprocessing.std),
+        ]
+    )
 
 
 def get_training_transform(preprocessing: PreprocessingContract) -> transforms.Compose:
@@ -174,11 +183,13 @@ def get_training_transform(preprocessing: PreprocessingContract) -> transforms.C
     - Random rotation (viewing angle invariance)
     - Random resized crop (scale invariance)
     """
-    return transforms.Compose([
-        transforms.RandomResizedCrop(preprocessing.image_size, scale=(0.8, 1.0)),
-        transforms.RandomHorizontalFlip(p=0.5),
-        transforms.RandomVerticalFlip(p=0.5),
-        transforms.RandomRotation(degrees=15),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=preprocessing.mean, std=preprocessing.std),
-    ])
+    return transforms.Compose(
+        [
+            transforms.RandomResizedCrop(preprocessing.image_size, scale=(0.8, 1.0)),
+            transforms.RandomHorizontalFlip(p=0.5),
+            transforms.RandomVerticalFlip(p=0.5),
+            transforms.RandomRotation(degrees=15),
+            transforms.ToTensor(),
+            transforms.Normalize(mean=preprocessing.mean, std=preprocessing.std),
+        ]
+    )

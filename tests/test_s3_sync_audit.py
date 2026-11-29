@@ -9,8 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pandas as pd
-from PIL import Image
 import pytest
+from PIL import Image
 
 
 def test_lifecycle_rule_targets_canonical_raw_images_prefix() -> None:
@@ -70,6 +70,7 @@ def _write_aws_shim(tmp_path: Path) -> Path:
     return calls_path
 
 
+@pytest.mark.integration
 def test_s3_sync_dry_run_uses_expected_prefixes_without_aws(tmp_path: Path) -> None:
     calls_path = _write_aws_shim(tmp_path)
     env = os.environ.copy()
@@ -100,6 +101,7 @@ def test_s3_sync_dry_run_uses_expected_prefixes_without_aws(tmp_path: Path) -> N
     ]
 
 
+@pytest.mark.integration
 def test_s3_sync_requires_bucket(tmp_path: Path) -> None:
     _write_aws_shim(tmp_path)
     env = os.environ.copy()
@@ -358,6 +360,7 @@ def test_classifier_resume_requires_canonical_best_acc() -> None:
 
 def test_upload_prefix_verified_success(tmp_path: Path) -> None:
     import hashlib
+
     from scenicdriver.data_pipeline.s3 import upload_prefix
 
     local_file = tmp_path / "test.bin"
@@ -614,7 +617,9 @@ def test_inventory_reuse_requires_matching_acquisition_and_output_hashes(
 ) -> None:
     import hashlib
 
-    from scenicdriver.data_pipeline.source_contracts import compute_acquisition_tile_identity
+    from scenicdriver.data_pipeline.source_contracts import (
+        compute_acquisition_tile_identity,
+    )
     from scenicdriver.data_pipeline.tile_inventory import scan_tile_inventory
 
     row = {

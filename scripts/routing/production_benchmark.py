@@ -11,40 +11,44 @@ The independent quality gate enumerates only explicitly labelled generated
 small/medium fixtures, not the production request corpus. Measured oracle gaps
 are separate from ``optimality_gap``: for ``approximate-universal-ceiling``
 that field is merely ``1 - objective``, never a request-specific certificate.
+
+Usage:
+    uv run python scripts/routing/production_benchmark.py [options]
 """
 
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
-from contextlib import contextmanager
-from dataclasses import dataclass
+import atexit
 import hashlib
+import heapq
 import json
 import math
-import pickle
-import heapq
-import struct
 import os
+import pickle
 import random
-from concurrent.futures import ProcessPoolExecutor, as_completed
 import resource
 import select
 import signal
+import struct
 import sys
-import atexit
 import tempfile
+from collections import defaultdict
+from collections.abc import Iterator, Mapping
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic, perf_counter
-from typing import Any, Iterator, Mapping
+from typing import Any
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.route_planner import service as route_service  # noqa: E402
-from scenicdriver.route_planner.cost import (  # noqa: E402
+from scenicdriver.route_planner import service as route_service
+from scenicdriver.route_planner.cancellation import (
+    RoutingCancelled,
+    RoutingDeadline,
+    RoutingTimeout,
+)
+from scenicdriver.route_planner.cost import (
     HIGHWAY_ROAD_TYPES,
     MIN_EDGE_COST,
     RoutingPolicy,
@@ -52,24 +56,21 @@ from scenicdriver.route_planner.cost import (  # noqa: E402
     normalize_scenic_score,
     resolve_routing_policy,
 )
-from scenicdriver.route_planner.cancellation import (  # noqa: E402
-    RoutingCancelled,
-    RoutingDeadline,
-    RoutingTimeout,
-)
-from scenicdriver.route_planner.graph import (  # noqa: E402
+from scenicdriver.route_planner.graph import (
     Edge,
     Node,
     RoadGraph,
     write_compact_graph,
 )
-from scenicdriver.route_planner.planner import ScenicRoutePlanner  # noqa: E402
-from scenicdriver.route_planner.service import (  # noqa: E402
+from scenicdriver.route_planner.planner import ScenicRoutePlanner
+from scenicdriver.route_planner.service import (
     RouteRequest,
     clear_route_caches,
     plan_routes,
     preload_route_assets,
 )
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 DEFAULT_CORPUS = Path("scripts/routing/production_benchmark_pairs.json")
@@ -85,10 +86,13 @@ DEFAULT_REPORT = Path(
 
 _BENCHMARK_IMPLEMENTATION_PATHS = {
     "production_benchmark": Path(__file__).resolve(),
-    "route_compact_search": PROJECT_ROOT / "src/scenicdriver/route_planner/_compact_search.py",
-    "route_compact_search_c": PROJECT_ROOT / "src/scenicdriver/route_planner/_compact_search_c.c",
+    "route_compact_search": PROJECT_ROOT
+    / "src/scenicdriver/route_planner/_compact_search.py",
+    "route_compact_search_c": PROJECT_ROOT
+    / "src/scenicdriver/route_planner/_compact_search_c.c",
     "route_cost": PROJECT_ROOT / "src/scenicdriver/route_planner/cost.py",
-    "route_edge_projection": PROJECT_ROOT / "src/scenicdriver/route_planner/_edge_projection.py",
+    "route_edge_projection": PROJECT_ROOT
+    / "src/scenicdriver/route_planner/_edge_projection.py",
     "route_graph": PROJECT_ROOT / "src/scenicdriver/route_planner/graph.py",
     "route_planner": PROJECT_ROOT / "src/scenicdriver/route_planner/planner.py",
     "route_service": PROJECT_ROOT / "src/scenicdriver/route_planner/service.py",
@@ -1387,7 +1391,6 @@ def _has_request_specific_certificate(route: Mapping[str, Any]) -> bool:
     return route.get("exactness_status") in {"exact", "approximate-certified"}
 
 
-
 def _no_better_reason_consistent(
     route: Mapping[str, Any],
     objective_value: float | None,
@@ -1670,16 +1673,16 @@ def evaluate_service_response(
     search_evidence = declared_properties.get("search_diagnostics", {})
     diagnostic_search = (
         diagnostics_payload.get("search_diagnostics", {})
-        if isinstance(diagnostics_payload, Mapping) else {}
+        if isinstance(diagnostics_payload, Mapping)
+        else {}
     )
-    universal_ceiling_semantics_ok = (
-        scenic["exactness_status"] != "approximate-universal-ceiling"
-        or (
-            isinstance(search_evidence, Mapping)
-            and search_evidence.get("upper_bound_kind") == "universal-ceiling"
-            and isinstance(diagnostic_search, Mapping)
-            and diagnostic_search.get("upper_bound_kind") == "universal-ceiling"
-        )
+    universal_ceiling_semantics_ok = scenic[
+        "exactness_status"
+    ] != "approximate-universal-ceiling" or (
+        isinstance(search_evidence, Mapping)
+        and search_evidence.get("upper_bound_kind") == "universal-ceiling"
+        and isinstance(diagnostic_search, Mapping)
+        and diagnostic_search.get("upper_bound_kind") == "universal-ceiling"
     )
     reason_ok = _no_better_reason_consistent(scenic, recomputed_objective)
     expected_highway_preference = 2.0 if avoidance_fallback else 0.0
@@ -1787,7 +1790,9 @@ def evaluate_service_response(
     ]
     return {
         "status": "ok" if not failed_invariants else "invalid",
-        "objective_mode": "fixed_scenic_priority" if scenic_priority else "planner_scalarized",
+        "objective_mode": "fixed_scenic_priority"
+        if scenic_priority
+        else "planner_scalarized",
         "diagnostics": dict(result.get("diagnostics", {})),
         "score_mapping": dict(result.get("score_mapping", {})),
         "routes": {"scenic": scenic, "baseline": baseline},
@@ -1811,14 +1816,17 @@ def evaluate_service_response(
         "upper_bound_kind": (
             "universal-ceiling"
             if scenic["exactness_status"] == "approximate-universal-ceiling"
-            else ("exact" if scenic["exactness_status"] == "exact" else "request-specific")
+            else (
+                "exact" if scenic["exactness_status"] == "exact" else "request-specific"
+            )
         ),
         "request_specific_optimality_certification": _has_request_specific_certificate(
             scenic
         ),
         "candidate_multipliers": (
             search_evidence.get("candidate_multipliers")
-            if isinstance(search_evidence, Mapping) else None
+            if isinstance(search_evidence, Mapping)
+            else None
         ),
         "no_route_reason": declared_properties.get("no_route_reason"),
         "failed_invariants": list(failed_invariants),
@@ -1871,8 +1879,6 @@ def _pair_distance(pair: Mapping[str, Any]) -> float:
     start = tuple(float(value) for value in pair["start"])
     end = tuple(float(value) for value in pair["end"])
     return _haversine_km(start, end)
-
-
 
 
 def _classify_pairs(
@@ -2034,27 +2040,43 @@ def _invariant_summary(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
     for group in groups_q.values():
         ordered = sorted(group, key=lambda row: row["q"])
         for previous, current in zip(ordered, ordered[1:]):
-            previous_components = previous["evaluation"]["objective"]["components_recomputed"]
-            current_components = current["evaluation"]["objective"]["components_recomputed"]
-            prev_value = previous_components["scenic_utility"] - previous_components["duration_utility"]
-            current_value = current_components["scenic_utility"] - current_components["duration_utility"]
+            previous_components = previous["evaluation"]["objective"][
+                "components_recomputed"
+            ]
+            current_components = current["evaluation"]["objective"][
+                "components_recomputed"
+            ]
+            prev_value = (
+                previous_components["scenic_utility"]
+                - previous_components["duration_utility"]
+            )
+            current_value = (
+                current_components["scenic_utility"]
+                - current_components["duration_utility"]
+            )
             if any(
                 not _has_request_specific_certificate(row["evaluation"])
                 for row in (previous, current)
             ):
-                counts["monotonic_best_scalarized_slope_q"]["not_proven_universal_ceiling"] += 1
+                counts["monotonic_best_scalarized_slope_q"][
+                    "not_proven_universal_ceiling"
+                ] += 1
                 continue
             if (previous["evaluation"].get("optimality_gap") or 0.0) > 0.0 or (
                 current["evaluation"].get("optimality_gap") or 0.0
             ) > 0.0:
-                counts["monotonic_best_scalarized_slope_q"]["not_proven_positive_gap"] += 1
+                counts["monotonic_best_scalarized_slope_q"][
+                    "not_proven_positive_gap"
+                ] += 1
                 continue
             if prev_value is None or current_value is None:
                 counts["monotonic_best_scalarized_slope_q"]["skip"] += 1
             elif current_value + 1e-8 >= prev_value:
                 counts["monotonic_best_scalarized_slope_q"]["pass"] += 1
             elif (current["evaluation"].get("optimality_gap") or 0.0) > 0.0:
-                counts["monotonic_best_scalarized_slope_q"]["not_proven_positive_gap"] += 1
+                counts["monotonic_best_scalarized_slope_q"][
+                    "not_proven_positive_gap"
+                ] += 1
             else:
                 counts["monotonic_best_scalarized_slope_q"]["fail"] += 1
     for group in groups_k.values():
@@ -2066,7 +2088,9 @@ def _invariant_summary(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
                 not _has_request_specific_certificate(row["evaluation"])
                 for row in (previous, current)
             ):
-                counts["monotonic_best_utility_kappa"]["not_proven_universal_ceiling"] += 1
+                counts["monotonic_best_utility_kappa"][
+                    "not_proven_universal_ceiling"
+                ] += 1
                 continue
             if (previous["evaluation"].get("optimality_gap") or 0.0) > 0.0 or (
                 current["evaluation"].get("optimality_gap") or 0.0
@@ -2228,18 +2252,25 @@ def _direct_planner_response(
             deadline=deadline,
         )
     highway_avoidance_fallback = fallback_reason is not None
-    strict_highway_avoidance_applied = request.avoid_highways and not highway_avoidance_fallback
+    strict_highway_avoidance_applied = (
+        request.avoid_highways and not highway_avoidance_fallback
+    )
     highway_avoidance_fallback_reason = fallback_reason
     deadline.check()
-    fastest_duration = route_service._detour_reference_duration(scenic_route, baseline_route)
+    fastest_duration = route_service._detour_reference_duration(
+        scenic_route, baseline_route
+    )
     duration_utility = _duration_utility(
-        scenic_route.estimated_duration_minutes, fastest_duration, request.max_detour_factor
+        scenic_route.estimated_duration_minutes,
+        fastest_duration,
+        request.max_detour_factor,
     )
     scenic_utility = _normalise_score(scenic_route.average_scenic_score)
     base_objective = (1.0 - q) * duration_utility + q * scenic_utility
     absolute = (
         scenic_route.average_scenic_score - baseline_route.average_scenic_score
-        if baseline_route is not None else None
+        if baseline_route is not None
+        else None
     )
     same_route = baseline_route is not None and (
         route_service._route_comparison_identity(scenic_route, deadline=deadline)
@@ -2253,7 +2284,8 @@ def _direct_planner_response(
     if same_route or (absolute is not None and absolute <= 0.0):
         reason = (
             ("same_route" if same_route else "no_better_route")
-            if certified else "approximation_did_not_find_scenic_improvement"
+            if certified
+            else "approximation_did_not_find_scenic_improvement"
         )
     objective = {
         "duration_utility": duration_utility,
@@ -2261,24 +2293,28 @@ def _direct_planner_response(
         "objective_value": float(scenic_route.objective_value),
         "optimization_mode": (
             "scalarized_with_best_effort_highway_avoidance_under_duration_cap"
-            if highway_avoidance_fallback else "scalarized_under_duration_cap"
+            if highway_avoidance_fallback
+            else "scalarized_under_duration_cap"
         ),
         "highway_preference": 2.0 if highway_avoidance_fallback else 0.0,
         "highway_avoidance_cost": (
             max(0.0, base_objective - scenic_route.objective_value)
-            if highway_avoidance_fallback else 0.0
+            if highway_avoidance_fallback
+            else 0.0
         ),
         "normalized_scenic_score": scenic_utility,
         "requested_max_detour_factor": float(request.max_detour_factor),
         "applied_max_detour_factor": float(request.max_detour_factor),
         "actual_duration_ratio": (
             scenic_route.estimated_duration_minutes / fastest_duration
-            if fastest_duration > 0.0 else 1.0
+            if fastest_duration > 0.0
+            else 1.0
         ),
         "scenic_score_delta_absolute": absolute,
         "scenic_score_delta_relative": (
             absolute / abs(baseline_route.average_scenic_score)
-            if absolute is not None and baseline_route.average_scenic_score else None
+            if absolute is not None and baseline_route.average_scenic_score
+            else None
         ),
         "same_route": same_route,
         "no_better_route_reason": reason,
@@ -2382,7 +2418,9 @@ def _direct_planner_response(
             "score_application_elapsed_ms": 0.0,
             "planning_elapsed_ms": 0.0,
             "exactness_status": scenic_feature["properties"].get("exactness_status"),
-            "search_diagnostics": scenic_feature["properties"].get("search_diagnostics", {}),
+            "search_diagnostics": scenic_feature["properties"].get(
+                "search_diagnostics", {}
+            ),
             "optimality_gap": scenic_feature["properties"].get("optimality_gap"),
             "certified_upper_bound": scenic_feature["properties"].get(
                 "certified_upper_bound"
@@ -2675,16 +2713,18 @@ def _execute_case(
                         )
                         deadline.check()
                         service_check["reason"] = (
-                            None if service_check["evaluation"]["status"] == "ok"
-                            else "invalid:" + ",".join(
-                                service_check["evaluation"]["failed_invariants"]
-                            )
+                            None
+                            if service_check["evaluation"]["status"] == "ok"
+                            else "invalid:"
+                            + ",".join(service_check["evaluation"]["failed_invariants"])
                         )
                     except Exception as error:
                         service_check["evaluation"] = {"status": "error"}
                         service_check["reason"] = _error_reason(error)
                         service_check["error"] = str(error)
-                    service_check["wall_ms"] = (perf_counter() - service_started) * 1000.0
+                    service_check["wall_ms"] = (
+                        perf_counter() - service_started
+                    ) * 1000.0
         except Exception as error:
             row["evaluation"] = {"status": "error"}
             row["reason"] = _error_reason(error)
@@ -2823,7 +2863,8 @@ def _timeout_row(
         "case_id": case_id,
         "execution_mode": "direct_planner",
         "parameter_scope": "planner_scalarized",
-        "service_check_requested": strict_service_full or case_id in STRICT_SERVICE_CASE_IDS,
+        "service_check_requested": strict_service_full
+        or case_id in STRICT_SERVICE_CASE_IDS,
         "pair_id": spec.pair_id,
         "start": list(spec.start),
         "end": list(spec.end),
@@ -2850,7 +2891,8 @@ def _worker_failure_row(
         "case_id": _case_id(spec),
         "execution_mode": "direct_planner",
         "parameter_scope": "planner_scalarized",
-        "service_check_requested": strict_full or _case_id(spec) in STRICT_SERVICE_CASE_IDS,
+        "service_check_requested": strict_full
+        or _case_id(spec) in STRICT_SERVICE_CASE_IDS,
         "pair_id": spec.pair_id,
         "start": list(spec.start),
         "end": list(spec.end),
@@ -2883,23 +2925,38 @@ def _generated_oracle_fixtures() -> list[_OracleFixture]:
     fixtures: list[_OracleFixture] = []
 
     def add_edge(
-        graph: RoadGraph, edge_id: str, start: str, end: str,
-        duration: float, score: float, *, speed: float = 60.0,
+        graph: RoadGraph,
+        edge_id: str,
+        start: str,
+        end: str,
+        duration: float,
+        score: float,
+        *,
+        speed: float = 60.0,
         road_type: str = "secondary",
     ) -> None:
-        graph.add_edge(Edge(
-            id=edge_id, start_node_id=start, end_node_id=end,
-            distance_km=duration * speed / 60.0, scenic_score=score,
-            road_type=road_type, speed_limit_kmh=speed, one_way=True,
-        ))
+        graph.add_edge(
+            Edge(
+                id=edge_id,
+                start_node_id=start,
+                end_node_id=end,
+                distance_km=duration * speed / 60.0,
+                scenic_score=score,
+                road_type=road_type,
+                speed_limit_kmh=speed,
+                one_way=True,
+            )
+        )
 
     # Additive costs .2, .05, .02 at durations 1, 2, 3. The cap is 2.
     # Legacy lambda=0 selects the infeasible path; .25 and above select fast.
     # Adaptive scale=.2 and midpoint=.1 expose the feasible .975-score path.
     graph = RoadGraph()
     for node_id, lat, lon in (
-        ("S", 42.0, -72.0), ("A", 42.01, -72.01),
-        ("B", 42.01, -71.99), ("G", 42.02, -72.0),
+        ("S", 42.0, -72.0),
+        ("A", 42.01, -72.01),
+        ("B", 42.01, -71.99),
+        ("G", 42.02, -72.0),
     ):
         graph.add_node(Node(node_id, lat, lon))
     add_edge(graph, "fast", "S", "G", 1.0, 8.0)
@@ -2907,42 +2964,63 @@ def _generated_oracle_fixtures() -> list[_OracleFixture]:
     add_edge(graph, "feasible-2", "A", "G", 1.0, 9.75)
     add_edge(graph, "over-cap-1", "S", "B", 1.5, 10.0 - 0.2 / 3.0)
     add_edge(graph, "over-cap-2", "B", "G", 1.5, 10.0 - 0.2 / 3.0)
-    fixtures.append(_OracleFixture(
-        "small_multiplier_unlock", "small", graph, (42.0, -72.0),
-        (42.02, -72.0), resolve_routing_policy(
-            scenic_weight=1.0, kappa=2.0, scenic_priority=True,
-        ),
-    ))
+    fixtures.append(
+        _OracleFixture(
+            "small_multiplier_unlock",
+            "small",
+            graph,
+            (42.0, -72.0),
+            (42.02, -72.0),
+            resolve_routing_policy(
+                scenic_weight=1.0,
+                kappa=2.0,
+                scenic_priority=True,
+            ),
+        )
+    )
 
     for seed in range(6):
         rng = random.Random(731 + seed)
         graph = RoadGraph()
         for index in range(6):
-            graph.add_node(Node(
-                str(index), 42.0 + index * 0.01, -72.0 + (index % 2) * 0.002,
-            ))
+            graph.add_node(
+                Node(
+                    str(index),
+                    42.0 + index * 0.01,
+                    -72.0 + (index % 2) * 0.002,
+                )
+            )
         for start in range(5):
             for end in range(start + 1, 6):
                 if end > start + 1 and rng.random() < 0.35:
                     continue
                 add_edge(
-                    graph, f"{start}-{end}", str(start), str(end),
-                    rng.uniform(0.7, 4.0), rng.uniform(2.0, 9.6),
+                    graph,
+                    f"{start}-{end}",
+                    str(start),
+                    str(end),
+                    rng.uniform(0.7, 4.0),
+                    rng.uniform(2.0, 9.6),
                     speed=rng.choice((30.0, 60.0, 90.0)),
                     road_type=(
-                        "motorway" if end > start + 1 and seed % 2 == 0
-                        else "secondary"
+                        "motorway" if end > start + 1 and seed % 2 == 0 else "secondary"
                     ),
                 )
-        fixtures.append(_OracleFixture(
-            f"small_seed_{seed}", "small", graph, (42.0, -72.0),
-            (42.05, -71.998), resolve_routing_policy(
-                scenic_weight=(0.5, 0.8, 1.0)[seed % 3],
-                kappa=(1.0, 1.8, 2.2)[seed % 3],
-                strict_highways=seed % 3 == 0,
-                scenic_priority=seed % 2 == 0,
-            ),
-        ))
+        fixtures.append(
+            _OracleFixture(
+                f"small_seed_{seed}",
+                "small",
+                graph,
+                (42.0, -72.0),
+                (42.05, -71.998),
+                resolve_routing_policy(
+                    scenic_weight=(0.5, 0.8, 1.0)[seed % 3],
+                    kappa=(1.0, 1.8, 2.2)[seed % 3],
+                    strict_highways=seed % 3 == 0,
+                    scenic_priority=seed % 2 == 0,
+                ),
+            )
+        )
 
     # Subdivide the analytic unlock into a medium graph without changing costs.
     graph = RoadGraph()
@@ -2957,17 +3035,31 @@ def _generated_oracle_fixtures() -> list[_OracleFixture]:
         for index in range(1, 9):
             current = "G" if index == 8 else f"{branch}-{index}"
             if index < 8:
-                graph.add_node(Node(
-                    current, 42.0 + index * 0.0025, -72.0 + offset,
-                ))
-            add_edge(graph, f"{branch}-edge-{index}", previous, current, duration / 8, score)
+                graph.add_node(
+                    Node(
+                        current,
+                        42.0 + index * 0.0025,
+                        -72.0 + offset,
+                    )
+                )
+            add_edge(
+                graph, f"{branch}-edge-{index}", previous, current, duration / 8, score
+            )
             previous = current
-    fixtures.append(_OracleFixture(
-        "medium_multiplier_unlock", "medium", graph, (42.0, -72.0),
-        (42.02, -72.0), resolve_routing_policy(
-            scenic_weight=1.0, kappa=2.0, scenic_priority=True,
-        ),
-    ))
+    fixtures.append(
+        _OracleFixture(
+            "medium_multiplier_unlock",
+            "medium",
+            graph,
+            (42.0, -72.0),
+            (42.02, -72.0),
+            resolve_routing_policy(
+                scenic_weight=1.0,
+                kappa=2.0,
+                scenic_priority=True,
+            ),
+        )
+    )
 
     # 8 diamonds = 256 simple paths, 26 nodes including an over-cap spur.
     # At cap 11.2 only six of eight scenic branches fit. Scalar probes can
@@ -2987,18 +3079,29 @@ def _generated_oracle_fixtures() -> list[_OracleFixture]:
     graph.add_node(Node("over-cap", 42.04, -72.02))
     add_edge(graph, "spur-a", "v0", "over-cap", 20.0, 10.0)
     add_edge(graph, "spur-b", "over-cap", "v8", 20.0, 10.0)
-    fixtures.append(_OracleFixture(
-        "medium_bounded_corridor", "medium", graph, (42.0, -72.0),
-        (42.08, -72.0), resolve_routing_policy(
-            scenic_weight=1.0, kappa=1.4, scenic_priority=True,
-        ),
-    ))
+    fixtures.append(
+        _OracleFixture(
+            "medium_bounded_corridor",
+            "medium",
+            graph,
+            (42.0, -72.0),
+            (42.08, -72.0),
+            resolve_routing_policy(
+                scenic_weight=1.0,
+                kappa=1.4,
+                scenic_priority=True,
+            ),
+        )
+    )
     return fixtures
 
 
 def _duration_corridor_upper_bound(
-    planner: ScenicRoutePlanner, start: Node, goal: Node,
-    duration_cap: float, policy: RoutingPolicy,
+    planner: ScenicRoutePlanner,
+    start: Node,
+    goal: Node,
+    duration_cap: float,
+    policy: RoutingPolicy,
 ) -> dict[str, Any]:
     """Independent duration-corridor ceiling, not an exact optimum.
 
@@ -3019,7 +3122,8 @@ def _duration_corridor_upper_bound(
             edges.append(edge)
 
     def distances(
-        adjacency: Mapping[str, list[tuple[str, float]]], source: str,
+        adjacency: Mapping[str, list[tuple[str, float]]],
+        source: str,
     ) -> dict[str, float]:
         result = {source: 0.0}
         queue = [(0.0, source)]
@@ -3037,22 +3141,28 @@ def _duration_corridor_upper_bound(
     forward = distances(outgoing, start.id)
     reverse = distances(incoming, goal.id)
     eligible = [
-        edge for edge in edges
-        if str(edge.start_node_id) in forward and str(edge.end_node_id) in reverse
+        edge
+        for edge in edges
+        if str(edge.start_node_id) in forward
+        and str(edge.end_node_id) in reverse
         and planner._duration_within_cap(
             forward[str(edge.start_node_id)]
             + float(edge.travel_time_minutes)
-            + reverse[str(edge.end_node_id)], duration_cap,
+            + reverse[str(edge.end_node_id)],
+            duration_cap,
         )
     ]
-    maximum = max((normalize_scenic_score(edge.scenic_score) for edge in eligible), default=0.0)
+    maximum = max(
+        (normalize_scenic_score(edge.scenic_score) for edge in eligible), default=0.0
+    )
     return {
         "upper_bound_kind": "duration-corridor-edge-score-ceiling",
         "eligible_traversal_count": len(eligible),
         "policy_traversal_count": len(edges),
         "maximum_normalized_edge_score": maximum,
         "objective_upper_bound": (
-            maximum if policy.scenic_priority
+            maximum
+            if policy.scenic_priority
             else 1.0 - policy.scenic_weight + policy.scenic_weight * maximum
         ),
     }
@@ -3104,24 +3214,38 @@ def _run_generated_oracle_corpus() -> dict[str, Any]:
                 policy = fixture.policy
                 oracle = ScenicRoutePlanner(graph=graph)
                 request = oracle._build_endpoint_access_request(
-                    fixture.start, fixture.end, avoid_highways=policy.strict_highways,
+                    fixture.start,
+                    fixture.end,
+                    avoid_highways=policy.strict_highways,
                 )
                 oracle.graph = request.overlay
                 start = request.overlay.nodes[request.start_node_id]
                 goal = request.overlay.nodes[request.end_node_id]
-                fastest = oracle._canonical_fastest_edges(start, goal, policy.strict_highways)
+                fastest = oracle._canonical_fastest_edges(
+                    start, goal, policy.strict_highways
+                )
                 if fastest is None:
-                    raise RuntimeError(f"generated oracle fixture has no route: {fixture.name}")
+                    raise RuntimeError(
+                        f"generated oracle fixture has no route: {fixture.name}"
+                    )
                 fastest_duration = oracle._path_duration_minutes(fastest)
                 cap = fastest_duration * policy.kappa
                 optimum_edges, optimum = oracle._enumerate_simple_optimum(
-                    start, goal, q=policy.scenic_weight, kappa=policy.kappa,
+                    start,
+                    goal,
+                    q=policy.scenic_weight,
+                    kappa=policy.kappa,
                     fastest_duration_minutes=fastest_duration,
-                    duration_cap_minutes=cap, policy=policy,
+                    duration_cap_minutes=cap,
+                    policy=policy,
                 )
                 if optimum_edges is None or optimum is None:
-                    raise RuntimeError(f"generated oracle fixture is infeasible: {fixture.name}")
-                corridor = _duration_corridor_upper_bound(oracle, start, goal, cap, policy)
+                    raise RuntimeError(
+                        f"generated oracle fixture is infeasible: {fixture.name}"
+                    )
+                corridor = _duration_corridor_upper_bound(
+                    oracle, start, goal, cap, policy
+                )
                 candidates: dict[str, Any] = {}
                 for variant in ("legacy", "adaptive"):
                     planner = ScenicRoutePlanner(graph=graph)
@@ -3133,73 +3257,114 @@ def _run_generated_oracle_corpus() -> dict[str, Any]:
                     setattr(request.overlay, "_route_access_request", request)
                     if variant == "legacy":
                         planner._scenic_search_multipliers = lambda *args, **kwargs: (
-                            0.0, 0.25, 0.75, 1.5,
+                            0.0,
+                            0.25,
+                            0.75,
+                            1.5,
                         )
                     route = planner.find_scenic_route(
-                        fixture.start, fixture.end, scenic_weight=policy.scenic_weight,
+                        fixture.start,
+                        fixture.end,
+                        scenic_weight=policy.scenic_weight,
                         max_detour_factor=policy.kappa,
                         strict_highways=policy.strict_highways,
                         highway_preference=policy.highway_preference,
                         scenic_priority=policy.scenic_priority,
                         detour_reference_duration_minutes=fastest_duration,
                     )
-                    edges = [request.overlay.edges[edge_id] for edge_id in route.edge_ids]
+                    edges = [
+                        request.overlay.edges[edge_id] for edge_id in route.edge_ids
+                    ]
                     evaluation = evaluate_path(
-                        edges, q=policy.scenic_weight, kappa=policy.kappa,
-                        fastest_duration_minutes=fastest_duration, policy=policy,
+                        edges,
+                        q=policy.scenic_weight,
+                        kappa=policy.kappa,
+                        fastest_duration_minutes=fastest_duration,
+                        policy=policy,
                     )
                     nodes = [start.id] + [str(edge.end_node_id) for edge in edges]
                     valid = (
-                        all(str(edge.start_node_id) == node for edge, node in zip(edges, nodes))
-                        and nodes[-1] == goal.id and len(nodes) == len(set(nodes))
-                        and oracle._duration_within_cap(evaluation.duration_minutes, cap)
-                        and (not policy.strict_highways or evaluation.highway_count == 0)
+                        all(
+                            str(edge.start_node_id) == node
+                            for edge, node in zip(edges, nodes)
+                        )
+                        and nodes[-1] == goal.id
+                        and len(nodes) == len(set(nodes))
+                        and oracle._duration_within_cap(
+                            evaluation.duration_minutes, cap
+                        )
+                        and (
+                            not policy.strict_highways or evaluation.highway_count == 0
+                        )
                         and _close_enough(evaluation.objective, route.objective_value)
                         and evaluation.objective <= optimum.objective + 1e-9
-                        and route.search_diagnostics.get("mode") == "compiled-lagrangian"
+                        and route.search_diagnostics.get("mode")
+                        == "compiled-lagrangian"
                         and route.exactness_status == "approximate-universal-ceiling"
                         and not route.search_diagnostics.get("deadline_reached")
-                        and _certification_consistent({
-                            "exactness_status": route.exactness_status,
-                            "optimality_gap": route.optimality_gap,
-                            "certified_upper_bound": route.certified_upper_bound,
-                        }, evaluation.objective)
+                        and _certification_consistent(
+                            {
+                                "exactness_status": route.exactness_status,
+                                "optimality_gap": route.optimality_gap,
+                                "certified_upper_bound": route.certified_upper_bound,
+                            },
+                            evaluation.objective,
+                        )
                     )
                     candidates[variant] = {
                         "objective": evaluation.objective,
-                        "measured_oracle_gap": max(0.0, optimum.objective - evaluation.objective),
+                        "measured_oracle_gap": max(
+                            0.0, optimum.objective - evaluation.objective
+                        ),
                         "duration_minutes": evaluation.duration_minutes,
                         "edge_ids": list(route.edge_ids),
-                        "candidate_multipliers": route.search_diagnostics["candidate_multipliers"],
+                        "candidate_multipliers": route.search_diagnostics[
+                            "candidate_multipliers"
+                        ],
                         "search_mode": route.search_diagnostics["mode"],
                         "exactness_status": route.exactness_status,
-                        "upper_bound_kind": route.search_diagnostics["upper_bound_kind"],
+                        "upper_bound_kind": route.search_diagnostics[
+                            "upper_bound_kind"
+                        ],
                         "certified_upper_bound": route.certified_upper_bound,
                         "optimality_gap": route.optimality_gap,
                         "request_specific_optimality_certification": False,
-                        "deadline_reached": route.search_diagnostics["deadline_reached"],
+                        "deadline_reached": route.search_diagnostics[
+                            "deadline_reached"
+                        ],
                         "valid": valid,
                     }
-                cases.append({
-                    "case_id": fixture.name, "size": fixture.size,
-                    "graph_node_count": len(graph.nodes), "graph_edge_count": len(graph.edges),
-                    "q": policy.scenic_weight, "kappa": policy.kappa,
-                    "strict_highways": policy.strict_highways,
-                    "scenic_priority": policy.scenic_priority,
-                    "fastest_duration_minutes": fastest_duration, "duration_cap_minutes": cap,
-                    "oracle_objective": optimum.objective,
-                    "oracle_edge_ids": [str(edge.id) for edge in optimum_edges],
-                    "corridor_bound": corridor, **candidates,
-                    "non_regression": candidates["adaptive"]["objective"] + 1e-9
-                    >= candidates["legacy"]["objective"],
-                    "corridor_bound_consistent": corridor["objective_upper_bound"] + 1e-9
-                    >= optimum.objective,
-                })
+                cases.append(
+                    {
+                        "case_id": fixture.name,
+                        "size": fixture.size,
+                        "graph_node_count": len(graph.nodes),
+                        "graph_edge_count": len(graph.edges),
+                        "q": policy.scenic_weight,
+                        "kappa": policy.kappa,
+                        "strict_highways": policy.strict_highways,
+                        "scenic_priority": policy.scenic_priority,
+                        "fastest_duration_minutes": fastest_duration,
+                        "duration_cap_minutes": cap,
+                        "oracle_objective": optimum.objective,
+                        "oracle_edge_ids": [str(edge.id) for edge in optimum_edges],
+                        "corridor_bound": corridor,
+                        **candidates,
+                        "non_regression": candidates["adaptive"]["objective"] + 1e-9
+                        >= candidates["legacy"]["objective"],
+                        "corridor_bound_consistent": corridor["objective_upper_bound"]
+                        + 1e-9
+                        >= optimum.objective,
+                    }
+                )
             finally:
                 graph.close()
     passed = all(
-        case["non_regression"] and case["corridor_bound_consistent"]
-        and case["legacy"]["valid"] and case["adaptive"]["valid"] for case in cases
+        case["non_regression"]
+        and case["corridor_bound_consistent"]
+        and case["legacy"]["valid"]
+        and case["adaptive"]["valid"]
+        for case in cases
     )
     return {
         "scope": "generated_small_medium_fixtures",
@@ -3221,11 +3386,16 @@ def _run_generated_oracle_corpus() -> dict[str, Any]:
         },
         "measured_oracle_gap_distribution": {
             size: {
-                variant: _gap_distribution([
-                    case[variant]["measured_oracle_gap"] for case in cases
-                    if size == "all" or case["size"] == size
-                ]) for variant in ("legacy", "adaptive")
-            } for size in ("all", "small", "medium")
+                variant: _gap_distribution(
+                    [
+                        case[variant]["measured_oracle_gap"]
+                        for case in cases
+                        if size == "all" or case["size"] == size
+                    ]
+                )
+                for variant in ("legacy", "adaptive")
+            }
+            for size in ("all", "small", "medium")
         },
         "cases": cases,
     }
@@ -3588,11 +3758,13 @@ def run_benchmark(
             "approximate_count": approx,
             "completed_count": len(completed),
             "universal_ceiling_count": sum(
-                row["evaluation"].get("exactness_status") == "approximate-universal-ceiling"
+                row["evaluation"].get("exactness_status")
+                == "approximate-universal-ceiling"
                 for row in completed
             ),
             "request_specific_certificate_count": sum(
-                _has_request_specific_certificate(row["evaluation"]) for row in completed
+                _has_request_specific_certificate(row["evaluation"])
+                for row in completed
             ),
             "optimality_gap_semantics": (
                 "exact_zero_or_request_specific_bound_gap_or_universal_ceiling_gap_by_status"

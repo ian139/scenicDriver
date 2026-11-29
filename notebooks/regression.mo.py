@@ -70,7 +70,11 @@ def _():
 
     _env_use_terrain = _os.getenv("SCENIC_USE_TERRAIN")
     if _env_use_terrain is not None:
-        cfg.use_terrain_features = _env_use_terrain.strip().lower() in {"1", "true", "yes"}
+        cfg.use_terrain_features = _env_use_terrain.strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
 
     _env_features_csv = _os.getenv("SCENIC_TERRAIN_FEATURES_CSV")
     if _env_features_csv:
@@ -86,22 +90,39 @@ def _():
 @app.cell
 def _():
     """Imports."""
-    import torch
-    from torch import nn
-    from torch.utils.data import Dataset, DataLoader
-    import pandas as pd
-    import numpy as np
-    from pathlib import Path
-    from PIL import Image
-    from torchvision import transforms
-    import timm
-    from tqdm import tqdm
     import json
     from datetime import datetime
-    from torchvision.utils import make_grid
-    from torchvision.transforms.functional import to_pil_image
+    from pathlib import Path
 
-    torch, nn, Dataset, DataLoader, pd, np, Path, Image, transforms, timm, tqdm, json, datetime, make_grid, to_pil_image
+    import numpy as np
+    import pandas as pd
+    import timm
+    import torch
+    from PIL import Image
+    from torch import nn
+    from torch.utils.data import DataLoader, Dataset
+    from torchvision import transforms
+    from torchvision.transforms.functional import to_pil_image
+    from torchvision.utils import make_grid
+    from tqdm import tqdm
+
+    (
+        torch,
+        nn,
+        Dataset,
+        DataLoader,
+        pd,
+        np,
+        Path,
+        Image,
+        transforms,
+        timm,
+        tqdm,
+        json,
+        datetime,
+        make_grid,
+        to_pil_image,
+    )
     return (
         DataLoader,
         Dataset,
@@ -186,39 +207,61 @@ def _(DataLoader, Dataset, Image, Path, cfg, np, pd, torch, transforms):
         if not cfg.use_terrain_features:
             pass
         elif not cfg.terrain_features_csv:
-            print("Terrain features enabled but cfg.terrain_features_csv is unset; training RGB-only.")
+            print(
+                "Terrain features enabled but cfg.terrain_features_csv is unset; training RGB-only."
+            )
         elif not Path(cfg.terrain_features_csv).exists():
-            print(f"Terrain features CSV not found: {cfg.terrain_features_csv}; training RGB-only.")
+            print(
+                f"Terrain features CSV not found: {cfg.terrain_features_csv}; training RGB-only."
+            )
         else:
             _feat_df = pd.read_csv(Path(cfg.terrain_features_csv))
-            if "image_path" not in _feat_df.columns and "satellite_path" in _feat_df.columns:
+            if (
+                "image_path" not in _feat_df.columns
+                and "satellite_path" in _feat_df.columns
+            ):
                 try:
                     _rel_base = (
-                        Path(cfg.satellite_dir).resolve().relative_to(Path(cfg.raw_dir).resolve()).as_posix()
+                        Path(cfg.satellite_dir)
+                        .resolve()
+                        .relative_to(Path(cfg.raw_dir).resolve())
+                        .as_posix()
                     )
                 except ValueError:
                     _rel_base = None
                 if _rel_base is None:
-                    print("cfg.satellite_dir is not under cfg.raw_dir; cannot map satellite_path to image_path.")
+                    print(
+                        "cfg.satellite_dir is not under cfg.raw_dir; cannot map satellite_path to image_path."
+                    )
                 else:
                     _feat_df["image_path"] = _feat_df["satellite_path"].apply(
                         lambda p: f"{_rel_base}/{p}" if isinstance(p, str) and p else ""
                     )
-            _absent_cols = [c for c in ["image_path"] + _feat_cols if c not in _feat_df.columns]
+            _absent_cols = [
+                c for c in ["image_path"] + _feat_cols if c not in _feat_df.columns
+            ]
             if _absent_cols:
-                print(f"Terrain features CSV lacks columns {_absent_cols}; training RGB-only.")
+                print(
+                    f"Terrain features CSV lacks columns {_absent_cols}; training RGB-only."
+                )
                 _feat_df = None
 
         if _feat_df is not None:
-            _df = _df.merge(_feat_df[["image_path"] + _feat_cols], on="image_path", how="left")
+            _df = _df.merge(
+                _feat_df[["image_path"] + _feat_cols], on="image_path", how="left"
+            )
             _missing_feats = int(_df["slope_variation"].isna().sum())
             if _missing_feats == len(_df):
-                print("No labels rows matched the terrain features CSV; training RGB-only.")
+                print(
+                    "No labels rows matched the terrain features CSV; training RGB-only."
+                )
                 _df = _df.drop(columns=_feat_cols)
             else:
                 terrain_enabled = True
                 if _missing_feats:
-                    print(f"Missing terrain features for {_missing_feats} rows; filling defaults.")
+                    print(
+                        f"Missing terrain features for {_missing_feats} rows; filling defaults."
+                    )
                 for _col in _feat_cols:
                     _df[_col] = _df[_col].fillna(0.0)
                 print("Terrain feature summary:")
@@ -244,8 +287,8 @@ def _(DataLoader, Dataset, Image, Path, cfg, np, pd, torch, transforms):
         _n_train = int(len(_df) * cfg.train_split)
         _n_val = int(len(_df) * cfg.val_split)
         _train_idx = _indices[:_n_train]
-        _val_idx = _indices[_n_train:_n_train + _n_val]
-        _test_idx = _indices[_n_train + _n_val:]
+        _val_idx = _indices[_n_train : _n_train + _n_val]
+        _test_idx = _indices[_n_train + _n_val :]
 
         class ScenicDataset(Dataset):
             def __init__(
@@ -272,7 +315,9 @@ def _(DataLoader, Dataset, Image, Path, cfg, np, pd, torch, transforms):
                 image = Image.open(image_path).convert("RGB")
                 image = self.transform(image)
 
-                scenic_score = torch.tensor(float(row["scenic_score"]), dtype=torch.float32)
+                scenic_score = torch.tensor(
+                    float(row["scenic_score"]), dtype=torch.float32
+                )
                 class_id = torch.tensor(int(row["class_id"]), dtype=torch.long)
 
                 if not self.use_terrain_features:
@@ -285,26 +330,35 @@ def _(DataLoader, Dataset, Image, Path, cfg, np, pd, torch, transforms):
                         float(row.get("water_proximity", 0.0)),
                         float(row.get("vegetation_density", 0.0)),
                         float(row.get("coastal", 0.0)),
-                        float(row.get("has_lake", 0.0)) or float(row.get("has_river", 0.0)),
+                        float(row.get("has_lake", 0.0))
+                        or float(row.get("has_river", 0.0)),
                     ],
                     dtype=np.float32,
                 )
                 terrain = torch.tensor(terrain, dtype=torch.float32)
                 return image, scenic_score, class_id, terrain
 
-        _train_tf = transforms.Compose([
-            transforms.RandomResizedCrop(cfg.image_size, scale=(0.8, 1.0)),
-            transforms.RandomHorizontalFlip(p=0.5),
-            transforms.RandomVerticalFlip(p=0.5),
-            transforms.RandomRotation(degrees=15),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
-        ])
-        _eval_tf = transforms.Compose([
-            transforms.Resize((cfg.image_size, cfg.image_size)),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)),
-        ])
+        _train_tf = transforms.Compose(
+            [
+                transforms.RandomResizedCrop(cfg.image_size, scale=(0.8, 1.0)),
+                transforms.RandomHorizontalFlip(p=0.5),
+                transforms.RandomVerticalFlip(p=0.5),
+                transforms.RandomRotation(degrees=15),
+                transforms.ToTensor(),
+                transforms.Normalize(
+                    mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)
+                ),
+            ]
+        )
+        _eval_tf = transforms.Compose(
+            [
+                transforms.Resize((cfg.image_size, cfg.image_size)),
+                transforms.ToTensor(),
+                transforms.Normalize(
+                    mean=(0.485, 0.456, 0.406), std=(0.229, 0.224, 0.225)
+                ),
+            ]
+        )
 
         _image_root = Path(cfg.raw_dir)
         _train_ds = ScenicDataset(
@@ -343,6 +397,7 @@ def _(DataLoader, Dataset, Image, Path, cfg, np, pd, torch, transforms):
 @app.cell
 def _(cfg, nn, terrain_enabled, timm, torch):
     """Model scaffold (ViT backbone + regression + classification)."""
+
     class ScenicMultiTask(nn.Module):
         def __init__(self, num_classes: int, terrain_dim: int = 0):
             super().__init__()
@@ -431,7 +486,7 @@ def _(
             model.train()
             _train_loss = 0.0
             for batch in tqdm(
-                train_loader, desc=f"Epoch {_epoch+1}/{cfg.epochs} [train]"
+                train_loader, desc=f"Epoch {_epoch + 1}/{cfg.epochs} [train]"
             ):
                 if len(batch) == 4:
                     _images, _scenic_scores, _class_ids, _terrain = batch
@@ -471,7 +526,7 @@ def _(
             _mse_sum = 0.0
             with torch.no_grad():
                 for _batch in tqdm(
-                    val_loader, desc=f"Epoch {_epoch+1}/{cfg.epochs} [val]"
+                    val_loader, desc=f"Epoch {_epoch + 1}/{cfg.epochs} [val]"
                 ):
                     if len(_batch) == 4:
                         _images, _scenic_scores, _class_ids, _terrain = _batch
@@ -494,7 +549,10 @@ def _(
                         if _valid_classes.any()
                         else _logits.new_zeros(())
                     )
-                    loss = cfg.loss_weights[0] * _reg_loss + cfg.loss_weights[1] * _cls_loss
+                    loss = (
+                        cfg.loss_weights[0] * _reg_loss
+                        + cfg.loss_weights[1] * _cls_loss
+                    )
 
                     _val_loss += loss.item()
                     _mse_sum += _reg_loss.item() * _images.size(0)
@@ -535,7 +593,9 @@ def _(
                 "run_name": cfg.run_name,
                 "resume_from": cfg.resume_from,
                 "use_terrain_features": terrain_enabled,
-                "terrain_features_csv": cfg.terrain_features_csv if terrain_enabled else "",
+                "terrain_features_csv": cfg.terrain_features_csv
+                if terrain_enabled
+                else "",
             },
             "best_val_loss": _best_val,
             "metrics": _metrics,

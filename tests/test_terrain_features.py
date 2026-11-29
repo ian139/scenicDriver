@@ -59,9 +59,14 @@ def test_compute_dispatch_is_identical_for_ndarray_pil_and_path(tmp_path: Path):
     Image.fromarray(satellite).save(satellite_path)
 
     valid = np.ones(rgb.shape[:2], dtype=bool)
-    array_result = compute_terrain_features(rgb, satellite, valid_mask=valid, pixel_spacing_m=2.0)
+    array_result = compute_terrain_features(
+        rgb, satellite, valid_mask=valid, pixel_spacing_m=2.0
+    )
     pil_result = compute_terrain_features(
-        Image.open(terrain_path), Image.open(satellite_path), valid_mask=valid, pixel_spacing_m=2.0
+        Image.open(terrain_path),
+        Image.open(satellite_path),
+        valid_mask=valid,
+        pixel_spacing_m=2.0,
     )
     path_result = compute_terrain_features(
         terrain_path, satellite_path, valid_mask=valid, pixel_spacing_m=2.0
@@ -81,7 +86,9 @@ def test_zero_border_seam_is_repaired_without_changing_interior():
     elevations = np.full((100, 100), 123.0, dtype=np.float32)
     elevations[:, 0] = 0.0
 
-    repaired = repair_terrain_zero_seam(elevations, valid_mask=np.ones_like(elevations, dtype=bool))
+    repaired = repair_terrain_zero_seam(
+        elevations, valid_mask=np.ones_like(elevations, dtype=bool)
+    )
 
     assert np.all(repaired[:, 0] == 123.0)
     np.testing.assert_array_equal(repaired[:, 1:], elevations[:, 1:])
@@ -99,8 +106,12 @@ def test_satellite_vegetation_uses_green_channel_and_optional_default():
     expected_density = np.mean([20 / 100, 40 / 100, 25 / 100, 10 / 100])
 
     valid = np.ones(terrain.shape[:2], dtype=bool)
-    result = compute_terrain_features(terrain, satellite, valid_mask=valid, pixel_spacing_m=1.0)
-    default_result = compute_terrain_features(terrain, valid_mask=valid, pixel_spacing_m=1.0)
+    result = compute_terrain_features(
+        terrain, satellite, valid_mask=valid, pixel_spacing_m=1.0
+    )
+    default_result = compute_terrain_features(
+        terrain, valid_mask=valid, pixel_spacing_m=1.0
+    )
 
     assert np.isclose(result.features.vegetation_density, expected_density)
     assert default_result.features.vegetation_density == 0.5
@@ -138,25 +149,45 @@ def test_terrain_features_to_array_preserves_boolean_water_contract():
 def test_compute_terrain_sea_level_fraction_zero_and_high_elevation():
     # Mapbox Terrain-RGB: elevation 0.0 corresponds to R=1, G=134, B=160
     sea_level_rgb = np.full((10, 10, 3), [1, 134, 160], dtype=np.uint8)
-    assert compute_terrain_sea_level_fraction(sea_level_rgb, valid_mask=np.ones((10, 10), dtype=bool)) == 1.0
+    assert (
+        compute_terrain_sea_level_fraction(
+            sea_level_rgb, valid_mask=np.ones((10, 10), dtype=bool)
+        )
+        == 1.0
+    )
 
     # High land elevation
     land_rgb = np.full((10, 10, 3), [1, 138, 112], dtype=np.uint8)
-    assert compute_terrain_sea_level_fraction(land_rgb, valid_mask=np.ones((10, 10), dtype=bool)) == 0.0
+    assert (
+        compute_terrain_sea_level_fraction(
+            land_rgb, valid_mask=np.ones((10, 10), dtype=bool)
+        )
+        == 0.0
+    )
 
 
 def test_compute_terrain_sea_level_fraction_border_seam_resistance():
     # Land elevation with 1-pixel zero-elevation border seam
     land_rgb = np.full((100, 100, 3), [1, 138, 112], dtype=np.uint8)
     land_rgb[:, 0] = [1, 134, 160]
-    assert compute_terrain_sea_level_fraction(land_rgb, valid_mask=np.ones((100, 100), dtype=bool)) == 0.0
+    assert (
+        compute_terrain_sea_level_fraction(
+            land_rgb, valid_mask=np.ones((100, 100), dtype=bool)
+        )
+        == 0.0
+    )
 
 
 def test_compute_terrain_sea_level_fraction_mixed_tile():
     # Half sea level, half land
     mixed_rgb = np.full((10, 10, 3), [1, 138, 112], dtype=np.uint8)
     mixed_rgb[:5, :] = [1, 134, 160]
-    assert compute_terrain_sea_level_fraction(mixed_rgb, valid_mask=np.ones((10, 10), dtype=bool)) == 0.5
+    assert (
+        compute_terrain_sea_level_fraction(
+            mixed_rgb, valid_mask=np.ones((10, 10), dtype=bool)
+        )
+        == 0.5
+    )
 
 
 def test_coastal_fill_does_not_create_relief_or_roughness():
@@ -195,12 +226,19 @@ def test_invalid_neighborhoods_do_not_influence_valid_terrain_or_vegetation():
     terrain = encode_terrain_rgb(elevation).transpose(1, 2, 0)
     satellite = np.full((20, 20, 3), [10, 80, 10], dtype=np.uint8)
     reference = compute_terrain_features(
-        terrain[:, 5:15], satellite[:, 5:15], valid_mask=valid[:, 5:15], pixel_spacing_m=1.0
+        terrain[:, 5:15],
+        satellite[:, 5:15],
+        valid_mask=valid[:, 5:15],
+        pixel_spacing_m=1.0,
     )
     terrain[~valid] = [255, 255, 255]
     satellite[~valid] = [255, 0, 0]
-    masked = compute_terrain_features(terrain, satellite, valid_mask=valid, pixel_spacing_m=1.0)
-    np.testing.assert_allclose(masked.features.to_array(), reference.features.to_array())
+    masked = compute_terrain_features(
+        terrain, satellite, valid_mask=valid, pixel_spacing_m=1.0
+    )
+    np.testing.assert_allclose(
+        masked.features.to_array(), reference.features.to_array()
+    )
     assert masked.relief == pytest.approx(9.0)
     assert masked.roughness == pytest.approx(reference.roughness)
     # 1 m rise per 1 m pixel is a 45 degree slope.
@@ -217,10 +255,13 @@ def test_seam_repair_cannot_copy_elevation_from_invalid_neighbor():
     np.testing.assert_array_equal(repaired[:, 0], np.zeros(100))
 
 
-@pytest.mark.parametrize("mask,error", [
-    (np.ones((2, 2), dtype=np.uint8), TypeError),
-    (np.ones((2, 1), dtype=bool), ValueError),
-])
+@pytest.mark.parametrize(
+    "mask,error",
+    [
+        (np.ones((2, 2), dtype=np.uint8), TypeError),
+        (np.ones((2, 1), dtype=bool), ValueError),
+    ],
+)
 def test_terrain_rejects_invalid_mask_contract(mask, error):
     terrain = np.full((2, 2, 3), [1, 134, 160], dtype=np.uint8)
     with pytest.raises(error):
@@ -231,7 +272,10 @@ def test_terrain_rejects_satellite_shape_mismatch():
     terrain = np.full((2, 2, 3), [1, 134, 160], dtype=np.uint8)
     with pytest.raises(ValueError):
         compute_terrain_features(
-            terrain, np.zeros((1, 2, 3)), valid_mask=np.ones((2, 2), dtype=bool), pixel_spacing_m=1.0
+            terrain,
+            np.zeros((1, 2, 3)),
+            valid_mask=np.ones((2, 2), dtype=bool),
+            pixel_spacing_m=1.0,
         )
 
 
@@ -276,7 +320,8 @@ def test_same_physical_terrain_yields_same_slope_features_across_zoom_and_latitu
     valid = np.ones((32, 32), dtype=bool)
     results = [
         compute_terrain_features(
-            _float_terrain_rgb(_physical_surface(spacing)), valid_mask=valid,
+            _float_terrain_rgb(_physical_surface(spacing)),
+            valid_mask=valid,
             pixel_spacing_m=spacing,
         )
         for spacing in spacings
@@ -291,21 +336,25 @@ def test_same_physical_terrain_yields_same_slope_features_across_zoom_and_latitu
     assert results[0].slope_mean < np.degrees(np.arctan(np.hypot(0.6, 0.25)))
     # Unscaled (wrong-resolution) spacing would disagree.
     wrong = compute_terrain_features(
-        _float_terrain_rgb(_physical_surface(spacings[1])), valid_mask=valid,
+        _float_terrain_rgb(_physical_surface(spacings[1])),
+        valid_mask=valid,
         pixel_spacing_m=spacings[0],
     )
     assert abs(wrong.slope_mean - results[1].slope_mean) > 5.0
 
 
-@pytest.mark.parametrize("spacing,error", [
-    (None, TypeError),
-    (True, TypeError),
-    ("2.0", TypeError),
-    (0.0, ValueError),
-    (-1.0, ValueError),
-    (float("nan"), ValueError),
-    (float("inf"), ValueError),
-])
+@pytest.mark.parametrize(
+    "spacing,error",
+    [
+        (None, TypeError),
+        (True, TypeError),
+        ("2.0", TypeError),
+        (0.0, ValueError),
+        (-1.0, ValueError),
+        (float("nan"), ValueError),
+        (float("inf"), ValueError),
+    ],
+)
 def test_terrain_requires_explicit_positive_pixel_spacing(spacing, error):
     terrain = np.full((2, 2, 3), [1, 134, 160], dtype=np.uint8)
     valid = np.ones((2, 2), dtype=bool)

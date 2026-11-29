@@ -8,8 +8,8 @@ fake transport for unit/workflow testing without network calls.
 from __future__ import annotations
 
 import hashlib
-import math
 import json
+import math
 from decimal import Decimal
 from pathlib import Path
 
@@ -185,7 +185,7 @@ def build_fixture_objects(tile_coords=TILE_COORDS) -> dict[str, bytes]:
     naip_bytes = build_naip_geotiff_bytes()
     dep_bytes = build_3dep_geotiff_bytes()
     xml_bytes = FGDC_3DEP_XML.encode("utf-8")
-    manifest_bytes = f"{NAIP_SAT_KEY}\n".encode("utf-8")
+    manifest_bytes = f"{NAIP_SAT_KEY}\n".encode()
 
     return {
         NAIP_SAT_KEY: naip_bytes,

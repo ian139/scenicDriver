@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts.routing import check_beta_artifacts as checker
+
 from scenicdriver.route_planner.graph import RoadGraph, write_compact_graph
+from scripts.routing import check_beta_artifacts as checker
 
 RUN_NAME = "release-fixture"
 CHECKPOINT_PATH = Path("data/processed/regression/checkpoints/release-fixture.pt")
@@ -40,35 +41,62 @@ def _write_reports(report: Path) -> None:
     identity = {
         name: "ab" * 32
         for name in (
-            "source_contract_sha256", "preprocessing_contract_sha256",
-            "grid_contract_sha256", "classifier_checkpoint_sha256",
+            "source_contract_sha256",
+            "preprocessing_contract_sha256",
+            "grid_contract_sha256",
+            "classifier_checkpoint_sha256",
             "calibration_artifact_sha256",
         )
     }
     identity.update(
         regression_checkpoint_sha256=checker.hashlib.sha256(b"checkpoint").hexdigest(),
-        score_schema_version="1", label_schema_version="1", scoring_mode="learned",
+        score_schema_version="1",
+        label_schema_version="1",
+        scoring_mode="learned",
     )
-    (report / "report.json").write_text(json.dumps({
-        "run_info": identity, "summary": {"min": 0, "max": 10},
-        "tiles": [{"x": 0, "y": 0, "z": 0, "scenic_score": 5.0}],
-    }), encoding="utf-8")
+    (report / "report.json").write_text(
+        json.dumps(
+            {
+                "run_info": identity,
+                "summary": {"min": 0, "max": 10},
+                "tiles": [{"x": 0, "y": 0, "z": 0, "scenic_score": 5.0}],
+            }
+        ),
+        encoding="utf-8",
+    )
     features = [
-        {"type": "Feature", "properties": {"route_kind": kind},
-         "geometry": {"type": "LineString", "coordinates": [[-70, 44], [-70.1, 44.1]]}}
+        {
+            "type": "Feature",
+            "properties": {"route_kind": kind},
+            "geometry": {
+                "type": "LineString",
+                "coordinates": [[-70, 44], [-70.1, 44.1]],
+            },
+        }
         for kind in ("scenic", "baseline")
     ]
-    (report / "route.geojson").write_text(json.dumps({
-        "type": "FeatureCollection", "features": features,
-    }), encoding="utf-8")
+    (report / "route.geojson").write_text(
+        json.dumps(
+            {
+                "type": "FeatureCollection",
+                "features": features,
+            }
+        ),
+        encoding="utf-8",
+    )
     metrics = {
-        "request": {"start": [44, -70], "end": [44.1, -70.1],
-                    "max_detour_factor": 1.5},
+        "request": {"start": [44, -70], "end": [44.1, -70.1], "max_detour_factor": 1.5},
         "score_mapping": {"enabled": True},
-        **{kind: {"route_kind": kind, "total_distance_km": 1,
-                  "estimated_duration_minutes": 1, "raw_scenic_score": 5,
-                  "normalized_scenic_score": .5}
-           for kind in ("scenic", "baseline")},
+        **{
+            kind: {
+                "route_kind": kind,
+                "total_distance_km": 1,
+                "estimated_duration_minutes": 1,
+                "raw_scenic_score": 5,
+                "normalized_scenic_score": 0.5,
+            }
+            for kind in ("scenic", "baseline")
+        },
     }
     (report / "route_metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
 
@@ -104,14 +132,12 @@ def _write_project(root: Path, *, graph: str) -> None:
                         "bbox": BBOX,
                         "coverage_probes": PROBES,
                     }
-                ]
+                ],
             }
         ),
         encoding="utf-8",
     )
-    report = (
-        root / "data/processed/heuristic_runs" / RUN_NAME / "report"
-    )
+    report = root / "data/processed/heuristic_runs" / RUN_NAME / "report"
     _write_reports(report)
     registry = root / checker.REGISTRY_PATH
     registry.parent.mkdir(parents=True)
@@ -169,7 +195,7 @@ def _write_sqlite_graph(
         connection.executemany(
             "INSERT INTO nodes(id, lat, lon) VALUES (?, ?, ?)",
             [
-                (f"{name}_{end}", lat + end * .001, lon)
+                (f"{name}_{end}", lat + end * 0.001, lon)
                 for name, (lat, lon) in PROBE_COORDINATES.items()
                 for end in (0, 1)
             ],
@@ -179,8 +205,10 @@ def _write_sqlite_graph(
                 id, start_node_id, end_node_id, distance_km, scenic_score,
                 road_name, road_type, speed_limit_kmh, one_way
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            [(name, f"{name}_0", f"{name}_1", .111, 5.0, "Road", "primary", 50.0, 0)
-             for name in PROBE_COORDINATES],
+            [
+                (name, f"{name}_0", f"{name}_1", 0.111, 5.0, "Road", "primary", 50.0, 0)
+                for name in PROBE_COORDINATES
+            ],
         )
         connection.executemany(
             "INSERT INTO metadata(key, value) VALUES (?, ?)",
@@ -461,6 +489,8 @@ def test_active_checkpoint_prefers_existing_and_reports_missing_paths(
     assert "tried:" in issues[0]
     assert str(registry.parent / "checkpoints" / f"{missing_sha}.pt") in issues[0]
     assert str(root / "checkpoints" / f"{missing_sha}.pt") in issues[0]
+
+
 def test_valid_compact_graph_artifacts_pass(tmp_path: Path) -> None:
     relative_sqlite = "data/processed/road_graphs/candidate/road_graph.sqlite3"
     _write_project(tmp_path, graph=relative_sqlite)
@@ -631,9 +661,7 @@ def test_disabled_region_skipped(tmp_path: Path) -> None:
     assert checker.check_artifacts(tmp_path) == 0
 
 
-def test_missing_second_region_artifact_rejected(
-    tmp_path: Path, capsys
-) -> None:
+def test_missing_second_region_artifact_rejected(tmp_path: Path, capsys) -> None:
     ne_graph = "data/processed/road_graphs/ne/road_graph.sqlite3"
     mw_graph = "data/processed/road_graphs/mw/road_graph.sqlite3"
     (tmp_path / "config").mkdir(parents=True)
@@ -746,6 +774,8 @@ def test_per_region_compact_validation_selection(tmp_path: Path) -> None:
     checkpoint.write_bytes(b"checkpoint")
 
     assert checker.check_artifacts(tmp_path) == 0
+
+
 def _make_valid_compact_project(tmp_path: Path) -> tuple[Path, Path, dict[str, Any]]:
     relative_sqlite = "data/processed/road_graphs/candidate/road_graph.sqlite3"
     _write_project(tmp_path, graph=relative_sqlite)
@@ -782,7 +812,11 @@ def _mutate_dict(d: dict[str, Any], path: tuple[str, ...], value: Any) -> None:
         (("graph", "node_count"), True, "invalid compact graph counts"),
         (("graph", "node_count"), "five", "invalid compact graph counts"),
         (("source",), None, "missing source metadata"),
-        (("source", "schema_version"), True, "unsupported compact source schema_version"),
+        (
+            ("source", "schema_version"),
+            True,
+            "unsupported compact source schema_version",
+        ),
         (("source", "schema_version"), 99, "unsupported compact source schema_version"),
         (("source", "node_count"), 999, "compact source node count mismatch"),
         (("source", "node_count"), True, "compact source node count mismatch"),
@@ -799,9 +833,21 @@ def _mutate_dict(d: dict[str, Any], path: tuple[str, ...], value: Any) -> None:
         (("scenic_byway_road_type",), "wrong", "scenic byway marker mismatch"),
         (("highway_road_types",), "motorway", "highway road-type mask is stale"),
         (("projection_index",), None, "missing projection_index metadata"),
-        (("projection_index", "size_bytes"), True, "invalid projection sidecar size_bytes"),
-        (("projection_index", "size_bytes"), "100", "invalid projection sidecar size_bytes"),
-        (("projection_index", "sha256"), "short", "invalid or missing projection sidecar sha256"),
+        (
+            ("projection_index", "size_bytes"),
+            True,
+            "invalid projection sidecar size_bytes",
+        ),
+        (
+            ("projection_index", "size_bytes"),
+            "100",
+            "invalid projection sidecar size_bytes",
+        ),
+        (
+            ("projection_index", "sha256"),
+            "short",
+            "invalid or missing projection sidecar sha256",
+        ),
     ],
 )
 def test_compact_manifest_fields_rejected(
@@ -828,7 +874,12 @@ def test_compact_manifest_missing_and_unknown_sections_rejected(
 
     # Unknown section
     manifest_unknown = json.loads(json.dumps(manifest))
-    manifest_unknown["sections"]["extra_section"] = {"dtype": "i4", "offset": 0, "length": 4, "count": 1}
+    manifest_unknown["sections"]["extra_section"] = {
+        "dtype": "i4",
+        "offset": 0,
+        "length": 4,
+        "count": 1,
+    }
     manifest_path.write_text(json.dumps(manifest_unknown), encoding="utf-8")
     assert checker.check_artifacts(tmp_path, graph=manifest_path) == 1
     assert "unknown section:" in capsys.readouterr().out
@@ -844,16 +895,17 @@ def test_compact_manifest_section_non_contiguous_rejected(
     assert "offset is not contiguous" in capsys.readouterr().out
 
 
-
-
-@pytest.mark.parametrize("sql", [
-    "UPDATE edges SET end_node_id='missing'",
-    "UPDATE edges SET distance_km=-1",
-    "UPDATE edges SET scenic_score=1e999",
-    "UPDATE nodes SET lat=100",
-    "UPDATE nodes SET id=NULL WHERE id='rutland_usps_0'",
-    "UPDATE edges SET road_type=''",
-])
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "UPDATE edges SET end_node_id='missing'",
+        "UPDATE edges SET distance_km=-1",
+        "UPDATE edges SET scenic_score=1e999",
+        "UPDATE nodes SET lat=100",
+        "UPDATE nodes SET id=NULL WHERE id='rutland_usps_0'",
+        "UPDATE edges SET road_type=''",
+    ],
+)
 def test_invalid_graph_rows_rejected(tmp_path: Path, sql: str) -> None:
     _write_project(tmp_path, graph="candidate.sqlite3")
     _write_sqlite_graph(tmp_path / "candidate.sqlite3")
@@ -871,7 +923,9 @@ def test_forged_coverage_does_not_admit_distant_graph(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("mutation", ["empty", "nonfinite", "model"])
-def test_unusable_or_unassociated_report_rejected(tmp_path: Path, mutation: str) -> None:
+def test_unusable_or_unassociated_report_rejected(
+    tmp_path: Path, mutation: str
+) -> None:
     _write_project(tmp_path, graph="candidate.sqlite3")
     _write_sqlite_graph(tmp_path / "candidate.sqlite3")
     path = tmp_path / "data/processed/heuristic_runs" / RUN_NAME / "report/report.json"
@@ -892,7 +946,9 @@ def test_unknown_graph_extension_rejected(tmp_path: Path) -> None:
     assert checker.check_artifacts(tmp_path) == 1
 
 
-@pytest.mark.parametrize("mutation", ["disabled_default", "missing_default", "missing_enabled_graph"])
+@pytest.mark.parametrize(
+    "mutation", ["disabled_default", "missing_default", "missing_enabled_graph"]
+)
 def test_all_required_regions_admitted(tmp_path: Path, mutation: str) -> None:
     _write_project(tmp_path, graph="candidate.sqlite3")
     _write_sqlite_graph(tmp_path / "candidate.sqlite3")
@@ -904,8 +960,9 @@ def test_all_required_regions_admitted(tmp_path: Path, mutation: str) -> None:
     elif mutation == "missing_default":
         config["default_region"] = "absent"
     else:
-        config["regions"].append({"region": "second", "route_planning": True,
-                                  "run_name": RUN_NAME})
+        config["regions"].append(
+            {"region": "second", "route_planning": True, "run_name": RUN_NAME}
+        )
     config_path.write_text(json.dumps(config))
     assert checker.check_artifacts(tmp_path) == 1
 
@@ -931,7 +988,9 @@ def test_admitted_compact_payload_validated(tmp_path: Path, mutation: str) -> No
     assert checker.check_artifacts(tmp_path, graph=manifest_path) == 1
 
 
-@pytest.mark.parametrize("key", ["tile_scores_json", "tile_scores_path", "report", "report_json"])
+@pytest.mark.parametrize(
+    "key", ["tile_scores_json", "tile_scores_path", "report", "report_json"]
+)
 def test_startup_report_override_is_admitted(tmp_path: Path, key: str) -> None:
     _write_project(tmp_path, graph="candidate.sqlite3")
     _write_sqlite_graph(tmp_path / "candidate.sqlite3")
@@ -954,7 +1013,9 @@ def test_startup_report_override_precedence_and_absolute_path(tmp_path: Path) ->
     config = json.loads(config_path.read_text())
     config["regions"][0].update(
         tile_scores_json=str(tmp_path / "override/report.json"),
-        tile_scores_path="missing.json", report="missing.json", report_json="missing.json",
+        tile_scores_path="missing.json",
+        report="missing.json",
+        report_json="missing.json",
     )
     config_path.write_text(json.dumps(config))
     assert checker.check_artifacts(tmp_path) == 0
@@ -970,16 +1031,22 @@ def test_region_model_association_not_assumed_active_registry(tmp_path: Path) ->
     config = json.loads(config_path.read_text())
     config["regions"][0]["model_checkpoint"] = "models/region.pt"
     config_path.write_text(json.dumps(config))
-    report_path = tmp_path / "data/processed/heuristic_runs" / RUN_NAME / "report/report.json"
+    report_path = (
+        tmp_path / "data/processed/heuristic_runs" / RUN_NAME / "report/report.json"
+    )
     assert checker.check_artifacts(tmp_path) == 1
     payload = json.loads(report_path.read_text())
-    payload["run_info"]["regression_checkpoint_sha256"] = checker.hashlib.sha256(model.read_bytes()).hexdigest()
+    payload["run_info"]["regression_checkpoint_sha256"] = checker.hashlib.sha256(
+        model.read_bytes()
+    ).hexdigest()
     report_path.write_text(json.dumps(payload))
     assert checker.check_artifacts(tmp_path) == 0
 
 
 @pytest.mark.parametrize("suffix", [".json", ".geojson"])
-def test_supported_json_graph_formats_use_admitted_geometry(tmp_path: Path, suffix: str) -> None:
+def test_supported_json_graph_formats_use_admitted_geometry(
+    tmp_path: Path, suffix: str
+) -> None:
     graph_path = tmp_path / f"candidate{suffix}"
     _write_project(tmp_path, graph=graph_path.name)
     sqlite_path = tmp_path / "source.sqlite3"
@@ -989,15 +1056,24 @@ def test_supported_json_graph_formats_use_admitted_geometry(tmp_path: Path, suff
         graph.save(graph_path)
         graph.close()
     else:
-        graph_path.write_text(json.dumps({
-            "type": "FeatureCollection",
-            "features": [
-                {"type": "Feature", "properties": {"id": name, "one_way": False},
-                 "geometry": {"type": "LineString",
-                              "coordinates": [[lon, lat], [lon, lat + .001]]}}
-                for name, (lat, lon) in PROBE_COORDINATES.items()
-            ],
-        }))
+        graph_path.write_text(
+            json.dumps(
+                {
+                    "type": "FeatureCollection",
+                    "features": [
+                        {
+                            "type": "Feature",
+                            "properties": {"id": name, "one_way": False},
+                            "geometry": {
+                                "type": "LineString",
+                                "coordinates": [[lon, lat], [lon, lat + 0.001]],
+                            },
+                        }
+                        for name, (lat, lon) in PROBE_COORDINATES.items()
+                    ],
+                }
+            )
+        )
     _write_run_gate(graph_path)
     assert checker.check_artifacts(tmp_path) == 0
     payload = json.loads(graph_path.read_text())
@@ -1023,9 +1099,13 @@ def test_default_override_cannot_skip_other_enabled_graph(tmp_path: Path) -> Non
     _write_sqlite_graph(tmp_path / "candidate.sqlite3")
     config_path = tmp_path / checker.CONFIG_PATH
     config = json.loads(config_path.read_text())
-    config["regions"].append({
-        **config["regions"][0], "region": "second", "graph": "missing.sqlite3",
-    })
+    config["regions"].append(
+        {
+            **config["regions"][0],
+            "region": "second",
+            "graph": "missing.sqlite3",
+        }
+    )
     config_path.write_text(json.dumps(config))
     assert checker.check_artifacts(tmp_path, graph=Path("candidate.sqlite3")) == 1
 
@@ -1064,9 +1144,7 @@ def test_readiness_gate_must_vouch_for_shipped_graph(
     assert "readiness gate" in output
 
 
-def test_compact_gate_must_name_admitted_manifest(
-    tmp_path: Path, capsys
-) -> None:
+def test_compact_gate_must_name_admitted_manifest(tmp_path: Path, capsys) -> None:
     _sqlite_path, manifest_path, _manifest = _make_valid_compact_project(tmp_path)
     gate = _sqlite_path.parent / "run.json"
     record = json.loads(gate.read_text(encoding="utf-8"))

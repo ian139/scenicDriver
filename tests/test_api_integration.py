@@ -3,23 +3,24 @@
 Only filesystem timing is injected in the race/concurrency tests; admission,
 loaders, planner, supervisor IPC, response projection and lifespan stay real.
 """
+
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from dataclasses import dataclass
 import hashlib
 import importlib
 import io
 import json
 import os
-from pathlib import Path
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-import pytest
 
 from scenicdriver.app_api.contrib_repo import ContribConfig, ContribRepo
 from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
@@ -33,7 +34,9 @@ from scenicdriver.route_planner.graph import (
 )
 from scenicdriver.route_planner.supervisor import PreloadedRouteSupervisor
 
-pytestmark = pytest.mark.skipif(os.name != "posix", reason="real supervisor requires POSIX fork")
+pytestmark = pytest.mark.skipif(
+    os.name != "posix", reason="real supervisor requires POSIX fork"
+)
 
 
 def _worker_cache_snapshot(deadline):
@@ -90,59 +93,96 @@ def runtime(tmp_path, monkeypatch):
     graph.add_node(Node("start", 42.0, -72.0))
     graph.add_node(Node("end", 42.001, -72.0))
     # Exactly 15 minutes. A hidden 1 km/h speed floor would halve it.
-    graph.add_edge(Edge(
-        "slow", "start", "end", distance_km=0.125,
-        scenic_score=5.0, road_type="residential", speed_limit_kmh=0.5,
-    ))
+    graph.add_edge(
+        Edge(
+            "slow",
+            "start",
+            "end",
+            distance_km=0.125,
+            scenic_score=5.0,
+            road_type="residential",
+            speed_limit_kmh=0.5,
+        )
+    )
     sqlite = graph_dir / "road_graph.sqlite3"
     manifest = graph_dir / "road_graph.compact.json"
     graph.save(sqlite)
     publication = write_compact_graph(sqlite, manifest)
-    (graph_dir / "run.json").write_text(json.dumps({
-        "output_graph": str(sqlite.relative_to(tmp_path)),
-        "graph_sha256": publication["source_sha256"],
-        "graph_size_bytes": publication["source_size_bytes"],
-        "runtime_graph": str(manifest.relative_to(tmp_path)),
-        "compact_manifest_sha256": publication["manifest_sha256"],
-    }), encoding="utf-8")
+    (graph_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "output_graph": str(sqlite.relative_to(tmp_path)),
+                "graph_sha256": publication["source_sha256"],
+                "graph_size_bytes": publication["source_size_bytes"],
+                "runtime_graph": str(manifest.relative_to(tmp_path)),
+                "compact_manifest_sha256": publication["manifest_sha256"],
+            }
+        ),
+        encoding="utf-8",
+    )
     report = tmp_path / "runs" / "integration-run" / "report" / "report.json"
     report.parent.mkdir(parents=True)
     x, y = lat_lon_to_tile(42.0005, -72.0, 14)
-    report.write_text(json.dumps({
-        "tiles": [{"z": 14, "x": x, "y": y, "scenic_score": 5.0}],
-        "summary": {"min": 0.0, "max": 10.0},
-    }), encoding="utf-8")
+    report.write_text(
+        json.dumps(
+            {
+                "tiles": [{"z": 14, "x": x, "y": y, "scenic_score": 5.0}],
+                "summary": {"min": 0.0, "max": 10.0},
+            }
+        ),
+        encoding="utf-8",
+    )
     # Provision the content-addressed pair without warming service caches.
     with CompactRoadGraph.load(manifest) as compact:
         assert compact.activate_report_scores(
-            {(14, x, y): 5.0}, zoom=14, fallback=None,
+            {(14, x, y): 5.0},
+            zoom=14,
+            fallback=None,
             report_sha256=hashlib.sha256(report.read_bytes()).hexdigest(),
             normalization=route_service._NORMALIZATION_VERSION,
         ) == (1, 1)
         sidecar_manifest, sidecar_payload = compact._score_sidecar_paths(
-            hashlib.sha256(report.read_bytes()).hexdigest(), 14, None,
+            hashlib.sha256(report.read_bytes()).hexdigest(),
+            14,
+            None,
             route_service._NORMALIZATION_VERSION,
         )
         assert sidecar_manifest.is_file() and sidecar_payload.is_file()
-    (tmp_path / "app_regions.json").write_text(json.dumps({
-        "default_region": "integration",
-        "regions": [{
-            "region": "integration", "graph": str(manifest.relative_to(tmp_path)),
-            "run_name": "integration-run", "tile_score_zoom": 14,
-            "route_planning": True, "max_route_snap_km": 1,
-        }],
-    }), encoding="utf-8")
+    (tmp_path / "app_regions.json").write_text(
+        json.dumps(
+            {
+                "default_region": "integration",
+                "regions": [
+                    {
+                        "region": "integration",
+                        "graph": str(manifest.relative_to(tmp_path)),
+                        "run_name": "integration-run",
+                        "tile_score_zoom": 14,
+                        "route_planning": True,
+                        "max_route_snap_km": 1,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     route_service.clear_route_caches()
     api._parse_heatmap_artifact.cache_clear()
     api._load_heatmap_png.cache_clear()
     try:
-        yield _Runtime(api, manifest, tmp_path, {
-            "region": "integration",
-            "start": {"lat": 42.0, "lon": -72.0},
-            "end": {"lat": 42.001, "lon": -72.0},
-            "include_baseline": True, "max_detour_factor": 1.8,
-            "avoid_highways": False,
-        })
+        yield _Runtime(
+            api,
+            manifest,
+            tmp_path,
+            {
+                "region": "integration",
+                "start": {"lat": 42.0, "lon": -72.0},
+                "end": {"lat": 42.001, "lon": -72.0},
+                "include_baseline": True,
+                "max_detour_factor": 1.8,
+                "avoid_highways": False,
+            },
+        )
     finally:
         route_service.clear_route_caches()
         api._parse_heatmap_artifact.cache_clear()
@@ -168,7 +208,9 @@ def test_cold_lifespan_starts_supervisor_and_first_http_request_loads_assets(run
         assert client.post("/v1/route/compare", json=runtime.payload).status_code == 200
 
 
-def test_atomic_swap_during_real_load_returns_asset_error_without_stale_cache(runtime, monkeypatch):
+def test_atomic_swap_during_real_load_returns_asset_error_without_stale_cache(
+    runtime, monkeypatch
+):
     original_load = route_service._load_graph
     enabled = runtime.root / "swap-enabled"
     swaps = runtime.root / "swap-count"
@@ -193,13 +235,23 @@ def test_atomic_swap_during_real_load_returns_asset_error_without_stale_cache(ru
         assert response.json()["detail"]["error"] == "route_assets_invalid"
         assert swaps.read_text(encoding="utf-8").splitlines() == ["swapped", "swapped"]
         rejected = supervisor.run_job(_worker_cache_snapshot)
-        assert rejected["graphs"] == rejected["scored_graphs"] == rejected["responses"] == 0
+        assert (
+            rejected["graphs"]
+            == rejected["scored_graphs"]
+            == rejected["responses"]
+            == 0
+        )
         enabled.unlink()
         recovered = client.post("/v1/route/compare", json=runtime.payload)
         assert recovered.status_code == 200, recovered.text
         admitted = supervisor.run_job(_worker_cache_snapshot)
         assert admitted["pid"] == rejected["pid"]
-        assert admitted["graphs"] == admitted["scored_graphs"] == admitted["responses"] == 1
+        assert (
+            admitted["graphs"]
+            == admitted["scored_graphs"]
+            == admitted["responses"]
+            == 1
+        )
 
 
 def test_dead_supervisor_preserves_liveness_but_fails_routing_readiness(runtime):
@@ -238,13 +290,18 @@ def test_concurrent_http_requests_exceed_route_admission_capacity(runtime, monke
         return original_load(path, **kwargs)
 
     monkeypatch.setattr(route_service, "_load_graph", held_load)
-    with runtime.open() as (client, _supervisor), ThreadPoolExecutor(max_workers=1) as pool:
+    with (
+        runtime.open() as (client, _supervisor),
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
         first = pool.submit(client.post, "/v1/route/compare", json=runtime.payload)
         try:
             stop_at = time.monotonic() + 5
             while not entered.exists() and time.monotonic() < stop_at:
                 time.sleep(0.01)
-            assert entered.exists(), "first HTTP request never entered worker asset loading"
+            assert entered.exists(), (
+                "first HTTP request never entered worker asset loading"
+            )
             saturated = client.post("/v1/route/compare", json=runtime.payload)
             assert saturated.status_code == 503, saturated.text
             assert saturated.json()["detail"]["error"] == "routing_capacity_exceeded"

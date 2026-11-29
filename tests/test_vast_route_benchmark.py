@@ -64,6 +64,7 @@ def test_allocation_retries_distinct_offers(monkeypatch: pytest.MonkeyPatch) -> 
     assert created == [100, 101, 102]
 
 
+@pytest.mark.integration
 def test_generated_checkpoint_validators_reject_missing_fingerprint(
     tmp_path: Path,
 ) -> None:
@@ -248,9 +249,7 @@ def run_args(tmp_path: Path, *extra: str) -> object:
 
 
 @pytest.fixture
-def fake_vast(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> dict[str, object]:
+def fake_vast(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
     """Fake every Vast/SSH boundary; record destroy calls; never touch a real host."""
     calls: dict[str, object] = {
         "destroyed": [],
@@ -283,7 +282,9 @@ def fake_vast(
             output = "checkpoint" if ".jsonl" in command else "final"
             presence = calls.get("remote_presence", {}).get(output, "present")
             if presence == "unreachable":
-                return subprocess.CompletedProcess([], 255, stdout="", stderr="ssh: timeout")
+                return subprocess.CompletedProcess(
+                    [], 255, stdout="", stderr="ssh: timeout"
+                )
             return subprocess.CompletedProcess([], 0, stdout=f"{presence}\n", stderr="")
         if "exit=%s" not in command:
             return step("ssh")()
@@ -434,6 +435,7 @@ def test_run_destroy_keeps_host_when_required_outputs_unrecovered(
     assert "final.json" in state["error"]
 
 
+@pytest.mark.integration
 def test_remote_script_records_exit_status_marker_on_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

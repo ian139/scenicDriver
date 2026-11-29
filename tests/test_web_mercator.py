@@ -5,6 +5,7 @@ Tests for src/scenicdriver/data_pipeline/web_mercator.py
 from __future__ import annotations
 
 import math
+
 import pytest
 
 from scenicdriver.data_pipeline.web_mercator import (

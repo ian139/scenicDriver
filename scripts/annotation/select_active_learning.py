@@ -1,19 +1,18 @@
-"""CLI for deterministic active-learning selection and spatial split artifacts."""
+r"""CLI for deterministic active-learning selection and spatial split artifacts.
+
+Usage:
+    uv run python scripts/annotation/select_active_learning.py \
+        --candidate-input <candidate-input> \
+        --run-name <run-name>
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
-import sys
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-
-from scenicdriver.active_learning.selection import SelectionConfig, run_selection  # noqa: E402
+from scenicdriver.active_learning.selection import SelectionConfig, run_selection
 
 
 def parse_args() -> argparse.Namespace:

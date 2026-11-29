@@ -1,25 +1,25 @@
 """
 Score paired tiles and report their admitted provenance. Learned identity comes
 from checkpoint metadata or --learned-run-json; checkpoint hashes are verified.
+
+Usage:
+    uv run python scripts/reports/heuristic_report.py [options]
 """
 
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
-from pathlib import Path
-import sys
-import webbrowser
 import os
+import webbrowser
+from datetime import UTC, datetime
+from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.heuristics.labeler import HeuristicLabelerConfig, run_heuristic_labeling  # noqa: E402
-from scenicdriver.heuristics.report import build_report  # noqa: E402
+from scenicdriver.heuristics.labeler import (
+    HeuristicLabelerConfig,
+    run_heuristic_labeling,
+)
+from scenicdriver.heuristics.report import build_report
 
 DEFAULT_S3_BUCKET = "scenicdriver-data"
 DEFAULT_S3_ONLY = "1"
@@ -42,7 +42,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--write-labels", action="store_true", default=False)
     parser.add_argument("--write-raw-labels", action="store_true", default=False)
     parser.add_argument("--no-classifier", action="store_true", default=False)
-    parser.add_argument("--device", type=str, choices=["auto", "cpu", "cuda", "mps"], default="auto")
+    parser.add_argument(
+        "--device", type=str, choices=["auto", "cpu", "cuda", "mps"], default="auto"
+    )
     parser.add_argument("--seed", type=int, default=None)
     parser.add_argument("--open", action="store_true", default=False)
     parser.add_argument("--satellite-dir", type=str, default=None)
@@ -68,7 +70,9 @@ def parse_args() -> argparse.Namespace:
         help="Classifier checkpoint path (required for --scoring learned)",
     )
     parser.add_argument(
-        "--learned-run-json", type=Path, default=None,
+        "--learned-run-json",
+        type=Path,
+        default=None,
         help="Attested learned run metadata supplying missing checkpoint identities; declared identities must match loaded artifacts.",
     )
     return parser.parse_args()
@@ -93,7 +97,9 @@ def run_report(args: argparse.Namespace) -> Path:
         if args.s3_only:
             os.environ["SCENIC_S3_ONLY"] = "1"
 
-    run_name = args.run_name or f"heuristic_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
+    run_name = (
+        args.run_name or f"heuristic_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}"
+    )
     all_tiles = getattr(args, "all_tiles", False)
     if args.preview and all_tiles:
         raise ValueError("--all-tiles cannot be used with --preview")
@@ -106,7 +112,10 @@ def run_report(args: argparse.Namespace) -> Path:
 
     if args.scoring == "learned" and args.no_classifier:
         raise ValueError("--no-classifier cannot be used with --scoring learned")
-    if args.scoring != "learned" and getattr(args, "learned_run_json", None) is not None:
+    if (
+        args.scoring != "learned"
+        and getattr(args, "learned_run_json", None) is not None
+    ):
         raise ValueError("--learned-run-json requires --scoring learned")
     if args.scoring == "learned" and not Path(cfg.classifier_best_ckpt).exists():
         raise FileNotFoundError(
@@ -116,7 +125,9 @@ def run_report(args: argparse.Namespace) -> Path:
 
     use_classifier = cfg.heuristic_use_classifier and not args.no_classifier
     seed = args.seed if args.seed is not None else cfg.seed
-    learned_regression_ckpt = args.regression_ckpt if args.scoring == "learned" else None
+    learned_regression_ckpt = (
+        args.regression_ckpt if args.scoring == "learned" else None
+    )
 
     labels_df, tiles, run_info = run_heuristic_labeling(
         satellite_dir=cfg.satellite_dir,
@@ -156,7 +167,7 @@ def run_report(args: argparse.Namespace) -> Path:
 
     run_record = {
         "run_name": run_name,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "labels_path": str(labels_path) if labels_path else None,
         "raw_labels_path": str(raw_labels_path) if raw_labels_path else None,
         "report_dir": str(report_dir),

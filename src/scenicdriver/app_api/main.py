@@ -1,33 +1,34 @@
+"""FastAPI application: routing, search, heatmap, and contributor endpoints."""
+
 from __future__ import annotations
 
-from collections import OrderedDict
-from contextlib import asynccontextmanager
-from pathlib import Path
-from typing import Any, NoReturn
-from array import array
-from functools import lru_cache
 import asyncio
-from functools import partial
-import threading
+import hashlib
 import io
 import json
 import logging
-import hashlib
 import math
+import os
 import re
 import sys
+import threading
 import time
-from dotenv import load_dotenv
-
-from anyio import to_thread
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from scalar_fastapi import get_scalar_api_reference
-from fastapi.responses import Response
-from starlette.responses import JSONResponse
-from fastapi.middleware.cors import CORSMiddleware
-import os
-import requests
+from array import array
+from collections import OrderedDict
+from contextlib import asynccontextmanager
+from functools import lru_cache, partial
+from pathlib import Path
+from typing import Any, NoReturn
 from urllib.parse import quote
+
+import requests
+from anyio import to_thread
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from scalar_fastapi import get_scalar_api_reference
+from starlette.responses import JSONResponse
 
 from scenicdriver.route_planner.cancellation import (
     RoutingCancelled,
@@ -35,8 +36,8 @@ from scenicdriver.route_planner.cancellation import (
     RoutingTimeout,
 )
 from scenicdriver.route_planner.service import (
-    RouteCoverageError,
     RouteConfigurationError,
+    RouteCoverageError,
     RouteRequest,
     _deadline_seconds_from_env,
     _route_response_cache_key,
@@ -123,10 +124,12 @@ def _raise_routing_http_exception(exc: BaseException) -> NoReturn:
 # these verbatim to classify a failed search, so they are the structured cause
 # of a 422 ``no_route_found``.  Any other ``ValueError`` is not a recognized
 # cause and is reported without a ``reason`` (clients fall back to ``message``).
-_PLANNER_NO_ROUTE_REASONS = frozenset({
-    "No route found between the given coordinates.",
-    "No route satisfies the requested duration cap.",
-})
+_PLANNER_NO_ROUTE_REASONS = frozenset(
+    {
+        "No route found between the given coordinates.",
+        "No route satisfies the requested duration cap.",
+    }
+)
 
 
 def _run_report_path(run_name: str) -> Path:
@@ -134,13 +137,33 @@ def _run_report_path(run_name: str) -> Path:
     return RUNS_DIR / safe_run / "report/report.json"
 
 
-def _region_score_report(item: dict[str, Any] | None, run_name: str | None) -> Path | None:
-    configured_path = next(
-        (item.get(key) for key in ("tile_scores_json", "tile_scores_path", "report", "report_json")
-         if item.get(key)),
-        None,
-    ) if item else None
-    return Path(configured_path) if configured_path else _run_report_path(run_name) if run_name else None
+def _region_score_report(
+    item: dict[str, Any] | None, run_name: str | None
+) -> Path | None:
+    configured_path = (
+        next(
+            (
+                item.get(key)
+                for key in (
+                    "tile_scores_json",
+                    "tile_scores_path",
+                    "report",
+                    "report_json",
+                )
+                if item.get(key)
+            ),
+            None,
+        )
+        if item
+        else None
+    )
+    return (
+        Path(configured_path)
+        if configured_path
+        else _run_report_path(run_name)
+        if run_name
+        else None
+    )
 
 
 def _route_deadline_seconds(item: dict[str, Any] | None) -> float:
@@ -157,7 +180,9 @@ def _route_deadline_seconds(item: dict[str, Any] | None) -> float:
     return value
 
 
-async def _run_routing_connected(http_request: Request, routing_deadline: RoutingDeadline, function, *args, **kwargs):
+async def _run_routing_connected(
+    http_request: Request, routing_deadline: RoutingDeadline, function, *args, **kwargs
+):
     async def observe_disconnect():
         while True:
             if await http_request.is_disconnected():
@@ -179,7 +204,7 @@ async def _run_routing_connected(http_request: Request, routing_deadline: Routin
             # RoutingTimeout inherits TimeoutError; preserve the planner's
             # structured reason rather than mistaking it for wait_for expiry.
             raise
-        except asyncio.TimeoutError:
+        except TimeoutError:
             routing_deadline.cancel_event.set()
             raise RoutingTimeout("routing request deadline exceeded") from None
         routing_deadline.check()
@@ -192,7 +217,9 @@ async def _run_routing_connected(http_request: Request, routing_deadline: Routin
         await asyncio.gather(observer, return_exceptions=True)
 
 
-def _search_provider(url: str, params: dict[str, Any], field: str) -> list[dict[str, Any]]:
+def _search_provider(
+    url: str, params: dict[str, Any], field: str
+) -> list[dict[str, Any]]:
     try:
         response = requests.get(url, params=params, timeout=15)
         if not response.ok:
@@ -203,13 +230,18 @@ def _search_provider(url: str, params: dict[str, Any], field: str) -> list[dict[
             raise ValueError("invalid provider envelope")
         return rows
     except requests.Timeout:
-        raise HTTPException(status_code=504, detail={"message": "Address search provider timed out"}) from None
+        raise HTTPException(
+            status_code=504, detail={"message": "Address search provider timed out"}
+        ) from None
     except (requests.RequestException, ValueError, TypeError):
-        raise HTTPException(status_code=502, detail={"message": "Address search provider failed"}) from None
+        raise HTTPException(
+            status_code=502, detail={"message": "Address search provider failed"}
+        ) from None
 
 
 class _RequestBodyLimit:
     """Reject bodies above 64 KiB before request model parsing, including streams."""
+
     def __init__(self, app):
         self.app = app
 
@@ -223,17 +255,22 @@ class _RequestBodyLimit:
                 return
             chunk = message.get("body", b"")
             if len(body) + len(chunk) > 65536:
-                return await JSONResponse(status_code=413, content={"detail": {"message": "Request body exceeds 64 KiB"}})(scope, receive, send)
+                return await JSONResponse(
+                    status_code=413,
+                    content={"detail": {"message": "Request body exceeds 64 KiB"}},
+                )(scope, receive, send)
             body.extend(chunk)
             if not message.get("more_body", False):
                 break
         consumed = False
+
         async def replay():
             nonlocal consumed
             if not consumed:
                 consumed = True
                 return {"type": "http.request", "body": bytes(body), "more_body": False}
             return await receive()
+
         await self.app(scope, replay, send)
 
 
@@ -242,7 +279,9 @@ _DEFAULT_ALLOWED_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
 
 def _allowed_origins() -> list[str]:
     """SCENIC_ALLOWED_ORIGINS is a comma-separated CORS origin allowlist."""
-    configured = os.getenv("SCENIC_ALLOWED_ORIGINS", "").strip() or _DEFAULT_ALLOWED_ORIGINS
+    configured = (
+        os.getenv("SCENIC_ALLOWED_ORIGINS", "").strip() or _DEFAULT_ALLOWED_ORIGINS
+    )
     return [origin.strip() for origin in configured.split(",") if origin.strip()]
 
 
@@ -285,7 +324,8 @@ class _ClientRateLimiter:
             if len(self._buckets) > self._PRUNE_THRESHOLD:
                 # Fully refilled buckets carry no state worth keeping.
                 self._buckets = {
-                    key: (level, at) for key, (level, at) in self._buckets.items()
+                    key: (level, at)
+                    for key, (level, at) in self._buckets.items()
                     if level + (now - at) * self._rate < self._burst
                 }
             return 0.0
@@ -388,11 +428,19 @@ def _parse_heatmap_artifact(
     try:
         payload = json.loads(Path(report_path).read_text(encoding="utf-8"))
         if _readiness_file_identity(Path(report_path)) != identity:
-            raise HTTPException(status_code=502, detail={"message": "Learned heatmap artifact changed while reading"})
+            raise HTTPException(
+                status_code=502,
+                detail={"message": "Learned heatmap artifact changed while reading"},
+            )
     except OSError:
-        raise HTTPException(status_code=404, detail={"message": "Learned heatmap artifact is unavailable"}) from None
+        raise HTTPException(
+            status_code=404,
+            detail={"message": "Learned heatmap artifact is unavailable"},
+        ) from None
     except (UnicodeError, json.JSONDecodeError):
-        raise HTTPException(status_code=502, detail={"message": "Learned heatmap artifact is invalid"}) from None
+        raise HTTPException(
+            status_code=502, detail={"message": "Learned heatmap artifact is invalid"}
+        ) from None
     try:
         if not isinstance(payload, dict):
             raise ValueError("invalid report")
@@ -404,12 +452,20 @@ def _parse_heatmap_artifact(
             if not isinstance(tile, dict):
                 raise ValueError("invalid tile")
             x, y, z = (tile[key] for key in ("x", "y", "z"))
-            if any(isinstance(value, bool) or not isinstance(value, int) for value in (x, y, z)):
+            if any(
+                isinstance(value, bool) or not isinstance(value, int)
+                for value in (x, y, z)
+            ):
                 raise ValueError("tile coordinates must be integers")
-            if not 0 <= z <= 30 or not 0 <= x < 2 ** z or not 0 <= y < 2 ** z:
+            if not 0 <= z <= 30 or not 0 <= x < 2**z or not 0 <= y < 2**z:
                 raise ValueError("tile coordinates out of bounds")
             score = tile["scenic_score"]
-            if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score) or abs(score) > 3.402823466e38:
+            if (
+                isinstance(score, bool)
+                or not isinstance(score, (int, float))
+                or not math.isfinite(score)
+                or abs(score) > 3.402823466e38
+            ):
                 raise ValueError("invalid tile score")
         if len({tile["z"] for tile in tiles}) != 1:
             raise ValueError("mixed zooms")
@@ -419,10 +475,21 @@ def _parse_heatmap_artifact(
         scores = [float(tile["scenic_score"]) for tile in tiles]
         low = float(summary.get("min", min(scores)))
         high = float(summary.get("max", max(scores)))
-        if not math.isfinite(low) or not math.isfinite(high) or high <= low or not math.isfinite(high - low):
+        if (
+            not math.isfinite(low)
+            or not math.isfinite(high)
+            or high <= low
+            or not math.isfinite(high - low)
+        ):
             raise ValueError("invalid normalization")
-        min_x, max_x = min(tile["x"] for tile in tiles), max(tile["x"] for tile in tiles)
-        min_y, max_y = min(tile["y"] for tile in tiles), max(tile["y"] for tile in tiles)
+        min_x, max_x = (
+            min(tile["x"] for tile in tiles),
+            max(tile["x"] for tile in tiles),
+        )
+        min_y, max_y = (
+            min(tile["y"] for tile in tiles),
+            max(tile["y"] for tile in tiles),
+        )
         width, height = max_x - min_x + 1, max_y - min_y + 1
         if width * height > 16_777_216:
             raise ValueError("heatmap grid is too large")
@@ -433,20 +500,29 @@ def _parse_heatmap_artifact(
             "_report_identity": identity,
         }
     except (KeyError, TypeError, ValueError, OverflowError):
-        raise HTTPException(status_code=502, detail={"message": "Learned heatmap artifact is invalid"}) from None
+        raise HTTPException(
+            status_code=502, detail={"message": "Learned heatmap artifact is invalid"}
+        ) from None
 
 
-def _heatmap_artifact(region: str, run_name: str | None) -> tuple[str, Path, dict[str, Any]]:
+def _heatmap_artifact(
+    region: str, run_name: str | None
+) -> tuple[str, Path, dict[str, Any]]:
     _safe_asset_name(region, kind="region")
     selected_run = run_name or _latest_run_for_region(region)
     if not selected_run:
-        raise HTTPException(status_code=404, detail={"message": "No run report available"})
+        raise HTTPException(
+            status_code=404, detail={"message": "No run report available"}
+        )
     selected_run = _safe_asset_name(selected_run, kind="run_name")
     report = _run_report_path(selected_run)
     try:
         identity = _readiness_file_identity(report)
     except OSError:
-        raise HTTPException(status_code=404, detail={"message": "Learned heatmap artifact is unavailable"}) from None
+        raise HTTPException(
+            status_code=404,
+            detail={"message": "Learned heatmap artifact is unavailable"},
+        ) from None
     return selected_run, report, _parse_heatmap_artifact(str(report), identity)
 
 
@@ -529,9 +605,12 @@ def _graph_readiness(graph: Path | None) -> dict[str, Any] | None:
         digest = record.get("graph_sha256")
         size = record.get("graph_size_bytes")
         if (
-            not isinstance(output, str) or not output
-            or not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None
-            or type(size) is not int or size < 0
+            not isinstance(output, str)
+            or not output
+            or not isinstance(digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+            or type(size) is not int
+            or size < 0
         ):
             return None
         source = Path(output)
@@ -539,7 +618,10 @@ def _graph_readiness(graph: Path | None) -> dict[str, Any] | None:
             source = PROJECT_ROOT / source
         source = source.resolve()
         source_identity = _readiness_file_identity(source)
-        if source_identity[2] != size or _readiness_file_digest(source, source_identity) != digest:
+        if (
+            source_identity[2] != size
+            or _readiness_file_digest(source, source_identity) != digest
+        ):
             return None
         graph_identity = source_identity
         if graph.resolve() != source:
@@ -703,9 +785,7 @@ def _preload_configured_route_assets(
         if item.get("route_planning") is False:
             reason = "route planning disabled"
             if is_default and mode == "required":
-                raise RuntimeError(
-                    f"Configured default region '{region}' {reason}"
-                )
+                raise RuntimeError(f"Configured default region '{region}' {reason}")
             region_diag.update({"status": "skipped", "reason": reason})
             diagnostics["regions"].append(region_diag)
             _LOGGER.warning("Skipping route preload for %s: %s", region, reason)
@@ -715,7 +795,11 @@ def _preload_configured_route_assets(
             missing.append("graph")
         if tile_path is None or not tile_path.exists():
             missing.append("report")
-        if graph_path is not None and graph_path.exists() and _graph_readiness(graph_path) is None:
+        if (
+            graph_path is not None
+            and graph_path.exists()
+            and _graph_readiness(graph_path) is None
+        ):
             missing.append("readiness metadata")
         if missing:
             reason = f"missing {', '.join(missing)} asset(s)"
@@ -812,8 +896,7 @@ async def _api_lifespan(app: FastAPI):
             if mode == "required":
                 raise
             _LOGGER.exception(
-                "Route hard-stop supervisor unavailable; "
-                "routing will fail closed"
+                "Route hard-stop supervisor unavailable; routing will fail closed"
             )
     try:
         yield
@@ -1346,11 +1429,17 @@ def _validate_route_geometry(
             _invalid_route_geometry(f"route feature {index} has no properties")
         route_kind = properties.get("route_kind")
         if not isinstance(route_kind, str) or route_kind not in expected_kinds:
-            _invalid_route_geometry(f"route feature {index} has an unexpected route kind")
+            _invalid_route_geometry(
+                f"route feature {index} has an unexpected route kind"
+            )
         if route_kind in validated:
-            _invalid_route_geometry(f"route GeoJSON contains duplicate {route_kind} features")
+            _invalid_route_geometry(
+                f"route GeoJSON contains duplicate {route_kind} features"
+            )
         if set(properties) != {"route_kind", "snapped_start", "snapped_end"}:
-            _invalid_route_geometry(f"{route_kind} map properties must contain only map endpoint metadata")
+            _invalid_route_geometry(
+                f"{route_kind} map properties must contain only map endpoint metadata"
+            )
         metrics = routes.get(route_kind)
         if not isinstance(metrics, dict):
             _invalid_route_geometry(f"{route_kind} route has no canonical metrics")
@@ -1361,31 +1450,45 @@ def _validate_route_geometry(
             or not isinstance(geometry.get("coordinates"), list)
         ):
             _invalid_route_geometry(f"{route_kind} route geometry is not a LineString")
-        if feature.get("geometry") is not geometry and feature.get("geometry") != geometry:
-            _invalid_route_geometry(f"{route_kind} map geometry does not match canonical route")
+        if (
+            feature.get("geometry") is not geometry
+            and feature.get("geometry") != geometry
+        ):
+            _invalid_route_geometry(
+                f"{route_kind} map geometry does not match canonical route"
+            )
         coordinates = geometry["coordinates"]
         if len(coordinates) < 2:
-            _invalid_route_geometry(f"{route_kind} route geometry has fewer than two coordinates")
+            _invalid_route_geometry(
+                f"{route_kind} route geometry has fewer than two coordinates"
+            )
         for endpoint, expected in (("start", request.start), ("end", request.end)):
             requested = _route_coordinate(
                 metrics.get(f"requested_{endpoint}"),
-                label=f"{route_kind} requested_{endpoint}", latitude_first=True,
+                label=f"{route_kind} requested_{endpoint}",
+                latitude_first=True,
             )
-            if not _route_coordinates_match(requested, (float(expected[1]), float(expected[0]))):
+            if not _route_coordinates_match(
+                requested, (float(expected[1]), float(expected[0]))
+            ):
                 _invalid_route_geometry(
                     f"{route_kind} requested_{endpoint} does not match the route request"
                 )
         snapped_start = _route_coordinate(
-            metrics.get("snapped_start"), label=f"{route_kind} snapped_start",
+            metrics.get("snapped_start"),
+            label=f"{route_kind} snapped_start",
             latitude_first=True,
         )
         snapped_end = _route_coordinate(
-            metrics.get("snapped_end"), label=f"{route_kind} snapped_end",
+            metrics.get("snapped_end"),
+            label=f"{route_kind} snapped_end",
             latitude_first=True,
         )
         for endpoint in ("snapped_start", "snapped_end"):
             if properties[endpoint] != metrics.get(endpoint):
-                _invalid_route_geometry(f"{route_kind} map {endpoint} does not match canonical route")
+                _invalid_route_geometry(
+                    f"{route_kind} map {endpoint} does not match canonical route"
+                )
         rows = metrics.get("segment_identity")
         if not isinstance(rows, list):
             _invalid_route_geometry(f"{route_kind} route has no segment identity rows")
@@ -1394,12 +1497,21 @@ def _validate_route_geometry(
             previous = None
             for coordinate_index, raw in enumerate(coordinates):
                 position = _route_coordinate(
-                    raw, label=f"{route_kind} geometry coordinate {coordinate_index}",
+                    raw,
+                    label=f"{route_kind} geometry coordinate {coordinate_index}",
                 )
-                if coordinate_index == 0 and not _route_coordinates_match(snapped_start, position):
-                    _invalid_route_geometry(f"{route_kind} snapped_start does not match route geometry")
-                if coordinate_index == len(coordinates) - 1 and not _route_coordinates_match(snapped_end, position):
-                    _invalid_route_geometry(f"{route_kind} snapped_end does not match route geometry")
+                if coordinate_index == 0 and not _route_coordinates_match(
+                    snapped_start, position
+                ):
+                    _invalid_route_geometry(
+                        f"{route_kind} snapped_start does not match route geometry"
+                    )
+                if coordinate_index == len(
+                    coordinates
+                ) - 1 and not _route_coordinates_match(snapped_end, position):
+                    _invalid_route_geometry(
+                        f"{route_kind} snapped_end does not match route geometry"
+                    )
                 if previous is None or not _route_coordinates_match(previous, position):
                     yield position
                     previous = position
@@ -1417,21 +1529,33 @@ def _validate_route_geometry(
             mismatch = False
             for row_index, row in enumerate(rows):
                 if not isinstance(row, dict):
-                    _invalid_route_geometry(f"{route_kind} segment row {row_index} is malformed")
+                    _invalid_route_geometry(
+                        f"{route_kind} segment row {row_index} is malformed"
+                    )
                 start = _route_coordinate(
-                    row.get("start"), label=f"{route_kind} segment row {row_index} start",
+                    row.get("start"),
+                    label=f"{route_kind} segment row {row_index} start",
                     latitude_first=True,
                 )
                 end = _route_coordinate(
-                    row.get("end"), label=f"{route_kind} segment row {row_index} end",
+                    row.get("end"),
+                    label=f"{route_kind} segment row {row_index} end",
                     latitude_first=True,
                 )
-                if previous_end is not None and not _route_coordinates_match(previous_end, start):
-                    _invalid_route_geometry(f"{route_kind} segment rows are not continuous")
-                for position in ((start, end) if row_index == 0 else (end,)):
-                    if previous_position is None or not _route_coordinates_match(previous_position, position):
+                if previous_end is not None and not _route_coordinates_match(
+                    previous_end, start
+                ):
+                    _invalid_route_geometry(
+                        f"{route_kind} segment rows are not continuous"
+                    )
+                for position in (start, end) if row_index == 0 else (end,):
+                    if previous_position is None or not _route_coordinates_match(
+                        previous_position, position
+                    ):
                         actual = next(positions, None)
-                        if actual is None or not _route_coordinates_match(actual, position):
+                        if actual is None or not _route_coordinates_match(
+                            actual, position
+                        ):
                             mismatch = True
                         previous_position = position
                 previous_end = end
@@ -1574,7 +1698,9 @@ def _validate_route_contract(
                 },
             )
         if metrics["route_kind"] != route_kind:
-            _invalid_route_geometry(f"{route_kind} canonical route kind does not match route row")
+            _invalid_route_geometry(
+                f"{route_kind} canonical route kind does not match route row"
+            )
         metric_requested = metrics["requested_max_detour_factor"]
         metric_applied = metrics["applied_max_detour_factor"]
         if (
@@ -1670,18 +1796,26 @@ def _resolve_route_assets(
     try:
         graph_path = _region_to_graph(payload.region)
     except FileNotFoundError as exc:
-        _LOGGER.warning("Route graph unavailable for region %s: %s", payload.region, exc)
+        _LOGGER.warning(
+            "Route graph unavailable for region %s: %s", payload.region, exc
+        )
         raise HTTPException(
             status_code=404,
             detail=f"Route assets are unavailable for region '{payload.region}'",
         ) from None
     run_name = payload.run_name or _latest_run_for_region(payload.region)
     if not run_name:
-        raise HTTPException(status_code=404, detail=f"No run report available for region '{payload.region}'")
+        raise HTTPException(
+            status_code=404,
+            detail=f"No run report available for region '{payload.region}'",
+        )
     run_name = _safe_asset_name(run_name, kind="run_name")
     report_json = _region_score_report(configured, run_name)
     if not report_json.is_file():
-        raise HTTPException(status_code=404, detail=f"No run report available for region '{payload.region}'")
+        raise HTTPException(
+            status_code=404,
+            detail=f"No run report available for region '{payload.region}'",
+        )
     return RouteRequest(
         graph_geojson=str(graph_path),
         start=(payload.start.lat, payload.start.lon),
@@ -1692,7 +1826,9 @@ def _resolve_route_assets(
         tile_scores_json=str(report_json),
         tile_score_zoom=configured.get("tile_score_zoom") if configured else None,
         tile_score_fallback=None,
-        max_snap_distance_km=configured.get("max_route_snap_km") if configured else None,
+        max_snap_distance_km=configured.get("max_route_snap_km")
+        if configured
+        else None,
     ), run_name
 
 
@@ -1716,21 +1852,30 @@ def _public_route_geojson(routes: dict[str, Any]) -> dict[str, Any]:
 
 
 def _project_route_response(
-    result: dict[str, Any], *, payload: RouteCompareRequest, run_name: str,
-    request: RouteRequest, deadline: RoutingDeadline,
+    result: dict[str, Any],
+    *,
+    payload: RouteCompareRequest,
+    run_name: str,
+    request: RouteRequest,
+    deadline: RoutingDeadline,
 ) -> dict[str, Any]:
     """Validate and redact the complete response within the request budget."""
-    diagnostics, routes = _validate_route_contract(result, request=request, deadline=deadline)
+    diagnostics, routes = _validate_route_contract(
+        result, request=request, deadline=deadline
+    )
     scenic, baseline = routes["scenic"], routes.get("baseline")
     deltas = None
     if baseline is not None:
         deltas = {
-            "distance_km": float(scenic["total_distance_km"]) - float(baseline["total_distance_km"]),
-            "duration_min": float(scenic["estimated_duration_minutes"]) - float(baseline["estimated_duration_minutes"]),
+            "distance_km": float(scenic["total_distance_km"])
+            - float(baseline["total_distance_km"]),
+            "duration_min": float(scenic["estimated_duration_minutes"])
+            - float(baseline["estimated_duration_minutes"]),
             "scenic_score": diagnostics["scenic_score_delta_absolute"],
             "scenic_score_absolute": diagnostics["scenic_score_delta_absolute"],
             "scenic_score_relative": diagnostics["scenic_score_delta_relative"],
-            "normalized_scenic_score": float(scenic["normalized_scenic_score"]) - float(baseline["normalized_scenic_score"]),
+            "normalized_scenic_score": float(scenic["normalized_scenic_score"])
+            - float(baseline["normalized_scenic_score"]),
         }
     response = {
         "request": _public_route_request(payload, run_name=run_name),
@@ -1750,11 +1895,16 @@ class _PublicRouteCache:
     """Bounded artifact/request cache of validated, redacted JSON bytes."""
 
     def __init__(self) -> None:
-        self._entries: OrderedDict[tuple[Any, ...], tuple[bytes, bytes, tuple[str, ...]]] = OrderedDict()
+        self._entries: OrderedDict[
+            tuple[Any, ...], tuple[bytes, bytes, tuple[str, ...]]
+        ] = OrderedDict()
         self._lock = threading.Lock()
 
     def key(
-        self, payload: RouteCompareRequest, request: RouteRequest, run_name: str,
+        self,
+        payload: RouteCompareRequest,
+        request: RouteRequest,
+        run_name: str,
     ) -> tuple[Any, ...] | None:
         graph = Path(request.graph_geojson)
         if not graph.exists():
@@ -1762,18 +1912,29 @@ class _PublicRouteCache:
         return (payload.region, run_name, _route_response_cache_key(request, graph))
 
     def lookup(
-        self, payload: RouteCompareRequest, request: RouteRequest, run_name: str, *,
-        deadline: RoutingDeadline, started_at: float,
+        self,
+        payload: RouteCompareRequest,
+        request: RouteRequest,
+        run_name: str,
+        *,
+        deadline: RoutingDeadline,
+        started_at: float,
     ) -> tuple[tuple[Any, ...] | None, Response | None]:
         key = self.key(payload, request, run_name)
         return key, self.get(key, deadline=deadline, started_at=started_at)
 
     @staticmethod
     def _json(value: Any) -> bytes:
-        return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        return json.dumps(
+            value, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        ).encode("utf-8")
 
     def get(
-        self, key: tuple[Any, ...] | None, *, deadline: RoutingDeadline, started_at: float,
+        self,
+        key: tuple[Any, ...] | None,
+        *,
+        deadline: RoutingDeadline,
+        started_at: float,
     ) -> Response | None:
         deadline.check()
         with self._lock:
@@ -1794,30 +1955,48 @@ class _PublicRouteCache:
         return Response(content=body, media_type="application/json")
 
     def store(
-        self, key: tuple[Any, ...] | None, result: dict[str, Any], *,
-        payload: RouteCompareRequest, run_name: str, request: RouteRequest,
+        self,
+        key: tuple[Any, ...] | None,
+        result: dict[str, Any],
+        *,
+        payload: RouteCompareRequest,
+        run_name: str,
+        request: RouteRequest,
         deadline: RoutingDeadline,
     ) -> Response:
         response = _project_route_response(
-            result, payload=payload, run_name=run_name, request=request, deadline=deadline,
+            result,
+            payload=payload,
+            run_name=run_name,
+            request=request,
+            deadline=deadline,
         )
         diagnostics = response.pop("diagnostics")
         dynamic = {
-            name: value for name, value in diagnostics.items()
+            name: value
+            for name, value in diagnostics.items()
             if name.endswith("_cache_hit") or name.endswith("_elapsed_ms")
         }
-        static = {name: value for name, value in diagnostics.items() if name not in dynamic}
+        static = {
+            name: value for name, value in diagnostics.items() if name not in dynamic
+        }
         payload_prefix = self._json(response)[:-1] + b',"diagnostics":'
         static_json = self._json(static)
         diagnostics_prefix = static_json[:-1] + (b"," if static else b"")
-        body = payload_prefix + (
-            diagnostics_prefix + self._json(dynamic)[1:] if dynamic else static_json
-        ) + b"}"
+        body = (
+            payload_prefix
+            + (diagnostics_prefix + self._json(dynamic)[1:] if dynamic else static_json)
+            + b"}"
+        )
         deadline.check()
         if key is not None:
             with self._lock:
                 deadline.check()
-                self._entries[key] = (payload_prefix, diagnostics_prefix, tuple(dynamic))
+                self._entries[key] = (
+                    payload_prefix,
+                    diagnostics_prefix,
+                    tuple(dynamic),
+                )
                 self._entries.move_to_end(key)
                 while len(self._entries) > 8:
                     self._entries.popitem(last=False)
@@ -1851,14 +2030,18 @@ def _load_heatmap_png(
             if value <= upper_value:
                 ratio = (value - lower_value) / (upper_value - lower_value)
                 return (
-                    *(round(lower + (upper - lower) * ratio)
-                      for lower, upper in zip(lower_color, upper_color)),
+                    *(
+                        round(lower + (upper - lower) * ratio)
+                        for lower, upper in zip(lower_color, upper_color)
+                    ),
                     210,
                 )
         return (*stops[-1][1], 210)
 
     for tile in payload["tiles"]:
-        pixels[int(tile["x"]) - min_x, int(tile["y"]) - min_y] = score_color(float(tile["scenic_score"]))
+        pixels[int(tile["x"]) - min_x, int(tile["y"]) - min_y] = score_color(
+            float(tile["scenic_score"])
+        )
     output = io.BytesIO()
     image.save(output, format="PNG", optimize=True)
     return output.getvalue(), zoom
@@ -1917,7 +2100,9 @@ def create_app() -> FastAPI:
 
     def admit_search(request: Request) -> None:
         """Per-client-IP limit on the paid geocoding proxy."""
-        retry_after = search_limiter.acquire(request.client.host if request.client else "unknown")
+        retry_after = search_limiter.acquire(
+            request.client.host if request.client else "unknown"
+        )
         if retry_after:
             raise HTTPException(
                 status_code=429,
@@ -1964,13 +2149,17 @@ def create_app() -> FastAPI:
         ready_regions = []
         for item in available:
             region = item["region"]
-            if not item.get("route_planning_enabled") or not item.get("latest_run_name"):
+            if not item.get("route_planning_enabled") or not item.get(
+                "latest_run_name"
+            ):
                 continue
             report = _region_score_report(_app_region(region), item["latest_run_name"])
             if report.is_file():
                 ready_regions.append(region)
         default_region = _default_region_key()
-        assets_ready = default_region in ready_regions if default_region else bool(ready_regions)
+        assets_ready = (
+            default_region in ready_regions if default_region else bool(ready_regions)
+        )
         routing_ready = supervisor_alive and assets_ready
         if not routing_ready:
             response.status_code = 503
@@ -1985,7 +2174,9 @@ def create_app() -> FastAPI:
                 "ready": routing_ready,
                 "assets_ready": assets_ready,
                 "supervisor_alive": supervisor_alive,
-                "execution_mode": "hard_stop_supervisor" if supervisor_alive else "unavailable",
+                "execution_mode": "hard_stop_supervisor"
+                if supervisor_alive
+                else "unavailable",
                 "ready_regions": ready_regions,
             },
         }
@@ -2061,7 +2252,8 @@ def create_app() -> FastAPI:
         if not token:
             raise HTTPException(status_code=503, detail="Address search is unavailable")
         features = _search_provider(
-            "https://api.mapbox.com/search/searchbox/v1/retrieve/" + quote(mapbox_id, safe=""),
+            "https://api.mapbox.com/search/searchbox/v1/retrieve/"
+            + quote(mapbox_id, safe=""),
             {"access_token": token, "session_token": session_token},
             "features",
         )
@@ -2070,16 +2262,29 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="Address result is unavailable")
         geometry = feature.get("geometry")
         properties = feature.get("properties")
-        coordinates = geometry.get("coordinates") if isinstance(geometry, dict) else None
+        coordinates = (
+            geometry.get("coordinates") if isinstance(geometry, dict) else None
+        )
         if (
-            not isinstance(geometry, dict) or geometry.get("type") != "Point"
+            not isinstance(geometry, dict)
+            or geometry.get("type") != "Point"
             or not isinstance(properties, dict)
-            or not isinstance(coordinates, list) or len(coordinates) != 2
-            or not all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in coordinates)
-            or any(value is not None and not isinstance(value, str) for key, value in properties.items()
-                   if key in {"name", "full_address", "place_formatted"})
+            or not isinstance(coordinates, list)
+            or len(coordinates) != 2
+            or not all(
+                isinstance(value, (int, float)) and not isinstance(value, bool)
+                for value in coordinates
+            )
+            or any(
+                value is not None and not isinstance(value, str)
+                for key, value in properties.items()
+                if key in {"name", "full_address", "place_formatted"}
+            )
         ):
-            raise HTTPException(status_code=502, detail={"message": "Search provider returned an invalid result"})
+            raise HTTPException(
+                status_code=502,
+                detail={"message": "Search provider returned an invalid result"},
+            )
         lat = float(coordinates[1])
         lon = float(coordinates[0])
         if (
@@ -2136,7 +2341,9 @@ def create_app() -> FastAPI:
             )
         try:
             started_at = time.perf_counter()
-            deadline = RoutingDeadline.after(_route_deadline_seconds(configured), cancel_event=threading.Event())
+            deadline = RoutingDeadline.after(
+                _route_deadline_seconds(configured), cancel_event=threading.Event()
+            )
             req, run_name = await _run_routing_connected(
                 request, deadline, _resolve_route_assets, payload, configured
             )
@@ -2144,15 +2351,35 @@ def create_app() -> FastAPI:
             if supervisor is None:
                 raise SupervisorError("routing isolation is unavailable")
             cache_key, cached = await _run_routing_connected(
-                request, deadline, public_route_cache.lookup, payload, req, run_name,
-                deadline=deadline, started_at=started_at,
+                request,
+                deadline,
+                public_route_cache.lookup,
+                payload,
+                req,
+                run_name,
+                deadline=deadline,
+                started_at=started_at,
             )
             if cached is not None:
                 return cached
-            result = await _run_routing_connected(request, deadline, supervisor.run_job, _plan_routes_worker, req, deadline=deadline)
+            result = await _run_routing_connected(
+                request,
+                deadline,
+                supervisor.run_job,
+                _plan_routes_worker,
+                req,
+                deadline=deadline,
+            )
             return await _run_routing_connected(
-                request, deadline, public_route_cache.store, cache_key, result,
-                payload=payload, run_name=run_name, request=req, deadline=deadline,
+                request,
+                deadline,
+                public_route_cache.store,
+                cache_key,
+                result,
+                payload=payload,
+                run_name=run_name,
+                request=req,
+                deadline=deadline,
             )
         except SupervisorError as exc:
             _LOGGER.error("Route planning supervisor unavailable: %s", exc)
@@ -2193,15 +2420,35 @@ def create_app() -> FastAPI:
             ) from exc
         except (RoutingTimeout, RoutingCancelled) as exc:
             _raise_routing_http_exception(exc)
-        except (OSError, UnicodeError, json.JSONDecodeError, KeyError, TypeError) as exc:
-            raise HTTPException(status_code=500, detail={"error": "route_assets_invalid", "message": "Route planning assets are invalid."}) from exc
+        except (
+            OSError,
+            UnicodeError,
+            json.JSONDecodeError,
+            KeyError,
+            TypeError,
+        ) as exc:
+            raise HTTPException(
+                status_code=500,
+                detail={
+                    "error": "route_assets_invalid",
+                    "message": "Route planning assets are invalid.",
+                },
+            ) from exc
         except ValueError as exc:
             try:
-                diagnostics = await _run_routing_connected(request, deadline, diagnose_route_request, req, deadline=deadline)
+                diagnostics = await _run_routing_connected(
+                    request, deadline, diagnose_route_request, req, deadline=deadline
+                )
             except (RoutingTimeout, RoutingCancelled) as routing_exc:
                 _raise_routing_http_exception(routing_exc)
             except Exception as asset_exc:
-                raise HTTPException(status_code=500, detail={"error": "route_assets_invalid", "message": "Route planning assets are invalid."}) from asset_exc
+                raise HTTPException(
+                    status_code=500,
+                    detail={
+                        "error": "route_assets_invalid",
+                        "message": "Route planning assets are invalid.",
+                    },
+                ) from asset_exc
             if req.avoid_highways:
                 message = (
                     "No route satisfies the requested controls, including "
@@ -2232,13 +2479,15 @@ def create_app() -> FastAPI:
         finally:
             route_admission.leave()
 
-
     @app.get("/v1/validated-route")
     def validated_route(region: str, run_name: str | None = None) -> dict[str, Any]:
         _safe_asset_name(region, kind="region")
         run_name = run_name or _latest_run_for_region(region)
         if not run_name:
-            raise HTTPException(status_code=404, detail={"message": "Validated route artifacts are unavailable"})
+            raise HTTPException(
+                status_code=404,
+                detail={"message": "Validated route artifacts are unavailable"},
+            )
         run_name = _safe_asset_name(run_name, kind="run_name")
         report_dir = RUNS_DIR / run_name / "report"
         route_path = report_dir / "route.geojson"
@@ -2247,9 +2496,15 @@ def create_app() -> FastAPI:
             route_geojson = json.loads(route_path.read_text(encoding="utf-8"))
             metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
         except OSError:
-            raise HTTPException(status_code=404, detail={"message": "Validated route artifacts are unavailable"}) from None
+            raise HTTPException(
+                status_code=404,
+                detail={"message": "Validated route artifacts are unavailable"},
+            ) from None
         except (UnicodeError, json.JSONDecodeError):
-            raise HTTPException(status_code=502, detail={"message": "Validated route artifacts are invalid"}) from None
+            raise HTTPException(
+                status_code=502,
+                detail={"message": "Validated route artifacts are invalid"},
+            ) from None
 
         features = (
             route_geojson.get("features") if isinstance(route_geojson, dict) else None
@@ -2271,7 +2526,8 @@ def create_app() -> FastAPI:
                 and isinstance(feature["properties"].get("route_kind"), str)
                 for feature in features
             )
-            and {feature["properties"]["route_kind"] for feature in features} == {"scenic", "baseline"}
+            and {feature["properties"]["route_kind"] for feature in features}
+            == {"scenic", "baseline"}
         )
         if (
             not valid_route_features
@@ -2281,29 +2537,48 @@ def create_app() -> FastAPI:
             or not isinstance(baseline, dict)
         ):
             raise HTTPException(
-                status_code=502, detail={"message": "Validated route artifacts are invalid"}
+                status_code=502,
+                detail={"message": "Validated route artifacts are invalid"},
             )
         for feature in features:
             geometry = feature.get("geometry")
             if (
-                not isinstance(geometry, dict) or geometry.get("type") != "LineString"
+                not isinstance(geometry, dict)
+                or geometry.get("type") != "LineString"
                 or not isinstance(geometry.get("coordinates"), list)
                 or len(geometry["coordinates"]) < 2
             ):
-                _invalid_route_geometry("Saved route requires complete LineString geometry")
+                _invalid_route_geometry(
+                    "Saved route requires complete LineString geometry"
+                )
             for coordinate in geometry["coordinates"]:
                 _route_coordinate(coordinate, label="Saved route")
         for kind, route in (("scenic", scenic), ("baseline", baseline)):
             if route.get("route_kind") != kind:
                 _invalid_route_geometry("Saved route metrics have incorrect route kind")
-            for key in ("total_distance_km", "estimated_duration_minutes", "raw_scenic_score", "normalized_scenic_score"):
+            for key in (
+                "total_distance_km",
+                "estimated_duration_minutes",
+                "raw_scenic_score",
+                "normalized_scenic_score",
+            ):
                 value = route.get(key)
-                if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                ):
                     _invalid_route_geometry(f"Saved route is missing finite {key}")
         for endpoint in ("start", "end"):
-            _route_coordinate(request.get(endpoint), label=f"Saved {endpoint}", latitude_first=True)
+            _route_coordinate(
+                request.get(endpoint), label=f"Saved {endpoint}", latitude_first=True
+            )
         value = request.get("max_detour_factor")
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
             _invalid_route_geometry("Saved request is missing finite max_detour_factor")
 
         routes = {"scenic": scenic, "baseline": baseline}
@@ -2325,22 +2600,24 @@ def create_app() -> FastAPI:
             "graph_signature",
             "score_run",
         )
-        return _redact_private_response({
-            "region": region,
-            "run_name": run_name,
-            "request": {
-                "start": request.get("start"),
-                "end": request.get("end"),
-                "max_detour_factor": request.get("max_detour_factor"),
-            },
-            "score_mapping": {
-                key: score_mapping.get(key)
-                for key in public_mapping_fields
-                if score_mapping.get(key) is not None
-            },
-            "routes": routes,
-            "geojson": _public_route_geojson(routes),
-        })
+        return _redact_private_response(
+            {
+                "region": region,
+                "run_name": run_name,
+                "request": {
+                    "start": request.get("start"),
+                    "end": request.get("end"),
+                    "max_detour_factor": request.get("max_detour_factor"),
+                },
+                "score_mapping": {
+                    key: score_mapping.get(key)
+                    for key in public_mapping_fields
+                    if score_mapping.get(key) is not None
+                },
+                "routes": routes,
+                "geojson": _public_route_geojson(routes),
+            }
+        )
 
     @app.get("/v1/heatmap")
     def heatmap(
@@ -2470,7 +2747,10 @@ def create_app() -> FastAPI:
                 str(report_json), payload["_report_identity"]
             )
         except OSError:
-            raise HTTPException(status_code=404, detail={"message": "Learned heatmap artifact is unavailable"}) from None
+            raise HTTPException(
+                status_code=404,
+                detail={"message": "Learned heatmap artifact is unavailable"},
+            ) from None
         return Response(
             data,
             media_type="application/octet-stream",
@@ -2499,7 +2779,11 @@ def create_app() -> FastAPI:
         contributor_id: str = Depends(contributor_identity),
     ) -> dict[str, Any]:
         try:
-            return {"profile": repo.update_display_name(contributor_id, payload.display_name)}
+            return {
+                "profile": repo.update_display_name(
+                    contributor_id, payload.display_name
+                )
+            }
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
 
@@ -2534,7 +2818,9 @@ def create_app() -> FastAPI:
         contributor_id: str = Depends(contributor_identity),
     ) -> dict[str, Any]:
         try:
-            rec = repo.submit_label({**payload.model_dump(), "contributor_id": contributor_id})
+            rec = repo.submit_label(
+                {**payload.model_dump(), "contributor_id": contributor_id}
+            )
             profile = repo.get_profile(contributor_id)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
@@ -2551,12 +2837,15 @@ def create_app() -> FastAPI:
         return {"profile": profile}
 
     @app.get("/v1/contrib/leaderboard")
-    def contrib_leaderboard(limit: int = Query(default=25, ge=1, le=100)) -> dict[str, Any]:
+    def contrib_leaderboard(
+        limit: int = Query(default=25, ge=1, le=100),
+    ) -> dict[str, Any]:
         return {"leaderboard": repo.leaderboard(limit=limit)}
 
     @app.post("/v1/admin/contrib/review/run")
     def contrib_review_run(
-        request: Request, min_overlap: int = Query(default=1, ge=1),
+        request: Request,
+        min_overlap: int = Query(default=1, ge=1),
         min_agreement: float = Query(default=0.65, ge=0, le=1, allow_inf_nan=False),
     ) -> dict[str, Any]:
         """Require X-Admin-Token matching the configured CONTRIB_ADMIN_TOKEN."""

@@ -1,18 +1,19 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
-
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = PROJECT_ROOT / "scripts/deploy/stamp_frontend_version.py"
 
 
-def run_stamp(app_dir: Path, *, check: bool = False) -> subprocess.CompletedProcess[str]:
+def run_stamp(
+    app_dir: Path, *, check: bool = False
+) -> subprocess.CompletedProcess[str]:
     command = [sys.executable, str(SCRIPT), "--app-dir", str(app_dir)]
     if check:
         command.append("--check")
@@ -20,7 +21,9 @@ def run_stamp(app_dir: Path, *, check: bool = False) -> subprocess.CompletedProc
 
 
 @pytest.mark.parametrize("changed_asset", ["viewer.js", "styles.css"])
-def test_stamp_rewrites_checks_and_rejects_changed_assets(tmp_path: Path, changed_asset: str) -> None:
+def test_stamp_rewrites_checks_and_rejects_changed_assets(
+    tmp_path: Path, changed_asset: str
+) -> None:
     (tmp_path / "viewer.js").write_bytes(b"console.log('release');\n")
     (tmp_path / "styles.css").write_bytes(b"body { color: green; }\n")
     index = tmp_path / "index.html"
@@ -36,7 +39,9 @@ def test_stamp_rewrites_checks_and_rejects_changed_assets(tmp_path: Path, change
     version = hashlib.sha256(
         (tmp_path / "viewer.js").read_bytes() + (tmp_path / "styles.css").read_bytes()
     ).hexdigest()
-    assert index.read_text(encoding="utf-8") == original.replace("viewer-hardening-v1", version)
+    assert index.read_text(encoding="utf-8") == original.replace(
+        "viewer-hardening-v1", version
+    )
     assert run_stamp(tmp_path, check=True).returncode == 0
     current = index.read_bytes()
     assert run_stamp(tmp_path).returncode == 0
@@ -54,12 +59,15 @@ def test_stamp_rewrites_checks_and_rejects_changed_assets(tmp_path: Path, change
 
 
 @pytest.mark.parametrize("references", [0, 2])
-def test_stamp_refuses_missing_or_duplicate_asset_references(tmp_path: Path, references: int) -> None:
+def test_stamp_refuses_missing_or_duplicate_asset_references(
+    tmp_path: Path, references: int
+) -> None:
     (tmp_path / "viewer.js").write_bytes(b"viewer")
     (tmp_path / "styles.css").write_bytes(b"styles")
     index = tmp_path / "index.html"
     index.write_text(
-        '<link href="/styles.css?v=old">\n' + '<script src="/viewer.js?v=old"></script>\n' * references,
+        '<link href="/styles.css?v=old">\n'
+        + '<script src="/viewer.js?v=old"></script>\n' * references,
         encoding="utf-8",
     )
     original = index.read_bytes()

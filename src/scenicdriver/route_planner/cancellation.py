@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
 import mmap
 import os
 import time
-from typing import Callable, Protocol, runtime_checkable
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
 
 
 @runtime_checkable
 class CancelToken(Protocol):
     """Minimal protocol for anything that can report cancellation."""
 
-    def is_set(self) -> bool:
-        ...
+    def is_set(self) -> bool: ...
 
 
 class RoutingCancelled(RuntimeError):
@@ -57,7 +57,9 @@ class SharedCancelFlag:
 
     def _write(self, value: int) -> None:
         if os.getpid() != self._owner_pid:
-            raise RuntimeError("only the creating process may change a SharedCancelFlag")
+            raise RuntimeError(
+                "only the creating process may change a SharedCancelFlag"
+            )
         self._memory[0] = value
 
 
@@ -76,7 +78,7 @@ class RoutingDeadline:
         *,
         cancel_event: CancelToken | None = None,
         clock: Callable[[], float] = time.monotonic,
-    ) -> "RoutingDeadline":
+    ) -> RoutingDeadline:
         if seconds is None:
             return cls(cancel_event=cancel_event, clock=clock)
         value = float(seconds)

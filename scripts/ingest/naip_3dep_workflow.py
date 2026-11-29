@@ -26,30 +26,25 @@ Fail-closed authorization boundaries (zero network by default):
 
 from __future__ import annotations
 
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import dataclass
-from datetime import datetime, timezone
-from decimal import ROUND_CEILING, Decimal
 import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import re
 import shlex
-import sys
 import tempfile
 import threading
 import time
-from typing import Any, Callable, Mapping, Sequence
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import ROUND_CEILING, Decimal
+from pathlib import Path
+from typing import Any
 
 import numpy as np
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
 
 from scenicdriver.data_pipeline.metered_transport import (
     Boto3MeteredTransport,
@@ -146,7 +141,7 @@ def repository_source_tree_digest(root: Path | None = None) -> str:
     hasher = hashlib.sha256()
     for relative_path in paths:
         path = repository_root / relative_path
-        hasher.update(f"{relative_path}\n".encode("utf-8"))
+        hasher.update(f"{relative_path}\n".encode())
         if not path.exists():
             hasher.update(b"<deleted>\n")
             continue
@@ -850,16 +845,24 @@ def discover_raw_catalogs(
     for name, value in planning_options.items():
         if value is not None:
             meta_argv.extend([f"--{name.replace('_', '-')}", str(value)])
-    meta_argv.extend([
-        "--discover-catalog-metadata",
-        "--metadata-request", str(meta_auth_path),
-        "--expected-metadata-request-sha256", meta_auth_sha,
-        "--allow-requester-pays",
-        "--max-source-requests", str(req_auth["max_requests"]),
-        "--max-transfer-bytes", str(req_auth["max_transfer_bytes"]),
-        "--max-local-bytes", str(req_auth["max_local_bytes"]),
-        "--max-requester-pays-usd", str(req_auth["max_spend_usd"]),
-    ])
+    meta_argv.extend(
+        [
+            "--discover-catalog-metadata",
+            "--metadata-request",
+            str(meta_auth_path),
+            "--expected-metadata-request-sha256",
+            meta_auth_sha,
+            "--allow-requester-pays",
+            "--max-source-requests",
+            str(req_auth["max_requests"]),
+            "--max-transfer-bytes",
+            str(req_auth["max_transfer_bytes"]),
+            "--max-local-bytes",
+            str(req_auth["max_local_bytes"]),
+            "--max-requester-pays-usd",
+            str(req_auth["max_spend_usd"]),
+        ]
+    )
     meta_resume_cmd = shlex.join(meta_argv)
     meta_auth["resume_command"] = meta_resume_cmd
     atomic_write_json(meta_auth_path, meta_auth)
@@ -2921,7 +2924,7 @@ class StateIndex:
     bboxes: dict[str, np.ndarray]
 
     @classmethod
-    def build(cls, adapter: NaipAdapter, allowed_states: Sequence[str]) -> "StateIndex":
+    def build(cls, adapter: NaipAdapter, allowed_states: Sequence[str]) -> StateIndex:
         ordered: dict[str, tuple[SourceAsset, ...]] = {}
         bboxes: dict[str, np.ndarray] = {}
         for state in allowed_states:
@@ -3578,11 +3581,18 @@ def build_acquisition_authorization_request(
             ),
         },
         "has_secrets": False,
-        "resume_command": shlex.join([
-            "uv", "run", "python", "scripts/ingest/plan_active_learning_region.py",
-            "--execute-plan", str(plan_path),
-            "--expected-plan-sha256", plan_sha,
-        ]),
+        "resume_command": shlex.join(
+            [
+                "uv",
+                "run",
+                "python",
+                "scripts/ingest/plan_active_learning_region.py",
+                "--execute-plan",
+                str(plan_path),
+                "--expected-plan-sha256",
+                plan_sha,
+            ]
+        ),
     }
 
 
@@ -4070,7 +4080,7 @@ def _validate_existing_record(
 
 def _quarantine(path: Path) -> None:
     """Move run-owned corrupt bytes aside; never delete them."""
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     quarantine = path.with_name(f"{path.name}.quarantine.{timestamp}")
     os.replace(path, quarantine)
 
@@ -4622,17 +4632,19 @@ def execute_plan(
         provenance["preprocessing_contract_sha256"] = preprocessing_sha
         provenance["satellite_output_sha256"] = provenance["satellite"]["output_sha256"]
         provenance["terrain_output_sha256"] = provenance["terrain"]["output_sha256"]
-        provenance["acquisition_tile_identity_sha256"] = compute_acquisition_tile_identity(
-            z=z,
-            x=x,
-            y=y,
-            region=region,
-            target_grid_sha256=provenance["grid_sha256"],
-            satellite_output_sha256=provenance["satellite_output_sha256"],
-            terrain_output_sha256=provenance["terrain_output_sha256"],
-            source_contract_sha256=contract_sha,
-            preprocessing_contract_sha256=preprocessing_sha,
-        ).sha256()
+        provenance["acquisition_tile_identity_sha256"] = (
+            compute_acquisition_tile_identity(
+                z=z,
+                x=x,
+                y=y,
+                region=region,
+                target_grid_sha256=provenance["grid_sha256"],
+                satellite_output_sha256=provenance["satellite_output_sha256"],
+                terrain_output_sha256=provenance["terrain_output_sha256"],
+                source_contract_sha256=contract_sha,
+                preprocessing_contract_sha256=preprocessing_sha,
+            ).sha256()
+        )
         record = {
             "state": "complete",
             "run_id": run_name,
@@ -4646,7 +4658,9 @@ def execute_plan(
             "y": y,
             "satellite_output_sha256": provenance["satellite_output_sha256"],
             "terrain_output_sha256": provenance["terrain_output_sha256"],
-            "acquisition_tile_identity_sha256": provenance["acquisition_tile_identity_sha256"],
+            "acquisition_tile_identity_sha256": provenance[
+                "acquisition_tile_identity_sha256"
+            ],
             "satellite": {
                 "path": provenance["satellite"]["path"],
                 "sha256": provenance["satellite"]["output_sha256"],
@@ -4657,7 +4671,7 @@ def execute_plan(
                 "sha256": provenance["terrain"]["output_sha256"],
                 "valid_fraction": provenance["terrain"]["valid_fraction"],
             },
-            "acquired_at_utc": datetime.now(timezone.utc).isoformat(),
+            "acquired_at_utc": datetime.now(UTC).isoformat(),
         }
         try:
             atomic_write_json(record_path, record)
@@ -4921,9 +4935,11 @@ def execute_plan(
     )
     # Inventory reports in canonical order; the execution manifest must retain
     # the ordering already bound by the immutable plan's coordinate digest.
-    rows.sort(key=lambda row: bound_row_order[
-        (row["region"], int(row["z"]), int(row["x"]), int(row["y"]))
-    ])
+    rows.sort(
+        key=lambda row: bound_row_order[
+            (row["region"], int(row["z"]), int(row["x"]), int(row["y"]))
+        ]
+    )
     write_manifest_csv(run_dir / "tile_manifest.csv", rows)
 
     counters = shared_budget.counters()

@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
-from copy import deepcopy
 import math
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from pathlib import Path
 from threading import Event, Lock
+
 import pytest
 
 from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
@@ -38,6 +39,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 def test_promote_regression_model_smoke(tmp_path: Path) -> None:
     import torch
+
     from scenicdriver.active_learning.common import sha256_file
     from scenicdriver.scenic_scorer.regression import ScenicRegressionModel
 
@@ -184,9 +186,14 @@ def test_route_compare_service_cli_rejects_removed_weight(
 
     argv = [
         "route_compare_service.py",
-        "--start", "42.0", "-72.0",
-        "--end", "42.1", "-72.0",
-        "--run-name", "smoke_run",
+        "--start",
+        "42.0",
+        "-72.0",
+        "--end",
+        "42.1",
+        "-72.0",
+        "--run-name",
+        "smoke_run",
     ]
     monkeypatch.setattr(sys, "argv", argv)
     args = route_compare_service.parse_args()
@@ -321,7 +328,9 @@ def test_plan_routes_uses_unrestricted_baseline_for_filtered_scenic_cap(
         assert feature["properties"]["snapped_end"] is metrics["snapped_end"]
     for metrics in (scenic_metrics, baseline_metrics):
         assert not any("scenic_weight" in key for key in metrics)
-        assert not any("scenic_weight" in key for key in metrics["objective_components"])
+        assert not any(
+            "scenic_weight" in key for key in metrics["objective_components"]
+        )
     assert scenic_metrics["objective_value"] != pytest.approx(
         baseline_metrics["objective_value"]
     )
@@ -1013,7 +1022,9 @@ def test_plan_routes_cache_isolates_mutations_and_preserves_geometry_aliases(
     assert second["geojson"] == expected["geojson"]
     assert second["request"] == expected["request"]
     assert second["score_mapping"] == expected["score_mapping"]
-    assert second["diagnostics"]["graph_nodes"] == expected["diagnostics"]["graph_nodes"]
+    assert (
+        second["diagnostics"]["graph_nodes"] == expected["diagnostics"]["graph_nodes"]
+    )
     assert second["diagnostics"]["planning_elapsed_ms"] >= 0.0
     assert second["diagnostics"]["route_response_cache_hit"] is True
     assert (
@@ -1347,9 +1358,9 @@ def test_scored_graph_rejects_nonfinite_inputs_before_cache_or_source_changes(
         assert dict(route_service._SCORED_GRAPH_CACHE) == scored_cache
         assert dict(route_service._ACTIVE_GRAPH_VARIANT_KEYS) == active_variants
         if cached_graph is not None:
-            assert next(iter(cached_graph.edges.values())).scenic_score == pytest.approx(
-                8.0
-            )
+            assert next(
+                iter(cached_graph.edges.values())
+            ).scenic_score == pytest.approx(8.0)
     finally:
         route_service.clear_route_caches()
 
@@ -1868,7 +1879,9 @@ def test_graph_swapped_after_every_read_raises_and_caches_nothing(
         return graph
 
     monkeypatch.setattr(route_service, "_load_graph", swapping_loader)
-    with pytest.raises(route_service.RouteAssetChangedError, match="changed while loading"):
+    with pytest.raises(
+        route_service.RouteAssetChangedError, match="changed while loading"
+    ):
         route_service._load_cached_graph(graph_path)
     assert loads == 2
     assert not route_service._GRAPH_CACHE
@@ -1937,7 +1950,9 @@ def test_tile_report_swapped_after_every_read_raises_and_caches_nothing(
         return result
 
     monkeypatch.setattr(route_service, "load_tile_scores", swapping_loader)
-    with pytest.raises(route_service.RouteAssetChangedError, match="changed while loading"):
+    with pytest.raises(
+        route_service.RouteAssetChangedError, match="changed while loading"
+    ):
         route_service._load_cached_tile_scores(tile_path)
     assert loads == 2
     assert not route_service._TILE_SCORE_CACHE

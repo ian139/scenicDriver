@@ -6,20 +6,39 @@ from pathlib import Path
 import pytest
 
 import scenicdriver.route_planner.graph as graph_module
-from scenicdriver.route_planner.graph import CompactRoadGraph, Edge, Node, RoadGraph, write_compact_graph
+from scenicdriver.route_planner.graph import (
+    CompactRoadGraph,
+    Edge,
+    Node,
+    RoadGraph,
+    write_compact_graph,
+)
 
 
 def _save_graph(path: Path, scenic_score: float) -> None:
     graph = RoadGraph()
     graph.add_node(Node(id="A", lat=42.0, lon=-72.0))
     graph.add_node(Node(id="B", lat=42.1, lon=-72.0))
-    graph.add_edge(Edge(id="AB", start_node_id="A", end_node_id="B", distance_km=12.0,
-                        scenic_score=scenic_score, road_type="secondary", one_way=False))
+    graph.add_edge(
+        Edge(
+            id="AB",
+            start_node_id="A",
+            end_node_id="B",
+            distance_km=12.0,
+            scenic_score=scenic_score,
+            road_type="secondary",
+            one_way=False,
+        )
+    )
     graph.save(path)
 
 
-@pytest.mark.parametrize("failure", ["manifest", "cancel", "hash", "cancel_after_generation"])
-def test_failed_compact_publication_preserves_previous_generation(tmp_path: Path, monkeypatch, failure: str) -> None:
+@pytest.mark.parametrize(
+    "failure", ["manifest", "cancel", "hash", "cancel_after_generation"]
+)
+def test_failed_compact_publication_preserves_previous_generation(
+    tmp_path: Path, monkeypatch, failure: str
+) -> None:
     source = tmp_path / "road_graph.sqlite3"
     manifest = tmp_path / "road_graph.compact.json"
     _save_graph(source, 2.0)
@@ -65,7 +84,9 @@ def test_failed_compact_publication_preserves_previous_generation(tmp_path: Path
         assert loaded.edge_projection_index_status["state"] == "loaded"
 
 
-def test_cross_directory_compact_publication_resolves_all_dependencies(tmp_path: Path) -> None:
+def test_cross_directory_compact_publication_resolves_all_dependencies(
+    tmp_path: Path,
+) -> None:
     inputs = tmp_path / "inputs"
     outputs = tmp_path / "outputs"
     inputs.mkdir()
@@ -76,14 +97,20 @@ def test_cross_directory_compact_publication_resolves_all_dependencies(tmp_path:
     manifest = outputs / "road_graph.compact.json"
     write_compact_graph(source, manifest)
     data = json.loads(manifest.read_text())
-    for name in [data["source"]["path"], data["bin_path"], data["projection_index"]["path"]]:
+    for name in [
+        data["source"]["path"],
+        data["bin_path"],
+        data["projection_index"]["path"],
+    ]:
         assert (manifest.parent / name).is_file()
     with CompactRoadGraph.load(manifest) as loaded:
         assert loaded.edges["AB"].scenic_score == 2.0
         assert loaded.edge_projection_index_status["state"] == "loaded"
 
 
-def test_successful_republication_keeps_previous_dependencies_immutable(tmp_path: Path) -> None:
+def test_successful_republication_keeps_previous_dependencies_immutable(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "road_graph.sqlite3"
     manifest = tmp_path / "road_graph.compact.json"
     _save_graph(source, 2.0)
@@ -98,7 +125,9 @@ def test_successful_republication_keeps_previous_dependencies_immutable(tmp_path
         assert loaded.edges["AB"].scenic_score == 9.0
 
 
-def test_identical_compact_publication_reuses_immutable_dependencies(tmp_path: Path) -> None:
+def test_identical_compact_publication_reuses_immutable_dependencies(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "road_graph.sqlite3"
     manifest = tmp_path / "road_graph.compact.json"
     _save_graph(source, 2.0)
@@ -113,6 +142,8 @@ def test_identical_compact_publication_reuses_immutable_dependencies(tmp_path: P
     originals = [(path.read_bytes(), path.stat().st_ino) for path in dependencies]
     write_compact_graph(source, manifest)
     assert manifest.read_bytes() == payload
-    assert [(path.read_bytes(), path.stat().st_ino) for path in dependencies] == originals
+    assert [
+        (path.read_bytes(), path.stat().st_ino) for path in dependencies
+    ] == originals
     with CompactRoadGraph.load(manifest) as loaded:
         assert loaded.edges["AB"].scenic_score == 2.0

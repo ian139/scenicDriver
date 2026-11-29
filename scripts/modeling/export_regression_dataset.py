@@ -1,4 +1,4 @@
-"""
+r"""
 Export regression training features from labels.csv.
 
 Outputs an .npz with:
@@ -10,6 +10,11 @@ Outputs an .npz with:
 - class_ids [N]
 - image_paths [N] (exact identities of successfully exported rows)
 - splits [N] when labels supply fixed splits
+
+Usage:
+    uv run python scripts/modeling/export_regression_dataset.py \
+        --labels-csv <labels-csv> \
+        --output <output>
 """
 
 from __future__ import annotations
@@ -21,35 +26,34 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from PIL import Image
 import torch
+from PIL import Image
 
-import sys
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.classifier.inference import get_inference_transform  # noqa: E402
-from scenicdriver.classifier.model import LandscapeClassifier  # noqa: E402
-from scenicdriver.data_pipeline.web_mercator import tile_pixel_ground_spacing_m  # noqa: E402
-from scenicdriver.heuristics.labeler import parse_tile_coords  # noqa: E402
-from scenicdriver.terrain.features import (  # noqa: E402
+from scenicdriver.classifier.inference import get_inference_transform
+from scenicdriver.classifier.model import LandscapeClassifier
+from scenicdriver.data_pipeline.web_mercator import tile_pixel_ground_spacing_m
+from scenicdriver.heuristics.labeler import parse_tile_coords
+from scenicdriver.scenic_scorer.regression import atomic_write, resolve_device
+from scenicdriver.terrain.features import (
     compute_terrain_features,
     compute_terrain_valid_mask,
 )
-from scenicdriver.scenic_scorer.regression import atomic_write, resolve_device  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Export scenic regression dataset (.npz)")
+    parser = argparse.ArgumentParser(
+        description="Export scenic regression dataset (.npz)"
+    )
     parser.add_argument("--labels-csv", type=Path, required=True)
     parser.add_argument("--raw-dir", type=str, default="data/raw")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--classifier-ckpt", type=Path, default=Path("models/classifier/best_model.pt"))
+    parser.add_argument(
+        "--classifier-ckpt", type=Path, default=Path("models/classifier/best_model.pt")
+    )
     parser.add_argument("--batch-size", type=int, default=64)
-    parser.add_argument("--device", choices=["auto", "cpu", "cuda", "mps"], default="auto")
+    parser.add_argument(
+        "--device", choices=["auto", "cpu", "cuda", "mps"], default="auto"
+    )
     parser.add_argument(
         "--normalization",
         choices=("imagenet", "resisc45"),
@@ -120,7 +124,11 @@ def _open_image(path: str, raw_dir: str, s3_client: Any | None) -> Image.Image:
     try:
         obj = s3_client.get_object(Bucket=bucket, Key=key)
     except ClientError as exc:
-        if exc.response.get("Error", {}).get("Code") in {"NoSuchKey", "NotFound", "404"}:
+        if exc.response.get("Error", {}).get("Code") in {
+            "NoSuchKey",
+            "NotFound",
+            "404",
+        }:
             raise FileNotFoundError(f"Missing S3 object: s3://{bucket}/{key}") from exc
         raise
     return Image.open(BytesIO(obj["Body"].read())).convert("RGB")
@@ -134,10 +142,16 @@ def _terrain_features_from_images(
     if coords is None:
         raise ValueError(f"Tile z/x/y required for terrain pixel spacing: {image_path}")
     zoom, x, y = coords
-    return compute_terrain_features(
-        terrain_img, sat_img, valid_mask=compute_terrain_valid_mask(terrain_img),
-        pixel_spacing_m=tile_pixel_ground_spacing_m(x, y, zoom, *terrain_img.size),
-    ).features.to_array().astype(np.float32)
+    return (
+        compute_terrain_features(
+            terrain_img,
+            sat_img,
+            valid_mask=compute_terrain_valid_mask(terrain_img),
+            pixel_spacing_m=tile_pixel_ground_spacing_m(x, y, zoom, *terrain_img.size),
+        )
+        .features.to_array()
+        .astype(np.float32)
+    )
 
 
 def _terrain_path_from_sat(image_path: str) -> str:
@@ -164,7 +178,9 @@ def _sample_weight_for_row(
 ) -> float:
     if sample_weight_column is not None:
         raw_weight = row.get(sample_weight_column)
-        return _validate_positive_weight(raw_weight, f"labels column '{sample_weight_column}'")
+        return _validate_positive_weight(
+            raw_weight, f"labels column '{sample_weight_column}'"
+        )
 
     if has_label_source:
         source_raw = row.get(label_source_column)
@@ -189,7 +205,9 @@ def main() -> None:
     if not args.labels_csv.exists():
         raise FileNotFoundError(f"labels.csv not found: {args.labels_csv}")
     if not args.classifier_ckpt.exists():
-        raise FileNotFoundError(f"classifier checkpoint not found: {args.classifier_ckpt}")
+        raise FileNotFoundError(
+            f"classifier checkpoint not found: {args.classifier_ckpt}"
+        )
 
     device = resolve_device(args.device)
 
@@ -202,13 +220,18 @@ def main() -> None:
         df = df.head(args.max_samples)
     if df.empty:
         raise ValueError("No rows found in labels.csv")
-    if args.sample_weight_column is not None and args.sample_weight_column not in df.columns:
+    if (
+        args.sample_weight_column is not None
+        and args.sample_weight_column not in df.columns
+    ):
         raise ValueError(
             f"Requested --sample-weight-column '{args.sample_weight_column}' not found in labels.csv"
         )
 
     human_weight = _validate_positive_weight(args.human_weight, "--human-weight")
-    heuristic_weight = _validate_positive_weight(args.heuristic_weight, "--heuristic-weight")
+    heuristic_weight = _validate_positive_weight(
+        args.heuristic_weight, "--heuristic-weight"
+    )
     default_weight = _validate_positive_weight(args.default_weight, "--default-weight")
     has_label_source = args.label_source_column in df.columns
     has_scenic_human = "scenic_human" in df.columns
@@ -216,7 +239,13 @@ def main() -> None:
     if "split" in df.columns:
         if df["image_path"].duplicated().any():
             raise ValueError("labels.csv contains duplicate image_path identities")
-        splits = df["split"].astype(str).str.strip().str.lower().replace({"validation": "val"})
+        splits = (
+            df["split"]
+            .astype(str)
+            .str.strip()
+            .str.lower()
+            .replace({"validation": "val"})
+        )
         if not splits.isin(["train", "val", "test"]).all():
             raise ValueError("labels.csv has invalid fixed split assignments")
         fixed_splits = dict(zip(df["image_path"], splits, strict=True))
@@ -225,6 +254,7 @@ def main() -> None:
     s3_client = None
     if s3_info is not None:
         import boto3
+
         s3_client = boto3.client("s3")
 
     model = LandscapeClassifier(
@@ -334,11 +364,20 @@ def main() -> None:
         "class_ids": np.array(class_ids, dtype=np.int64),
         "sample_weights": np.array(sample_weights, dtype=np.float32),
         "image_paths": np.array(image_paths, dtype=str),
-        **({"splits": np.array([fixed_splits[path] for path in image_paths], dtype=str)}
-           if fixed_splits is not None else {}),
+        **(
+            {
+                "splits": np.array(
+                    [fixed_splits[path] for path in image_paths], dtype=str
+                )
+            }
+            if fixed_splits is not None
+            else {}
+        ),
     }
     if len({len(value) for value in arrays.values()}) != 1:
-        raise ValueError("Exported arrays have inconsistent row counts; refusing to publish")
+        raise ValueError(
+            "Exported arrays have inconsistent row counts; refusing to publish"
+        )
     atomic_write(args.output, lambda handle: np.savez_compressed(handle, **arrays))
     print(f"Wrote dataset: {args.output}")
     print(f"Samples: {len(vit_embeddings)}")

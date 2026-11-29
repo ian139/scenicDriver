@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import json
-import pytest
 from pathlib import Path
 
+import pytest
+
 from scenicdriver.data_pipeline.usgs_3dep import (
-    USGS3DEPAdapter,
     CatalogNotFoundError,
     CatalogValidationError,
     MetadataValidationError,
     ResolutionValidationError,
+    USGS3DEPAdapter,
     WeakIdentityError,
     load_hash_pinned_catalog,
     validate_3dep_record,

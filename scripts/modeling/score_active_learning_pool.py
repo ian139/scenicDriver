@@ -1,19 +1,18 @@
-"""CLI for resumable active-learning tile-pool scoring."""
+r"""CLI for resumable active-learning tile-pool scoring.
+
+Usage:
+    uv run python scripts/modeling/score_active_learning_pool.py \
+        --manifest <manifest>
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Sequence
 from pathlib import Path
-import sys
-from typing import Sequence
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.active_learning.scoring import (  # noqa: E402
+from scenicdriver.active_learning.scoring import (
     DEFAULT_SCORING_BATCH_SIZE,
     DEFAULT_SCORING_NUM_WORKERS,
     run_active_learning_scoring,
@@ -21,7 +20,9 @@ from scenicdriver.active_learning.scoring import (  # noqa: E402
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Score a canonical tile manifest for active learning")
+    parser = argparse.ArgumentParser(
+        description="Score a canonical tile manifest for active learning"
+    )
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument(
         "--output-dir", type=Path, default=Path("data/processed/active_learning")
@@ -40,9 +41,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--device", default="auto", choices=("auto", "cpu", "cuda", "mps")
     )
-    parser.add_argument(
-        "--batch-size", type=int, default=DEFAULT_SCORING_BATCH_SIZE
-    )
+    parser.add_argument("--batch-size", type=int, default=DEFAULT_SCORING_BATCH_SIZE)
     parser.add_argument("--num-workers", type=int, default=DEFAULT_SCORING_NUM_WORKERS)
     parser.add_argument("--max-rows", type=int)
     parser.add_argument("--lsh-seed", type=int, default=0)

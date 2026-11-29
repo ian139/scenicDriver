@@ -39,7 +39,9 @@ SPACED = [("alpha", 14, 3 * i, 0) for i in range(40)]
 ADJACENT_PAIR = [("alpha", 14, 1000, 50), ("alpha", 14, 1001, 50)]
 # Seed 0 at val_split 0.3 with one-tile blocks assigns 1000 to train and 1001 to
 # validation, and leaves both splits of SPACED non-empty.
-SPLIT = GeographicSplitConfig(val_split=0.3, seed=0, block_size=1, holdout_buffer_tiles=1)
+SPLIT = GeographicSplitConfig(
+    val_split=0.3, seed=0, block_size=1, holdout_buffer_tiles=1
+)
 
 
 def _tile_path(region: str, z: int, x: int, y: int) -> str:
@@ -117,21 +119,36 @@ def _train(
         "argv",
         [
             "train_regression_baseline.py",
-            "--dataset", str(inputs["dataset"]),
-            "--labels-csv", str(inputs["labels_csv"]),
-            "--benchmark-split-csv", str(inputs["benchmark_split_csv"]),
-            "--classifier-checkpoint", str(inputs["classifier_checkpoint"]),
-            "--output", str(run["checkpoint"]),
-            "--split-artifact", str(run["split_artifact"]),
-            "--run-manifest", str(run["run_manifest"]),
-            "--val-split", str(SPLIT.val_split),
-            "--seed", str(SPLIT.seed),
-            "--block-size", str(SPLIT.block_size),
-            "--holdout-buffer-tiles", str(SPLIT.holdout_buffer_tiles),
-            "--epochs", "1",
-            "--batch-size", "4",
-            "--num-workers", "0",
-            "--device", "cpu",
+            "--dataset",
+            str(inputs["dataset"]),
+            "--labels-csv",
+            str(inputs["labels_csv"]),
+            "--benchmark-split-csv",
+            str(inputs["benchmark_split_csv"]),
+            "--classifier-checkpoint",
+            str(inputs["classifier_checkpoint"]),
+            "--output",
+            str(run["checkpoint"]),
+            "--split-artifact",
+            str(run["split_artifact"]),
+            "--run-manifest",
+            str(run["run_manifest"]),
+            "--val-split",
+            str(SPLIT.val_split),
+            "--seed",
+            str(SPLIT.seed),
+            "--block-size",
+            str(SPLIT.block_size),
+            "--holdout-buffer-tiles",
+            str(SPLIT.holdout_buffer_tiles),
+            "--epochs",
+            "1",
+            "--batch-size",
+            "4",
+            "--num-workers",
+            "0",
+            "--device",
+            "cpu",
             *extra,
         ],
     )
@@ -162,7 +179,9 @@ def _admit(files: dict[str, Path], manifest: Path):
     )
 
 
-def _relocate(files: dict[str, Path], manifest: Path, destination: Path) -> tuple[dict[str, Path], Path]:
+def _relocate(
+    files: dict[str, Path], manifest: Path, destination: Path
+) -> tuple[dict[str, Path], Path]:
     destination.mkdir(parents=True)
     moved = {}
     for role, source in files.items():
@@ -180,11 +199,15 @@ def _expected_val_loss(
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
     with torch.inference_mode():
-        pred = model(
-            torch.from_numpy(arrays["vit_embeddings"][rows]),
-            torch.from_numpy(arrays["terrain_features"][rows]),
-            torch.from_numpy(arrays["class_logits"][rows]),
-        ).numpy().reshape(-1)
+        pred = (
+            model(
+                torch.from_numpy(arrays["vit_embeddings"][rows]),
+                torch.from_numpy(arrays["terrain_features"][rows]),
+                torch.from_numpy(arrays["class_logits"][rows]),
+            )
+            .numpy()
+            .reshape(-1)
+        )
     error = (pred - arrays["scenic_scores"][rows]) ** 2
     weights = arrays["sample_weights"][rows] if weighted else np.ones_like(error)
     return float((error * weights).sum() / weights.sum())
@@ -194,17 +217,26 @@ def test_physical_tile_ignores_region_and_rejects_disagreement() -> None:
     assert physical_tile({"image_path": _tile_path("alpha", 14, 5, 6)}) == (14, 5, 6)
     assert physical_tile({"image_path": _tile_path("beta", 14, 5, 6)}) == (14, 5, 6)
     assert physical_tile(
-        {"image_path": _tile_path("beta", 14, 5, 6), "z": 14, "x": 5.0, "y": 6,
-         "tile_identity": "gamma/z14/x5/y6"}
+        {
+            "image_path": _tile_path("beta", 14, 5, 6),
+            "z": 14,
+            "x": 5.0,
+            "y": 6,
+            "tile_identity": "gamma/z14/x5/y6",
+        }
     ) == (14, 5, 6)
     assert physical_tile({"image_path": "img_00"}) is None
     with pytest.raises(ValueError, match="disagrees"):
-        physical_tile({"image_path": _tile_path("alpha", 14, 5, 6), "z": 14, "x": 5, "y": 7})
+        physical_tile(
+            {"image_path": _tile_path("alpha", 14, 5, 6), "z": 14, "x": 5, "y": 7}
+        )
     with pytest.raises(ValueError, match="partial"):
         physical_tile({"image_path": "img_00", "z": 14, "x": 5})
 
 
-def test_holdout_buffer_excludes_aliases_adjacent_cross_zoom_and_embedded(tmp_path: Path) -> None:
+def test_holdout_buffer_excludes_aliases_adjacent_cross_zoom_and_embedded(
+    tmp_path: Path,
+) -> None:
     tiles = [
         ("beta", 14, 100, 100),  # region alias of the benchmark test tile
         ("alpha", 14, 101, 101),  # adjacent to it
@@ -225,10 +257,24 @@ def test_holdout_buffer_excludes_aliases_adjacent_cross_zoom_and_embedded(tmp_pa
     args = (inputs["dataset"], inputs["labels_csv"], inputs["benchmark_split_csv"])
 
     assert holdout_population_mask(*args, holdout_buffer_tiles=1).tolist() == [
-        False, False, True, False, True, False, False, True,
+        False,
+        False,
+        True,
+        False,
+        True,
+        False,
+        False,
+        True,
     ]
     assert holdout_population_mask(*args, holdout_buffer_tiles=2).tolist() == [
-        False, False, False, False, True, False, False, True,
+        False,
+        False,
+        False,
+        False,
+        True,
+        False,
+        False,
+        True,
     ]
     with pytest.raises(ValueError, match="at least one tile"):
         holdout_population_mask(*args, holdout_buffer_tiles=0)
@@ -241,12 +287,16 @@ def test_holdout_requires_physical_identity(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="no physical z/x/y tile"):
         holdout_population_mask(
-            inputs["dataset"], inputs["labels_csv"], inputs["benchmark_split_csv"],
+            inputs["dataset"],
+            inputs["labels_csv"],
+            inputs["benchmark_split_csv"],
             holdout_buffer_tiles=1,
         )
 
 
-def test_geographic_membership_protects_blocks_groups_and_adjacency(tmp_path: Path) -> None:
+def test_geographic_membership_protects_blocks_groups_and_adjacency(
+    tmp_path: Path,
+) -> None:
     tiles = [
         *SPACED,
         *ADJACENT_PAIR,
@@ -278,11 +328,17 @@ def test_geographic_membership_protects_blocks_groups_and_adjacency(tmp_path: Pa
             _, _, vx, vy = tile_of[val_path]
             assert max(abs(tx - vx), abs(ty - vy)) > 1
     population = np.asarray(paths)[membership.population_indices]
-    assert population[list(membership.val_indices)].tolist() == list(membership.val_paths)
-    assert population[list(membership.train_indices)].tolist() == list(membership.train_paths)
+    assert population[list(membership.val_indices)].tolist() == list(
+        membership.val_paths
+    )
+    assert population[list(membership.train_indices)].tolist() == list(
+        membership.train_paths
+    )
 
 
-def test_geographic_membership_is_stable_when_unrelated_rows_arrive(tmp_path: Path) -> None:
+def test_geographic_membership_is_stable_when_unrelated_rows_arrive(
+    tmp_path: Path,
+) -> None:
     base = _write_inputs(tmp_path / "base", SPACED)
     grown = _write_inputs(tmp_path / "grown", [*SPACED, ("alpha", 14, 9000, 9000)])
     first = derive_validation_membership(
@@ -356,16 +412,26 @@ def test_train_and_evaluate_end_to_end_bind_and_admit_run(
         "argv",
         [
             "evaluate_regression_baseline.py",
-            "--dataset", str(files["dataset"]),
-            "--checkpoint", str(files["checkpoint"]),
-            "--split-artifact", str(files["split_artifact"]),
-            "--run-manifest", str(run["run_manifest"]),
-            "--labels-csv", str(files["labels_csv"]),
-            "--benchmark-split-csv", str(files["benchmark_split_csv"]),
-            "--classifier-checkpoint", str(files["classifier_checkpoint"]),
-            "--batch-size", "4",
-            "--device", "cpu",
-            "--metrics-json", str(metrics_json),
+            "--dataset",
+            str(files["dataset"]),
+            "--checkpoint",
+            str(files["checkpoint"]),
+            "--split-artifact",
+            str(files["split_artifact"]),
+            "--run-manifest",
+            str(run["run_manifest"]),
+            "--labels-csv",
+            str(files["labels_csv"]),
+            "--benchmark-split-csv",
+            str(files["benchmark_split_csv"]),
+            "--classifier-checkpoint",
+            str(files["classifier_checkpoint"]),
+            "--batch-size",
+            "4",
+            "--device",
+            "cpu",
+            "--metrics-json",
+            str(metrics_json),
         ],
     )
     evaluate_regression_baseline.main()
@@ -381,13 +447,20 @@ def test_train_and_evaluate_end_to_end_bind_and_admit_run(
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
     with torch.inference_mode():
-        pred = model(
-            torch.from_numpy(arrays["vit_embeddings"][rows]),
-            torch.from_numpy(arrays["terrain_features"][rows]),
-            torch.from_numpy(arrays["class_logits"][rows]),
-        ).numpy().reshape(-1).astype(np.float64)
+        pred = (
+            model(
+                torch.from_numpy(arrays["vit_embeddings"][rows]),
+                torch.from_numpy(arrays["terrain_features"][rows]),
+                torch.from_numpy(arrays["class_logits"][rows]),
+            )
+            .numpy()
+            .reshape(-1)
+            .astype(np.float64)
+        )
     target = arrays["scenic_scores"][rows].astype(np.float64)
-    assert metrics["mae"] == pytest.approx(float(np.mean(np.abs(pred - target))), rel=1e-4)
+    assert metrics["mae"] == pytest.approx(
+        float(np.mean(np.abs(pred - target))), rel=1e-4
+    )
     assert metrics["rmse"] == pytest.approx(
         float(np.sqrt(np.mean((pred - target) ** 2))), rel=1e-4
     )
@@ -409,7 +482,9 @@ def test_admission_accepts_relocated_identical_bytes(
 
     assert relocated.val_paths == original.val_paths
     assert relocated.train_paths == original.train_paths
-    assert relocated.val_dataset_indices.tolist() == original.val_dataset_indices.tolist()
+    assert (
+        relocated.val_dataset_indices.tolist() == original.val_dataset_indices.tolist()
+    )
 
 
 @pytest.mark.parametrize("role", BOUND_FILES)
@@ -501,9 +576,12 @@ def test_evaluation_cli_requires_run_provenance(
         "argv",
         [
             "evaluate_regression_baseline.py",
-            "--dataset", "dataset.npz",
-            "--checkpoint", "checkpoint.pt",
-            "--split-artifact", "checkpoint.split.json",
+            "--dataset",
+            "dataset.npz",
+            "--checkpoint",
+            "checkpoint.pt",
+            "--split-artifact",
+            "checkpoint.split.json",
         ],
     )
     with pytest.raises(SystemExit):

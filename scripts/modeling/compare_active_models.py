@@ -1,18 +1,25 @@
-"""CLI for strict Stage-Two active model comparison."""
+r"""CLI for strict Stage-Two active model comparison.
+
+Usage:
+    uv run python scripts/modeling/compare_active_models.py \
+        --dataset <dataset> \
+        --control-dataset <control-dataset> \
+        --candidate-checkpoint <candidate-checkpoint> \
+        --baseline-checkpoint <baseline-checkpoint> \
+        --expanded-benchmark <expanded-benchmark> \
+        --control-benchmark <control-benchmark> \
+        --route-qa <route-qa> \
+        --thresholds <thresholds> \
+        --output <output>
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.scenic_scorer.active_evaluation import evaluate_stage_two  # noqa: E402
+from scenicdriver.scenic_scorer.active_evaluation import evaluate_stage_two
 
 
 def parse_args() -> argparse.Namespace:

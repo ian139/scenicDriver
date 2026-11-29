@@ -1,3 +1,5 @@
+"""Edge cost model and route objective scoring."""
+
 from __future__ import annotations
 
 import math
@@ -29,7 +31,9 @@ MIN_EDGE_COST = 1e-6
 SCENIC_NORMALIZATION_VERSION = "linear-v1"
 
 
-def _required_finite(value: object, name: str, *, minimum: float | None = None) -> float:
+def _required_finite(
+    value: object, name: str, *, minimum: float | None = None
+) -> float:
     """Return a finite number, rejecting malformed optimization inputs."""
     try:
         number = float(value)
@@ -40,6 +44,7 @@ def _required_finite(value: object, name: str, *, minimum: float | None = None) 
         raise ValueError(f"{name} must be finite{suffix}")
     return number
 
+
 @dataclass(frozen=True)
 class RoutingPolicy:
     """Resolved routing controls shared by every path evaluation and search."""
@@ -49,7 +54,6 @@ class RoutingPolicy:
     strict_highways: bool = False
     highway_preference: float = 0.0
     scenic_priority: bool = False
-
 
 
 def resolve_routing_policy(
@@ -70,9 +74,7 @@ def resolve_routing_policy(
         highway_preference, "highway preference", minimum=0.0
     )
     strict_value = (
-        bool(avoid_highways)
-        if strict_highways is None
-        else bool(strict_highways)
+        bool(avoid_highways) if strict_highways is None else bool(strict_highways)
     )
     return RoutingPolicy(
         scenic_weight=q_value,
@@ -117,18 +119,24 @@ def _edge_value(edge: object, name: str) -> object:
         return getattr(edge, name)
     except AttributeError as exc:
         raise ValueError(f"path edge is missing {name}") from exc
+
+
 def _optional_edge_value(edge: object, name: str) -> object | None:
     if isinstance(edge, dict):
         return edge.get(name)
     return getattr(edge, name, None)
 
 
-
-
 def _edge_duration(edge: object) -> float:
-    return _required_finite(_edge_value(edge, "travel_time_minutes"), "edge duration", minimum=0.0)
+    return _required_finite(
+        _edge_value(edge, "travel_time_minutes"), "edge duration", minimum=0.0
+    )
+
+
 def _edge_distance(edge: object) -> float:
-    return _required_finite(_edge_value(edge, "distance_km"), "edge distance", minimum=0.0)
+    return _required_finite(
+        _edge_value(edge, "distance_km"), "edge distance", minimum=0.0
+    )
 
 
 def _edge_id(edge: object, position: int) -> str:
@@ -140,7 +148,6 @@ def _edge_id(edge: object, position: int) -> str:
     if value is None or str(value) == "":
         raise ValueError(f"path edge {position} is missing id")
     return str(value)
-
 
 
 def distance_weighted_scenic_score(path: object) -> float:
@@ -209,14 +216,10 @@ def combined_utility(
     weight = _required_finite(q, "q")
     if not 0.0 <= weight <= 1.0:
         raise ValueError("q must be in [0, 1]")
-    scenic = _required_finite(
-        normalized_scenic_score, "normalized scenic score"
-    )
+    scenic = _required_finite(normalized_scenic_score, "normalized scenic score")
     if not 0.0 <= scenic <= 1.0:
         raise ValueError("normalized scenic score must be in [0, 1]")
-    duration = duration_component(
-        duration_minutes, fastest_duration_minutes, kappa
-    )
+    duration = duration_component(duration_minutes, fastest_duration_minutes, kappa)
     return (1.0 - weight) * duration + weight * scenic
 
 
@@ -290,9 +293,7 @@ def evaluate_path(
         weighted_score = _checked_add(
             weighted_score, weighted_edge_score, "weighted scenic score"
         )
-        scored_distance = _checked_add(
-            scored_distance, distance, "scored distance"
-        )
+        scored_distance = _checked_add(scored_distance, distance, "scored distance")
         if is_highway_road_type(_edge_value(edge, "road_type")):
             highway_count += 1
             highway_duration = _checked_add(
@@ -344,7 +345,6 @@ def evaluate_path(
     )
 
 
-
 def compare_path_evaluations(
     candidate: PathEvaluation, incumbent: PathEvaluation
 ) -> int:
@@ -354,9 +354,7 @@ def compare_path_evaluations(
     )
     if scenic_priority:
         highway_preference = float(
-            candidate.policy.highway_preference
-            if candidate.policy is not None
-            else 0.0
+            candidate.policy.highway_preference if candidate.policy is not None else 0.0
         )
         if highway_preference > 0.0:
             candidate_key = (
@@ -480,9 +478,7 @@ class ScenicCostFunction:
             scenic_weight_value = 0.5
         self.scenic_weight = min(max(scenic_weight_value, 0.0), 1.0)
         self.strict_highways = (
-            bool(avoid_highways)
-            if strict_highways is None
-            else bool(strict_highways)
+            bool(avoid_highways) if strict_highways is None else bool(strict_highways)
         )
         self.highway_preference = _finite_nonnegative(highway_preference)
         self.weights = normalize_cost_weights(weights or CostWeights())
@@ -516,8 +512,8 @@ class ScenicCostFunction:
             base_cost *= 1.0 - discount
 
         # Highway penalties intentionally remain duration-scaled and additive.
-        road_adjustment = (
-            travel_time_minutes * self._road_type_adjustment(edge.road_type)
+        road_adjustment = travel_time_minutes * self._road_type_adjustment(
+            edge.road_type
         )
         raw = base_cost + road_adjustment
         if not math.isfinite(raw):

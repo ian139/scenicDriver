@@ -33,25 +33,26 @@ import hashlib
 import json
 import math
 import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from scripts.modeling.compare_regression_on_benchmark import (  # noqa: E402
-    load_benchmark_split,
-    load_exported_image_paths,
-)
-from scenicdriver.active_learning.common import (  # noqa: E402
+from scenicdriver.active_learning.common import (
     atomic_write_json,
     sha256_file,
     stable_json_bytes,
 )
-from scenicdriver.classifier.model import load_classifier_checkpoint  # noqa: E402
-from scenicdriver.heuristics.labeler import parse_tile_coords  # noqa: E402
-from scenicdriver.terrain.features import compute_terrain_features  # noqa: E402
+from scenicdriver.classifier.model import load_classifier_checkpoint
+from scenicdriver.heuristics.labeler import parse_tile_coords
+from scenicdriver.terrain.features import compute_terrain_features
+from scripts.modeling.compare_regression_on_benchmark import (
+    load_benchmark_split,
+    load_exported_image_paths,
+)
 
 SPLIT_ARTIFACT_SCHEMA = "scenic-regression-split/2"
 RUN_MANIFEST_SCHEMA = "scenic-regression-run/1"
@@ -93,7 +94,9 @@ def _coordinate(text: str, name: str, identity: str) -> int:
     try:
         number = float(text)
     except ValueError as exc:
-        raise ValueError(f"{name} must be an integer tile coordinate for {identity}") from exc
+        raise ValueError(
+            f"{name} must be an integer tile coordinate for {identity}"
+        ) from exc
     if not math.isfinite(number) or number != int(number):
         raise ValueError(f"{name} must be an integer tile coordinate for {identity}")
     return int(number)
@@ -133,7 +136,9 @@ def physical_tile(row: Mapping[str, Any]) -> Tile | None:
     first_source, tile = sources[0]
     for source, other in sources[1:]:
         if other != tile:
-            raise ValueError(f"{source} disagrees with {first_source} tile for {identity}")
+            raise ValueError(
+                f"{source} disagrees with {first_source} tile for {identity}"
+            )
     return tile
 
 
@@ -200,7 +205,11 @@ def _embedded_splits(
         raise ValueError("dataset splits must align with image_paths")
     normalized = []
     for path, assignment in zip(paths, assignments, strict=True):
-        assignment = assignment.decode("utf-8") if isinstance(assignment, bytes) else str(assignment)
+        assignment = (
+            assignment.decode("utf-8")
+            if isinstance(assignment, bytes)
+            else str(assignment)
+        )
         assignment = assignment.strip().lower().replace("validation", "val")
         if assignment not in {"train", "val", "test"}:
             raise ValueError("dataset has invalid split assignments")
@@ -220,7 +229,9 @@ def _holdout_tile(
         raise ValueError(f"benchmark and labels CSV disagree on the tile of {identity}")
     tile = tile if tile is not None else labelled_tile
     if tile is None:
-        raise ValueError(f"benchmark held-out identity {identity} has no physical z/x/y tile")
+        raise ValueError(
+            f"benchmark held-out identity {identity} has no physical z/x/y tile"
+        )
     return tile
 
 
@@ -233,10 +244,15 @@ class _Population:
 
 
 def _resolve_population(
-    dataset_path: Path, labels_csv: Path, benchmark_split_csv: Path, holdout_buffer_tiles: int
+    dataset_path: Path,
+    labels_csv: Path,
+    benchmark_split_csv: Path,
+    holdout_buffer_tiles: int,
 ) -> _Population:
     if int(holdout_buffer_tiles) < 1:
-        raise ValueError("holdout buffer must be at least one tile to prevent adjacency leakage")
+        raise ValueError(
+            "holdout buffer must be at least one tile to prevent adjacency leakage"
+        )
     benchmark = load_benchmark_split(benchmark_split_csv)
     labels = _load_labels(labels_csv)
     with np.load(dataset_path, allow_pickle=False) as data:
@@ -257,16 +273,27 @@ def _resolve_population(
         if record["split"] != "train"
     ]
     if embedded is not None:
-        holdout.extend(tile for tile, split in zip(tiles, embedded, strict=True) if split != "train")
+        holdout.extend(
+            tile
+            for tile, split in zip(tiles, embedded, strict=True)
+            if split != "train"
+        )
     if not holdout:
         raise ValueError("benchmark split declares no held-out val/test identities")
     index = _TileIndex(holdout)
-    keep = np.array([not index.within(tile, int(holdout_buffer_tiles)) for tile in tiles], dtype=bool)
+    keep = np.array(
+        [not index.within(tile, int(holdout_buffer_tiles)) for tile in tiles],
+        dtype=bool,
+    )
     return _Population(paths=paths, tiles=tiles, labels=labels, keep=keep)
 
 
 def holdout_population_mask(
-    dataset_path: Path, labels_csv: Path, benchmark_split_csv: Path, *, holdout_buffer_tiles: int
+    dataset_path: Path,
+    labels_csv: Path,
+    benchmark_split_csv: Path,
+    *,
+    holdout_buffer_tiles: int,
 ) -> np.ndarray:
     """Keep-mask over exported rows outside every held-out tile plus its buffer."""
     return _resolve_population(
@@ -289,7 +316,9 @@ class GeographicSplitConfig:
         if int(self.block_size) < 1:
             raise ValueError("block_size must be at least one tile")
         if int(self.holdout_buffer_tiles) < 1:
-            raise ValueError("holdout buffer must be at least one tile to prevent adjacency leakage")
+            raise ValueError(
+                "holdout buffer must be at least one tile to prevent adjacency leakage"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -304,7 +333,10 @@ class GeographicSplitConfig:
 
     @classmethod
     def from_dict(cls, payload: Any) -> GeographicSplitConfig:
-        if not isinstance(payload, dict) or payload.get("name") != GEOGRAPHIC_SPLIT_RULE:
+        if (
+            not isinstance(payload, dict)
+            or payload.get("name") != GEOGRAPHIC_SPLIT_RULE
+        ):
             raise ValueError("split artifact has an unsupported geographic split rule")
         config = cls(
             val_split=float(payload["val_split"]),
@@ -313,7 +345,9 @@ class GeographicSplitConfig:
             holdout_buffer_tiles=int(payload["holdout_buffer_tiles"]),
         )
         if config.to_dict() != payload:
-            raise ValueError("split artifact geographic split rule does not match this implementation")
+            raise ValueError(
+                "split artifact geographic split rule does not match this implementation"
+            )
         return config
 
 
@@ -345,16 +379,12 @@ class ValidationMembership:
         return int(self.config.seed)
 
     @property
-    def train_dataset_indices(self) -> np.ndarray:
-        return np.asarray(self.population_indices)[list(self.train_indices)]
-
-    @property
     def val_dataset_indices(self) -> np.ndarray:
         return np.asarray(self.population_indices)[list(self.val_indices)]
 
 
 def _component_draw(seed: int, component: str) -> float:
-    payload = f"{int(seed)}\0split-component\0{component}".encode("utf-8")
+    payload = f"{int(seed)}\0split-component\0{component}".encode()
     return int.from_bytes(hashlib.sha256(payload).digest()[:8], "big") / 2**64
 
 
@@ -411,7 +441,8 @@ def derive_validation_membership(
     split_of = {
         row: (
             "val"
-            if _component_draw(config.seed, find(block_of[row])) < float(config.val_split)
+            if _component_draw(config.seed, find(block_of[row]))
+            < float(config.val_split)
             else "train"
         )
         for row in candidates
@@ -421,9 +452,13 @@ def derive_validation_membership(
     boundary = {
         row
         for row in candidates
-        if split_of[row] == "train" and val_rows and val_index.within(population.tiles[row], 1)
+        if split_of[row] == "train"
+        and val_rows
+        and val_index.within(population.tiles[row], 1)
     }
-    train_rows = [row for row in candidates if split_of[row] == "train" and row not in boundary]
+    train_rows = [
+        row for row in candidates if split_of[row] == "train" and row not in boundary
+    ]
     if not train_rows or not val_rows:
         raise ValueError(
             "geographic split produced an empty training or validation set; "
@@ -447,7 +482,9 @@ def derive_validation_membership(
     )
 
 
-def training_arrays(dataset_path: Path, membership: ValidationMembership) -> dict[str, np.ndarray]:
+def training_arrays(
+    dataset_path: Path, membership: ValidationMembership
+) -> dict[str, np.ndarray]:
     """Return every row-aligned export array restricted to the training population."""
     with np.load(dataset_path, allow_pickle=False) as data:
         paths = load_exported_image_paths(data)
@@ -458,7 +495,10 @@ def training_arrays(dataset_path: Path, membership: ValidationMembership) -> dic
                 raise ValueError(f"dataset array {key} must align with image_paths")
             arrays[key] = values[membership.population_indices]
     population_paths = arrays["image_paths"].tolist()
-    expected = {position: path for position, path in zip(membership.train_indices, membership.train_paths)}
+    expected = {
+        position: path
+        for position, path in zip(membership.train_indices, membership.train_paths)
+    }
     expected.update(zip(membership.val_indices, membership.val_paths))
     if any(population_paths[position] != path for position, path in expected.items()):
         raise ValueError("dataset rows do not match the derived validation membership")
@@ -539,9 +579,13 @@ def write_run_manifest(
         role: {"sha256": sha256_file(file), "bytes": Path(file).stat().st_size}
         for role, file in files.items()
     }
-    for role, key in zip(("dataset", "labels_csv", "benchmark_split_csv"), _INPUT_DIGESTS, strict=True):
+    for role, key in zip(
+        ("dataset", "labels_csv", "benchmark_split_csv"), _INPUT_DIGESTS, strict=True
+    ):
         if artifacts[role]["sha256"] != membership.input_digests[key]:
-            raise ValueError(f"{role} changed during training; refusing to bind the run")
+            raise ValueError(
+                f"{role} changed during training; refusing to bind the run"
+            )
     payload = {
         "schema": RUN_MANIFEST_SCHEMA,
         "artifacts": artifacts,
@@ -576,7 +620,9 @@ def load_validation_membership(
         raise ValueError(f"run manifest has unsupported schema: {run_manifest}")
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, dict) or set(artifacts) != set(BOUND_FILES):
-        raise ValueError(f"run manifest must bind exactly {list(BOUND_FILES)}: {run_manifest}")
+        raise ValueError(
+            f"run manifest must bind exactly {list(BOUND_FILES)}: {run_manifest}"
+        )
     files = {
         "checkpoint": checkpoint,
         "split_artifact": split_artifact_path,
@@ -604,7 +650,9 @@ def load_validation_membership(
 
     payload = _read_json(split_artifact_path, "split artifact")
     if payload.get("schema") != SPLIT_ARTIFACT_SCHEMA:
-        raise ValueError(f"split artifact has unsupported schema: {split_artifact_path}")
+        raise ValueError(
+            f"split artifact has unsupported schema: {split_artifact_path}"
+        )
     required = (
         "rule",
         "inputs",
@@ -615,25 +663,37 @@ def load_validation_membership(
     )
     missing = [key for key in required if key not in payload]
     if missing:
-        raise ValueError(f"split artifact missing fields {missing}: {split_artifact_path}")
+        raise ValueError(
+            f"split artifact missing fields {missing}: {split_artifact_path}"
+        )
     if payload["rule"] != manifest.get("split_rule"):
         raise ValueError("split artifact rule does not match the run manifest")
     bound_inputs = {
         key: artifacts[role]["sha256"]
-        for role, key in zip(("dataset", "labels_csv", "benchmark_split_csv"), _INPUT_DIGESTS, strict=True)
+        for role, key in zip(
+            ("dataset", "labels_csv", "benchmark_split_csv"),
+            _INPUT_DIGESTS,
+            strict=True,
+        )
     }
     if payload["inputs"] != bound_inputs:
-        raise ValueError("split artifact inputs do not match the run manifest dataset digests")
+        raise ValueError(
+            "split artifact inputs do not match the run manifest dataset digests"
+        )
     config = GeographicSplitConfig.from_dict(payload["rule"])
 
-    derived = derive_validation_membership(dataset_path, labels_csv, benchmark_split_csv, config)
+    derived = derive_validation_membership(
+        dataset_path, labels_csv, benchmark_split_csv, config
+    )
     if derived.input_digests != bound_inputs:
         raise ValueError("run inputs changed during admission")
     if (
         list(derived.train_paths) != list(payload["train_image_paths"])
         or list(derived.val_paths) != list(payload["val_image_paths"])
-        or list(derived.holdout_excluded_paths) != list(payload["holdout_excluded_image_paths"])
-        or list(derived.boundary_excluded_paths) != list(payload["boundary_excluded_image_paths"])
+        or list(derived.holdout_excluded_paths)
+        != list(payload["holdout_excluded_image_paths"])
+        or list(derived.boundary_excluded_paths)
+        != list(payload["boundary_excluded_image_paths"])
     ):
         raise ValueError(
             "split artifact does not reproduce the shared geographic membership "

@@ -6,12 +6,12 @@ app = marimo.App(width="medium")
 
 @app.cell
 def _():
-    import marimo as mo
     import os
     import sys as _sys
     from dataclasses import dataclass
     from pathlib import Path
 
+    import marimo as mo
     import pandas as pd
     from PIL import Image
 
@@ -19,14 +19,20 @@ def _():
     if str(_project_root) not in _sys.path:
         _sys.path.insert(0, str(_project_root))
 
+    from scenicdriver.active_learning.finalize import UNUSABLE_REASONS
     from scripts.annotation.annotate_scenic_web import (
         AnnotatorConfig as WebAnnotatorConfig,
+    )
+    from scripts.annotation.annotate_scenic_web import (
         AnnotatorState,
         ApiError,
+    )
+    from scripts.annotation.annotate_scenic_web import (
         _safe_image_path as safe_image_path,
+    )
+    from scripts.annotation.annotate_scenic_web import (
         _sample_stratified as sample_stratified,
     )
-    from scenicdriver.active_learning.finalize import UNUSABLE_REASONS
 
     return (
         AnnotatorState,
@@ -82,7 +88,9 @@ def _(cfg, mo):
     ui_annotations_csv = mo.ui.text(label="Annotations CSV", value=cfg.annotations_csv)
     ui_batch_size = mo.ui.number(label="Sample Size", value=cfg.batch_size, step=1)
     ui_sample_seed = mo.ui.number(label="Seed", value=cfg.sample_seed, step=1)
-    ui_stratify = mo.ui.checkbox(label="Stratify by class_id", value=cfg.stratify_by_class)
+    ui_stratify = mo.ui.checkbox(
+        label="Stratify by class_id", value=cfg.stratify_by_class
+    )
     ui_annotator_id = mo.ui.text(label="Annotator ID", value=cfg.annotator_id)
 
     config_inputs = mo.ui.dictionary(
@@ -126,23 +134,35 @@ def _(AnnotatorState, ApiError, WebAnnotatorConfig, mo, ui_config_form):
         # The full labels pool is the approved save membership; display sampling happens below.
         loaded_batch = annotator_state.load_batch(config)
     except ApiError as _exc:
-        mo.stop(True, mo.callout(f"Could not load batch: {_exc.message}", kind="danger"))
+        mo.stop(
+            True, mo.callout(f"Could not load batch: {_exc.message}", kind="danger")
+        )
     return annotator_state, config, loaded_batch
 
 
 @app.cell
-def _(Path, annotator_state, config, loaded_batch, pd, safe_image_path, sample_stratified):
+def _(
+    Path, annotator_state, config, loaded_batch, pd, safe_image_path, sample_stratified
+):
     annotator_id = annotator_state.config.annotator_id
     _ann_path = Path(annotator_state.config.annotations_csv)
-    _ann = pd.read_csv(_ann_path) if _ann_path.exists() and _ann_path.stat().st_size else pd.DataFrame()
+    _ann = (
+        pd.read_csv(_ann_path)
+        if _ann_path.exists() and _ann_path.stat().st_size
+        else pd.DataFrame()
+    )
     if _ann.empty or "annotator_id" not in _ann.columns:
         done_paths = set()
     else:
-        _own = _ann["annotator_id"].notna() & (_ann["annotator_id"].astype(str) == annotator_id)
+        _own = _ann["annotator_id"].notna() & (
+            _ann["annotator_id"].astype(str) == annotator_id
+        )
         done_paths = set(_ann.loc[_own, "image_path"].astype(str))
 
     # Same rows load_batch approved, keeping every source column (scorer metadata included).
-    labels_df = pd.read_csv(annotator_state.config.batch_csv).dropna(subset=["image_path"])
+    labels_df = pd.read_csv(annotator_state.config.batch_csv).dropna(
+        subset=["image_path"]
+    )
     labels_df["image_path"] = labels_df["image_path"].astype(str).map(safe_image_path)
     labels_df = labels_df.drop_duplicates(subset=["image_path"], keep="first")
     _approved = {str(row["image_path"]) for row in loaded_batch["batch"]}
@@ -156,7 +176,9 @@ def _(Path, annotator_state, config, loaded_batch, pd, safe_image_path, sample_s
     elif bool(config["stratify_by_class"]):
         batch_df = sample_stratified(unlabeled_df, _n, _seed)
     else:
-        batch_df = unlabeled_df.sample(n=min(_n, len(unlabeled_df)), random_state=_seed).reset_index(drop=True)
+        batch_df = unlabeled_df.sample(
+            n=min(_n, len(unlabeled_df)), random_state=_seed
+        ).reset_index(drop=True)
     return annotator_id, batch_df, done_paths, labels_df
 
 
@@ -193,18 +215,26 @@ def _(UNUSABLE_REASONS, annotator_id, batch_df, done_paths, labels_df, mo):
     )
     next_btn = mo.ui.button(
         label="Next",
-        on_click=lambda _value: set_current_index(min(max_index, int(current_index()) + 1)),
+        on_click=lambda _value: set_current_index(
+            min(max_index, int(current_index()) + 1)
+        ),
         disabled=bool(current_index() >= max_index),
     )
     go_btn = mo.ui.button(
         label="Go",
-        on_click=lambda _value: set_current_index(min(max_index, max(0, int(_read_value(ui_index))))),
+        on_click=lambda _value: set_current_index(
+            min(max_index, max(0, int(_read_value(ui_index))))
+        ),
     )
 
     nav = mo.hstack([prev_btn, next_btn, ui_index, go_btn], widths="equal")
 
-    ui_score = mo.ui.number(label="Scenic Score (0-10)", value=5.0, step=0.1, start=0, stop=10)
-    ui_conf = mo.ui.dropdown(label="Confidence", options=["high", "medium", "low"], value="medium")
+    ui_score = mo.ui.number(
+        label="Scenic Score (0-10)", value=5.0, step=0.1, start=0, stop=10
+    )
+    ui_conf = mo.ui.dropdown(
+        label="Confidence", options=["high", "medium", "low"], value="medium"
+    )
     ui_skip = mo.ui.checkbox(label="Skip", value=False)
     ui_unusable_reason = mo.ui.dropdown(
         label="Unusable Reason (required when skipping)",
@@ -251,7 +281,7 @@ def _(Image, Path, annotator_state, batch_df, current_index, mo):
         image_path = str(row["image_path"])
         image_abs = Path(annotator_state.config.raw_dir) / image_path
 
-        meta = [f"Index: {i}/{len(batch_df)-1}", f"image_path: {image_path}"]
+        meta = [f"Index: {i}/{len(batch_df) - 1}", f"image_path: {image_path}"]
         for k in ["scenic_score", "class_id", "lat", "lon"]:
             if k in row:
                 meta.append(f"{k}: {row[k]}")
@@ -325,20 +355,34 @@ def _(Path, annotator_id, annotator_state, mo, pd, save_result):
     )
     if not _ann_path.exists():
         _panel_summary = mo.vstack(
-            [_completion, mo.callout(f"No annotations file yet: {_ann_path}", kind="warn")]
+            [
+                _completion,
+                mo.callout(f"No annotations file yet: {_ann_path}", kind="warn"),
+            ]
         )
     else:
         ann = pd.read_csv(_ann_path)
         if ann.empty:
             _panel_summary = mo.vstack(
-                [_completion, mo.callout("Annotation file exists but has no rows yet.", kind="warn")]
+                [
+                    _completion,
+                    mo.callout(
+                        "Annotation file exists but has no rows yet.", kind="warn"
+                    ),
+                ]
             )
         else:
             summary = pd.DataFrame(
                 [
                     {"metric": "total_rows", "value": int(len(ann))},
-                    {"metric": "unique_tiles", "value": int(ann["image_path"].nunique())},
-                    {"metric": "annotators", "value": int(ann["annotator_id"].nunique())},
+                    {
+                        "metric": "unique_tiles",
+                        "value": int(ann["image_path"].nunique()),
+                    },
+                    {
+                        "metric": "annotators",
+                        "value": int(ann["annotator_id"].nunique()),
+                    },
                 ]
             )
             by_annotator = (

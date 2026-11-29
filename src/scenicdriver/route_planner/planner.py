@@ -1,19 +1,21 @@
+"""Scenic route planner: cost-weighted bidirectional search and multi-detour route construction over the road graph."""
+
 from __future__ import annotations
+
 import concurrent.futures
-from concurrent.futures import ThreadPoolExecutor
+import heapq
+import math
 import time
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field
-import heapq
-import math
 from threading import RLock
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union, cast
+from typing import Any, cast
 
 import numpy as np
-
 from scipy.sparse import csr_matrix as _scipy_csr_matrix
 from scipy.sparse.csgraph import dijkstra as _scipy_dijkstra
 from scipy.sparse.csgraph import shortest_path as _scipy_shortest_path
@@ -25,15 +27,15 @@ from ._compact_search import (
 )
 from .cancellation import RoutingDeadline, RoutingTimeout
 from .cost import (
-    CostWeights,
     HIGHWAY_ROAD_TYPES,
+    SCENIC_NORMALIZATION_VERSION,
+    CostWeights,
     PathEvaluation,
     RoutingPolicy,
     ScenicCostFunction,
-    SCENIC_NORMALIZATION_VERSION,
     clamp_scenic_score,
-    evaluate_path,
     duration_component,
+    evaluate_path,
     is_better_path,
     is_highway_road_type,
     resolve_routing_policy,
@@ -48,9 +50,7 @@ from .graph import (
 )
 
 _ORIGINAL_SCENIC_CALCULATE = ScenicCostFunction.calculate
-_ORIGINAL_SCENIC_ROAD_TYPE_ADJUSTMENT = (
-    ScenicCostFunction._road_type_adjustment
-)
+_ORIGINAL_SCENIC_ROAD_TYPE_ADJUSTMENT = ScenicCostFunction._road_type_adjustment
 _SEARCH_DIAGNOSTIC_KEYS = (
     "time_limit_seconds",
     "labels_generated",
@@ -81,7 +81,8 @@ def _check_active_deadline_at(counter: int) -> None:
     if counter & 1023 == 0:
         _check_active_deadline()
 
-def _active_deadline_remaining_seconds() -> Optional[float]:
+
+def _active_deadline_remaining_seconds() -> float | None:
     """Return the active request's remaining wall-clock budget."""
     deadline = _ACTIVE_ROUTING_DEADLINE.get()
     if deadline is None:
@@ -111,7 +112,7 @@ def _routing_deadline_scope(
             _ACTIVE_ROUTING_DEADLINE.reset(token)
 
 
-def _exact_search_diagnostics() -> Dict[str, object]:
+def _exact_search_diagnostics() -> dict[str, object]:
     return {
         "time_limit_seconds": 0.0,
         "labels_generated": 0,
@@ -126,8 +127,8 @@ def _exact_search_diagnostics() -> Dict[str, object]:
 
 
 def _normalize_search_diagnostics(
-    diagnostics: Optional[Dict[str, object]],
-) -> Dict[str, object]:
+    diagnostics: dict[str, object] | None,
+) -> dict[str, object]:
     normalized = _exact_search_diagnostics()
     if diagnostics is not None:
         for key in _SEARCH_DIAGNOSTIC_KEYS:
@@ -136,14 +137,13 @@ def _normalize_search_diagnostics(
     return normalized
 
 
-
 @dataclass
 class RouteSegment:
-    start: Tuple[float, float]  # (lat, lon)
-    end: Tuple[float, float]
+    start: tuple[float, float]  # (lat, lon)
+    end: tuple[float, float]
     distance_km: float
     scenic_score: float
-    road_name: Optional[str]
+    road_name: str | None
     road_type: str
     # The traversal identity is retained so callers can recompute metrics and
     # distinguish a reverse view from its canonical source edge.
@@ -167,14 +167,14 @@ class Route:
     instead denotes the live frontier's request-specific upper bound.
     """
 
-    segments: List[RouteSegment]
+    segments: list[RouteSegment]
     total_distance_km: float
     average_scenic_score: float
     estimated_duration_minutes: float
-    waypoints: List[Tuple[float, float]]
+    waypoints: list[tuple[float, float]]
     # Optimization diagnostics.
-    edge_ids: Tuple[str, ...] = ()
-    traversal_ids: Tuple[str, ...] = ()
+    edge_ids: tuple[str, ...] = ()
+    traversal_ids: tuple[str, ...] = ()
     raw_scenic_score: float = 0.0
     normalized_scenic_score: float = 0.0
     duration_utility: float = 0.0
@@ -186,16 +186,16 @@ class Route:
     actual_duration_ratio: float = 1.0
     exact: bool = False
     exactness_status: str = "uncertified"
-    optimality_gap: Optional[float] = None
-    certified_upper_bound: Optional[float] = None
+    optimality_gap: float | None = None
+    certified_upper_bound: float | None = None
     highway_count: int = 0
     score_coverage: float = 1.0
-    score_run: Tuple[Tuple[str, float], ...] = ()
+    score_run: tuple[tuple[str, float], ...] = ()
     algorithm: str = "uncertified-production-search"
-    zero_improvement_reason: Optional[str] = None
-    no_route_reason: Optional[str] = None
+    zero_improvement_reason: str | None = None
+    no_route_reason: str | None = None
     normalization_version: str = "linear-v1"
-    search_diagnostics: Dict[str, object] = field(
+    search_diagnostics: dict[str, object] = field(
         default_factory=_exact_search_diagnostics
     )
 
@@ -206,8 +206,8 @@ class _PathLabel:
     node_id: str
     cumulative_duration_minutes: float
     cumulative_cost: float
-    predecessor_label_id: Optional[int]
-    incoming_edge: Optional[Edge]
+    predecessor_label_id: int | None
+    incoming_edge: Edge | None
 
 
 @dataclass
@@ -217,21 +217,21 @@ class _FrontierLabel:
     cumulative_duration_minutes: float
     cumulative_distance_km: float
     normalized_scenic_exposure: float
-    predecessor_label_id: Optional[int]
-    incoming_edge: Optional[Edge]
+    predecessor_label_id: int | None
+    incoming_edge: Edge | None
     visited_nodes: frozenset[str]
-    edge_sequence: Tuple[str, ...]
+    edge_sequence: tuple[str, ...]
     cumulative_highway_duration: float = 0.0
     root_traversal_id: str = ""
+
 
 @dataclass
 class _ReversePredecessorSnapshot:
     graph: RoadGraph
     stamp: object
     avoid_highways: bool
-    predecessors: Dict[
-        str, List[Tuple[str, float, Optional[float]]]
-    ]
+    predecessors: dict[str, list[tuple[str, float, float | None]]]
+
 
 class _ZeroBounds(dict[str, float]):
     """Allocation-free view that disables lower-bound pruning."""
@@ -247,7 +247,7 @@ class _EndpointGeodesicBounds(dict[str, float]):
     def __init__(
         self,
         graph: RoadGraph,
-        targets: Tuple[Tuple[str, float], ...],
+        targets: tuple[tuple[str, float], ...],
         max_speed_kmh: float,
     ) -> None:
         super().__init__()
@@ -263,11 +263,7 @@ class _EndpointGeodesicBounds(dict[str, float]):
         if str(key) not in self._base_graph.nodes:
             return 0.0
         node = self._graph.nodes.get(str(key))
-        fallback = (
-            float(default)
-            if isinstance(default, (int, float))
-            else float("inf")
-        )
+        fallback = float(default) if isinstance(default, (int, float)) else float("inf")
         if node is None:
             return 0.0
         best = float("inf")
@@ -281,10 +277,7 @@ class _EndpointGeodesicBounds(dict[str, float]):
                 float(target.lat),
                 float(target.lon),
             )
-            candidate = (
-                distance_km * 60.0 / self._max_speed_kmh
-                + suffix_minutes
-            )
+            candidate = distance_km * 60.0 / self._max_speed_kmh + suffix_minutes
             if candidate < best:
                 best = candidate
         return best if math.isfinite(best) else fallback
@@ -296,8 +289,8 @@ class _CSRTopology:
 
     graph: RoadGraph
     stamp: object
-    node_ids: Tuple[str, ...]
-    node_index: Dict[str, int]
+    node_ids: tuple[str, ...]
+    node_index: dict[str, int]
     indptr: np.ndarray
     indices: np.ndarray
     # Reverse rows are compact numeric views into the forward CSR.  A reverse
@@ -306,10 +299,10 @@ class _CSRTopology:
     reverse_indptr: np.ndarray
     reverse_indices: np.ndarray
     reverse_positions: np.ndarray
-    edge_refs: Tuple[Tuple[str, bool], ...]
+    edge_refs: tuple[tuple[str, bool], ...]
     distance_km: np.ndarray
     travel_time_minutes: np.ndarray
-    _scenic_score: Union[np.ndarray, Callable[[], np.ndarray]]
+    _scenic_score: np.ndarray | Callable[[], np.ndarray]
     highway_mask: np.ndarray
     scenic_byway_mask: np.ndarray
 
@@ -321,24 +314,26 @@ class _CSRTopology:
             return value
         return self._scenic_score
 
+
 @dataclass(frozen=True)
 class _CSRData:
     topology: _CSRTopology
-    signature: Tuple[object, ...]
+    signature: tuple[object, ...]
     matrix: object
     weights: np.ndarray
+
 
 @dataclass(frozen=True)
 class _PersistentPathKey:
     """Lazy lexicographic edge sequence used by large-graph tie checks."""
 
-    parent: Optional["_PersistentPathKey"]
+    parent: _PersistentPathKey | None
     token: str
     prepend: bool
 
-    def as_tuple(self) -> Tuple[str, ...]:
-        tokens: List[str] = []
-        current: Optional["_PersistentPathKey"] = self
+    def as_tuple(self) -> tuple[str, ...]:
+        tokens: list[str] = []
+        current: _PersistentPathKey | None = self
         while current is not None:
             tokens.append(current.token)
             current = current.parent
@@ -346,31 +341,35 @@ class _PersistentPathKey:
             return tuple(tokens)
         tokens.reverse()
         return tuple(tokens)
+
+
 @dataclass(frozen=True)
 class _EndpointRankedResult:
     duration_minutes: float
-    edges: Tuple[Edge, ...]
+    edges: tuple[Edge, ...]
     start_rank: int
     end_rank: int
-    rank_key: Tuple[object, ...]
+    rank_key: tuple[object, ...]
+
 
 @dataclass
 class _EndpointAccessRequest:
     """One projected endpoint request and its frozen route-local overlay."""
 
-    start: Tuple[float, float]
-    end: Tuple[float, float]
-    start_projections: List[EdgeProjection]
-    end_projections: List[EdgeProjection]
+    start: tuple[float, float]
+    end: tuple[float, float]
+    start_projections: list[EdgeProjection]
+    end_projections: list[EdgeProjection]
     overlay: EndpointRoadGraph
     start_node_id: str
     end_node_id: str
-    start_accesses: Tuple[Tuple[int, int, Optional[Edge]], ...]
-    end_accesses: Tuple[Tuple[int, int, Optional[Edge]], ...]
-    direct_candidates: Tuple[Tuple[int, int, int, Edge], ...]
+    start_accesses: tuple[tuple[int, int, Edge | None], ...]
+    end_accesses: tuple[tuple[int, int, Edge | None], ...]
+    direct_candidates: tuple[tuple[int, int, int, Edge], ...]
     graph_stamp: object
     avoid_highways: bool
-    fastest_result: Optional[_EndpointRankedResult] = None
+    fastest_result: _EndpointRankedResult | None = None
+
 
 class ScenicRoutePlanner:
     _MINIMUM_COST_CACHE_CAPACITY = 8
@@ -398,25 +397,25 @@ class ScenicRoutePlanner:
     _SHARED_CACHE_LOCK = RLock()
     _ELIGIBLE_REACHABILITY_CACHE_CAPACITY = 32
     _ELIGIBLE_REACHABILITY_SHARED_CACHE: OrderedDict[
-        Tuple[RoadGraph, object, str, str, bool, float], bool
+        tuple[RoadGraph, object, str, str, bool, float], bool
     ] = OrderedDict()
-    _ELIGIBLE_REACHABILITY_SHARED_GRAPH: Optional[RoadGraph] = None
+    _ELIGIBLE_REACHABILITY_SHARED_GRAPH: RoadGraph | None = None
     _ELIGIBLE_REACHABILITY_SHARED_STAMP: object = None
     # CSR state is shared by planner instances because the service constructs
     # a short-lived planner for each request.  The active topology reference
     # bounds this cache to one production graph and one mutation epoch.
-    _CSR_TOPOLOGY_CACHE: Optional[_CSRTopology] = None
-    _CSR_DATA_CACHE: OrderedDict[
-        Tuple[int, object, Tuple[object, ...]], _CSRData
-    ] = OrderedDict()
+    _CSR_TOPOLOGY_CACHE: _CSRTopology | None = None
+    _CSR_DATA_CACHE: OrderedDict[tuple[int, object, tuple[object, ...]], _CSRData] = (
+        OrderedDict()
+    )
     _FASTEST_PATH_SHARED_CACHE: OrderedDict[
-        Tuple[RoadGraph, object, str, str, bool, float], Tuple[Edge, ...]
+        tuple[RoadGraph, object, str, str, bool, float], tuple[Edge, ...]
     ] = OrderedDict()
-    _FASTEST_PATH_SHARED_GRAPH: Optional[RoadGraph] = None
+    _FASTEST_PATH_SHARED_GRAPH: RoadGraph | None = None
     _FASTEST_PATH_SHARED_STAMP: object = None
     _ENDPOINT_GEODESIC_SPEED_CACHE_CAPACITY = 8
     _ENDPOINT_GEODESIC_SPEED_SHARED_CACHE: OrderedDict[
-        Tuple[RoadGraph, object, bool], Optional[float]
+        tuple[RoadGraph, object, bool], float | None
     ] = OrderedDict()
 
     @classmethod
@@ -452,19 +451,16 @@ class ScenicRoutePlanner:
             )
         return limit
 
-
     def __init__(
         self,
-        graph: Optional[RoadGraph] = None,
-        cost_function: Optional[ScenicCostFunction] = None,
-        frontier_time_limit_seconds: Optional[float] = None,
+        graph: RoadGraph | None = None,
+        cost_function: ScenicCostFunction | None = None,
+        frontier_time_limit_seconds: float | None = None,
     ) -> None:
         self._frontier_time_limit_seconds = (
             self._PRODUCTION_FRONTIER_TIME_LIMIT_SECONDS
             if frontier_time_limit_seconds is None
-            else self.validate_frontier_time_limit_seconds(
-                frontier_time_limit_seconds
-            )
+            else self.validate_frontier_time_limit_seconds(frontier_time_limit_seconds)
         )
         self._monotonic = time.monotonic
         self._request_lock = RLock()
@@ -474,25 +470,18 @@ class ScenicRoutePlanner:
         # alongside each stamp so identity checks remain safe if ``self.graph``
         # is replaced.  The ratio cache is an LRU so a caller varying scenic
         # weights cannot retain an unbounded number of signatures.
-        self._geodesic_lower_bounds_cache: Optional[
-            Tuple[RoadGraph, object, bool]
-        ] = None
+        self._geodesic_lower_bounds_cache: tuple[RoadGraph, object, bool] | None = None
         self._minimum_cost_per_km_cache: OrderedDict[
-            Tuple[int, object, Tuple[object, ...]], Tuple[RoadGraph, float]
+            tuple[int, object, tuple[object, ...]], tuple[RoadGraph, float]
         ] = OrderedDict()
-        self._minimum_cost_per_km_cache_context: Optional[
-            Tuple[RoadGraph, object]
-        ] = None
-        self._active_reverse_snapshot: Optional[
-            _ReversePredecessorSnapshot
-        ] = None
+        self._minimum_cost_per_km_cache_context: tuple[RoadGraph, object] | None = None
+        self._active_reverse_snapshot: _ReversePredecessorSnapshot | None = None
 
         self._fastest_path_cache = type(self)._FASTEST_PATH_SHARED_CACHE
         self._csr_topology_cache = type(self)._CSR_TOPOLOGY_CACHE
         self._csr_data_cache = type(self)._CSR_DATA_CACHE
-        self._last_endpoint_access_request: Optional[
-            _EndpointAccessRequest
-        ] = None
+        self._last_endpoint_access_request: _EndpointAccessRequest | None = None
+
     def _make_fastest_cost_function(self) -> ScenicCostFunction:
         # Fastest routing is always the true travel-duration objective.  Do
         # not inherit user scenic/custom weights, which could otherwise alter
@@ -510,7 +499,7 @@ class ScenicRoutePlanner:
             ),
         )
 
-    def prewarm_routing_cache(self) -> Dict[str, object]:
+    def prewarm_routing_cache(self) -> dict[str, object]:
         """Build graph-level CSR state before the first endpoint request.
 
         No endpoints are needed: topology and edge attributes are enough to
@@ -558,11 +547,12 @@ class ScenicRoutePlanner:
             "fastest_variants": variants,
             "data_variants": len(type(self)._CSR_DATA_CACHE),
         }
+
     def _build_csr_topology(
         self,
         *,
-        owner: Optional[RoadGraph] = None,
-    ) -> Optional[_CSRTopology]:
+        owner: RoadGraph | None = None,
+    ) -> _CSRTopology | None:
         """Build one all-traversal CSR topology for the current graph epoch."""
         graph = owner if owner is not None else self.graph
         if graph is None:
@@ -598,32 +588,27 @@ class ScenicRoutePlanner:
                 isinstance(active_graph, EndpointRoadGraph)
                 and active_graph.base_graph is graph
             )
-            if (
-                not owner_is_active
-                or graph._heuristic_cache_stamp() != stamp
-            ):
+            if not owner_is_active or graph._heuristic_cache_stamp() != stamp:
                 return None
             return topology
         try:
             node_ids = tuple(graph.nodes)
             node_index = {node_id: index for index, node_id in enumerate(node_ids)}
-            indices: List[int] = []
-            edge_refs: List[Tuple[str, bool]] = []
+            indices: list[int] = []
+            edge_refs: list[tuple[str, bool]] = []
             indptr = [0]
-            distances: List[float] = []
-            durations: List[float] = []
-            scenic_scores: List[float] = []
-            highway_mask: List[bool] = []
-            scenic_byway_mask: List[bool] = []
+            distances: list[float] = []
+            durations: list[float] = []
+            scenic_scores: list[float] = []
+            highway_mask: list[bool] = []
+            scenic_byway_mask: list[bool] = []
             adjacency = graph.adjacency
             edges = graph.edges
             for source_index, source_id in enumerate(node_ids):
                 _check_active_deadline_at(source_index)
                 for edge_id, reverse in adjacency.get(source_id, ()):
                     edge = edges[edge_id]
-                    target_id = (
-                        edge.start_node_id if reverse else edge.end_node_id
-                    )
+                    target_id = edge.start_node_id if reverse else edge.end_node_id
                     target_index = node_index.get(target_id)
                     if target_index is None:
                         return None
@@ -657,10 +642,7 @@ class ScenicRoutePlanner:
             isinstance(active_graph, EndpointRoadGraph)
             and active_graph.base_graph is graph
         )
-        if (
-            not owner_is_active
-            or graph._heuristic_cache_stamp() != stamp
-        ):
+        if not owner_is_active or graph._heuristic_cache_stamp() != stamp:
             return None
 
         # Build incoming rows from the forward CSR in two numeric passes.  The
@@ -692,10 +674,7 @@ class ScenicRoutePlanner:
             isinstance(active_graph, EndpointRoadGraph)
             and active_graph.base_graph is graph
         )
-        if (
-            not owner_is_active
-            or graph._heuristic_cache_stamp() != stamp
-        ):
+        if not owner_is_active or graph._heuristic_cache_stamp() != stamp:
             return None
         return _CSRTopology(
             graph=graph,
@@ -721,7 +700,7 @@ class ScenicRoutePlanner:
         start_index: int,
         goal_index: int,
         weights: np.ndarray,
-    ) -> Optional[Tuple[List[Edge], np.ndarray]]:
+    ) -> tuple[list[Edge], np.ndarray] | None:
         """Return a deterministic CSR path and its traversal positions."""
         matrix = _scipy_csr_matrix(
             (
@@ -742,8 +721,8 @@ class ScenicRoutePlanner:
         )
         if not math.isfinite(float(distances[goal_index])):
             return None
-        path_reversed: List[Edge] = []
-        positions_reversed: List[int] = []
+        path_reversed: list[Edge] = []
+        positions_reversed: list[int] = []
         current_index = goal_index
         visited = {current_index}
         while current_index != start_index:
@@ -758,15 +737,13 @@ class ScenicRoutePlanner:
             row_end = int(topology.indptr[predecessor + 1])
             predecessor_distance = float(distances[predecessor])
             current_distance = float(distances[current_index])
-            best_position: Optional[int] = None
-            best_key: Tuple[float, str, bool] | None = None
+            best_position: int | None = None
+            best_key: tuple[float, str, bool] | None = None
             for position in range(row_start, row_end):
                 if int(topology.indices[position]) != current_index:
                     continue
                 edge_weight = float(weights[position])
-                residual = abs(
-                    predecessor_distance + edge_weight - current_distance
-                )
+                residual = abs(predecessor_distance + edge_weight - current_distance)
                 if residual > max(1e-9, abs(current_distance) * 1e-10):
                     continue
                 edge_id, reverse = topology.edge_refs[position]
@@ -777,9 +754,7 @@ class ScenicRoutePlanner:
             if best_position is None:
                 return None
             edge_id, reverse = topology.edge_refs[best_position]
-            path_reversed.append(
-                self._edge_from_reverse_index(edge_id, reverse)
-            )
+            path_reversed.append(self._edge_from_reverse_index(edge_id, reverse))
             positions_reversed.append(best_position)
             current_index = predecessor
             visited.add(current_index)
@@ -798,7 +773,7 @@ class ScenicRoutePlanner:
         start_index: int,
         goal_index: int,
         weights: np.ndarray,
-    ) -> Optional[List[Edge]]:
+    ) -> list[Edge] | None:
         """Return one deterministic nonnegative-weight CSR shortest path."""
         result = self._compiled_weighted_path_with_positions(
             topology,
@@ -811,8 +786,8 @@ class ScenicRoutePlanner:
     def _csr_topology(
         self,
         *,
-        owner: Optional[RoadGraph] = None,
-    ) -> Optional[_CSRTopology]:
+        owner: RoadGraph | None = None,
+    ) -> _CSRTopology | None:
         active_graph = self.graph
         graph = owner
         if graph is None and active_graph is not None:
@@ -821,8 +796,7 @@ class ScenicRoutePlanner:
                 try:
                     graph = (
                         base_graph
-                        if len(base_graph.edges)
-                        > self._LARGE_GRAPH_EDGE_THRESHOLD
+                        if len(base_graph.edges) > self._LARGE_GRAPH_EDGE_THRESHOLD
                         else active_graph
                     )
                 except (AttributeError, TypeError):
@@ -849,7 +823,11 @@ class ScenicRoutePlanner:
         with cls._SHARED_CACHE_LOCK:
             if topology is not None:
                 cached = cls._CSR_TOPOLOGY_CACHE
-                if cached is not None and cached.graph is graph and cached.stamp == topology.stamp:
+                if (
+                    cached is not None
+                    and cached.graph is graph
+                    and cached.stamp == topology.stamp
+                ):
                     topology = cached
                 else:
                     cls._CSR_DATA_CACHE.clear()
@@ -861,8 +839,8 @@ class ScenicRoutePlanner:
     @staticmethod
     def _vectorized_builtin_weights(
         topology: _CSRTopology,
-        signature: Tuple[object, ...],
-    ) -> Optional[np.ndarray]:
+        signature: tuple[object, ...],
+    ) -> np.ndarray | None:
         """Compute built-in scalar edge weights from cached primitive arrays."""
         strict_highways = bool(signature[1])
         highway_preference = float(signature[2])
@@ -911,8 +889,7 @@ class ScenicRoutePlanner:
                 base,
             )
             adjustment = np.where(
-                (highway_preference > 0.0)
-                & topology.highway_mask,
+                (highway_preference > 0.0) & topology.highway_mask,
                 duration * highway_preference,
                 np.where(
                     strict_highways & topology.highway_mask,
@@ -934,8 +911,8 @@ class ScenicRoutePlanner:
     def _csr_data(
         self,
         cost_function: ScenicCostFunction,
-        signature: Tuple[object, ...],
-    ) -> Optional[_CSRData]:
+        signature: tuple[object, ...],
+    ) -> _CSRData | None:
         graph = self.graph
         if graph is None:
             return None
@@ -1000,7 +977,7 @@ class ScenicRoutePlanner:
         start_index: int,
         goal_index: int,
         distances: np.ndarray,
-    ) -> Optional[List[Edge]]:
+    ) -> list[Edge] | None:
         """Choose the shortest-duration path among equal scalar optima.
 
         The historical Python search naturally prefers the fastest feasible
@@ -1014,9 +991,9 @@ class ScenicRoutePlanner:
             return None
         node_count = len(topology.node_ids)
         durations = [float("inf")] * node_count
-        parent_positions: List[Optional[int]] = [None] * node_count
+        parent_positions: list[int | None] = [None] * node_count
         durations[start_index] = 0.0
-        frontier: List[Tuple[float, int]] = [(0.0, start_index)]
+        frontier: list[tuple[float, int]] = [(0.0, start_index)]
         while frontier:
             current_duration, current_index = heapq.heappop(frontier)
             if current_duration != durations[current_index]:
@@ -1048,7 +1025,7 @@ class ScenicRoutePlanner:
                 heapq.heappush(frontier, (next_duration, target_index))
         if not math.isfinite(durations[goal_index]):
             return None
-        path_reversed: List[Edge] = []
+        path_reversed: list[Edge] = []
         current_index = goal_index
         visited = {current_index}
         while current_index != start_index:
@@ -1058,8 +1035,7 @@ class ScenicRoutePlanner:
             # CSR row boundaries recover the predecessor without storing a
             # per-traversal source array.
             predecessor_index = int(
-                np.searchsorted(topology.indptr, position, side="right")
-                - 1
+                np.searchsorted(topology.indptr, position, side="right") - 1
             )
             edge_id, reverse = topology.edge_refs[position]
             edge = self._edge_from_reverse_index(edge_id, reverse)
@@ -1079,7 +1055,7 @@ class ScenicRoutePlanner:
         goal: Node,
         cost_function: ScenicCostFunction,
         stamp: object,
-    ) -> Tuple[RoadGraph, object, str, str, bool, float]:
+    ) -> tuple[RoadGraph, object, str, str, bool, float]:
         graph = self.graph
         assert graph is not None
         return (
@@ -1096,7 +1072,7 @@ class ScenicRoutePlanner:
         start: Node,
         goal: Node,
         cost_function: ScenicCostFunction,
-    ) -> Optional[bool]:
+    ) -> bool | None:
         graph = self.graph
         if graph is None:
             return None
@@ -1154,7 +1130,7 @@ class ScenicRoutePlanner:
         start: Node,
         goal: Node,
         cost_function: ScenicCostFunction,
-    ) -> Optional[List[Edge]]:
+    ) -> list[Edge] | None:
         """Return an exact built-in scalar shortest path via SciPy Dijkstra."""
         signature = self._built_in_cost_signature(cost_function)
         if signature is None:
@@ -1199,7 +1175,7 @@ class ScenicRoutePlanner:
         if duration_tie_path is not None:
             return duration_tie_path
 
-        path_reversed: List[Edge] = []
+        path_reversed: list[Edge] = []
         current_index = goal_index
         visited = {current_index}
         while current_index != start_index:
@@ -1212,7 +1188,7 @@ class ScenicRoutePlanner:
                 return None
             row_start = int(topology.indptr[predecessor])
             row_end = int(topology.indptr[predecessor + 1])
-            best_position: Optional[int] = None
+            best_position: int | None = None
             best_residual = float("inf")
             predecessor_distance = float(distances[predecessor])
             current_distance = float(distances[current_index])
@@ -1231,9 +1207,7 @@ class ScenicRoutePlanner:
             if best_position is None or best_residual > tolerance:
                 return None
             edge_id, reverse = topology.edge_refs[best_position]
-            path_reversed.append(
-                self._edge_from_reverse_index(edge_id, reverse)
-            )
+            path_reversed.append(self._edge_from_reverse_index(edge_id, reverse))
             current_index = predecessor
             visited.add(current_index)
         if (
@@ -1245,26 +1219,25 @@ class ScenicRoutePlanner:
         path_reversed.reverse()
         return path_reversed
 
-    def _avoids_highways(
-        self, cost_function: Optional[ScenicCostFunction] = None
-    ) -> bool:
+    def _avoids_highways(self, cost_function: ScenicCostFunction | None = None) -> bool:
         selected = cost_function if cost_function is not None else self.cost_function
         return bool(getattr(selected, "strict_highways", False))
 
     def _edge_is_eligible(
-        self, edge: Edge, cost_function: Optional[ScenicCostFunction] = None
+        self, edge: Edge, cost_function: ScenicCostFunction | None = None
     ) -> bool:
         return not (
             self._avoids_highways(cost_function)
             and is_highway_road_type(edge.road_type)
         )
+
     def _cached_fastest_edges(
         self,
         start: Node,
         goal: Node,
         avoid_highways: bool,
         highway_preference: float = 0.0,
-    ) -> Optional[List[Edge]]:
+    ) -> list[Edge] | None:
         graph = self.graph
         assert graph is not None
         stamp = graph._heuristic_cache_stamp()
@@ -1288,10 +1261,7 @@ class ScenicRoutePlanner:
             self._fastest_path_cache = cls._FASTEST_PATH_SHARED_CACHE
             cached = self._fastest_path_cache.get(key)
             if cached is not None:
-                if (
-                    graph is self.graph
-                    and graph._heuristic_cache_stamp() == stamp
-                ):
+                if graph is self.graph and graph._heuristic_cache_stamp() == stamp:
                     self._fastest_path_cache.move_to_end(key)
                     return list(cached)
                 self._fastest_path_cache.pop(key, None)
@@ -1303,10 +1273,7 @@ class ScenicRoutePlanner:
         )
         if shortest_edges is None:
             return None
-        if (
-            graph is not self.graph
-            or graph._heuristic_cache_stamp() != stamp
-        ):
+        if graph is not self.graph or graph._heuristic_cache_stamp() != stamp:
             raise RuntimeError("road graph changed during fastest-path search")
         with cls._SHARED_CACHE_LOCK:
             if (
@@ -1328,9 +1295,7 @@ class ScenicRoutePlanner:
         assert graph is not None
         return graph.iter_edges(node_id)
 
-    def _edge_from_reverse_index(
-        self, edge_id: str, reverse: bool
-    ) -> Edge:
+    def _edge_from_reverse_index(self, edge_id: str, reverse: bool) -> Edge:
         graph = self.graph
         assert graph is not None
         edge = graph.edges[edge_id]
@@ -1359,15 +1324,15 @@ class ScenicRoutePlanner:
     def _bidirectional_search_core(
         self,
         cost_function: ScenicCostFunction,
-        forward_seeds: List[Tuple[str, float, Tuple[object, ...], Optional[Edge]]],
-        reverse_seeds: List[Tuple[str, float, Tuple[object, ...], Optional[Edge]]],
+        forward_seeds: list[tuple[str, float, tuple[object, ...], Edge | None]],
+        reverse_seeds: list[tuple[str, float, tuple[object, ...], Edge | None]],
         *,
         strict_mutation: bool = False,
-        base_weight_override: Optional[Callable[[int], float]] = None,
-        local_cost_override: Optional[Callable[[Edge], float]] = None,
-        cost_limit: Optional[float] = None,
+        base_weight_override: Callable[[int], float] | None = None,
+        local_cost_override: Callable[[Edge], float] | None = None,
+        cost_limit: float | None = None,
         lagrangian_multiplier: float = 0.0,
-    ) -> Optional[Tuple[List[Edge], Tuple[object, ...]]]:
+    ) -> tuple[list[Edge], tuple[object, ...]] | None:
         """Shared ranked bidirectional search over compact CSR and local edges.
 
         ``base_weight_override`` supplies per-position base costs without an
@@ -1407,7 +1372,7 @@ class ScenicRoutePlanner:
                 positions, total_cost, fwd_idx, rev_idx = c_res
                 fwd_seed = forward_seeds[fwd_idx]
                 rev_seed = reverse_seeds[rev_idx]
-                path: List[Edge] = []
+                path: list[Edge] = []
                 if fwd_seed[3] is not None:
                     path.append(fwd_seed[3])
                 for pos in positions:
@@ -1454,7 +1419,8 @@ class ScenicRoutePlanner:
             )
             if lagrangian_multiplier > 0.0:
                 cost = self._validated_nonnegative(
-                    cost + lagrangian_multiplier * self._edge_duration_minutes(traversed),
+                    cost
+                    + lagrangian_multiplier * self._edge_duration_minutes(traversed),
                     "edge calculated cost",
                 )
             return cost
@@ -1468,7 +1434,9 @@ class ScenicRoutePlanner:
                 cost = float(weights[position])
                 if math.isfinite(cost) and lagrangian_multiplier > 0.0:
                     cost = self._validated_nonnegative(
-                        cost + lagrangian_multiplier * float(topology.travel_time_minutes[position]),
+                        cost
+                        + lagrangian_multiplier
+                        * float(topology.travel_time_minutes[position]),
                         "edge calculated cost",
                     )
                 return cost
@@ -1480,9 +1448,7 @@ class ScenicRoutePlanner:
                 return float("inf")
             cost = self._validated_nonnegative(
                 cost_function.calculate(
-                    self._edge_from_reverse_index(edge_id, reverse)
-                    if reverse
-                    else edge
+                    self._edge_from_reverse_index(edge_id, reverse) if reverse else edge
                 ),
                 "edge calculated cost",
             )
@@ -1495,7 +1461,7 @@ class ScenicRoutePlanner:
 
         def forward_steps(
             node_id: str,
-        ) -> Iterator[Tuple[str, float, Tuple[object, ...]]]:
+        ) -> Iterator[tuple[str, float, tuple[object, ...]]]:
             base_node_index = base_index.get(node_id)
             if base_node_index is not None:
                 row_start = int(topology.indptr[base_node_index])
@@ -1525,15 +1491,13 @@ class ScenicRoutePlanner:
 
         def reverse_steps(
             node_id: str,
-        ) -> Iterator[Tuple[str, float, Tuple[object, ...]]]:
+        ) -> Iterator[tuple[str, float, tuple[object, ...]]]:
             base_node_index = base_index.get(node_id)
             if base_node_index is not None:
                 row_start = int(topology.reverse_indptr[base_node_index])
                 row_end = int(topology.reverse_indptr[base_node_index + 1])
                 for reverse_position in range(row_start, row_end):
-                    predecessor_index = int(
-                        topology.reverse_indices[reverse_position]
-                    )
+                    predecessor_index = int(topology.reverse_indices[reverse_position])
                     position = int(topology.reverse_positions[reverse_position])
                     edge_cost = base_cost(position)
                     if math.isfinite(edge_cost):
@@ -1557,31 +1521,31 @@ class ScenicRoutePlanner:
                             ("local", str(edge_id), bool(reverse)),
                         )
 
-        def token_edge_id(token: Tuple[object, ...]) -> str:
+        def token_edge_id(token: tuple[object, ...]) -> str:
             if token[0] == "base":
                 return str(topology.edge_refs[int(str(token[1]))][0])
             return str(token[1])
 
-        def edge_for_token(token: Tuple[object, ...]) -> Edge:
+        def edge_for_token(token: tuple[object, ...]) -> Edge:
             if token[0] == "base":
                 edge_id, reverse = topology.edge_refs[int(str(token[1]))]
             else:
                 edge_id, reverse = str(token[1]), bool(token[2])
             return self._edge_from_reverse_index(edge_id, reverse)
 
-        labels: Dict[str, Dict[int, Dict[str, Any]]] = {"f": {}, "r": {}}
-        best_at_node: Dict[str, Dict[str, int]] = {"f": {}, "r": {}}
-        frontiers: Dict[
-            str, List[Tuple[float, Tuple[object, ...], int, str, int]]
-        ] = {"f": [], "r": []}
+        labels: dict[str, dict[int, dict[str, Any]]] = {"f": {}, "r": {}}
+        best_at_node: dict[str, dict[str, int]] = {"f": {}, "r": {}}
+        frontiers: dict[str, list[tuple[float, tuple[object, ...], int, str, int]]] = {
+            "f": [],
+            "r": [],
+        }
         next_ids = {"f": 0, "r": 0}
         compact_rank_keys = (
-            len(topology.edge_refs) > 100_000
-            or len(topology.node_ids) > 100_000
+            len(topology.edge_refs) > 100_000 or len(topology.node_ids) > 100_000
         )
         heap_sequence = 0
 
-        def path_tokens(value: object) -> Tuple[str, ...]:
+        def path_tokens(value: object) -> tuple[str, ...]:
             if isinstance(value, _PersistentPathKey):
                 return value.as_tuple()
             if value is None:
@@ -1590,7 +1554,7 @@ class ScenicRoutePlanner:
                 return tuple(str(token) for token in value)
             raise RuntimeError("invalid compact path key")
 
-        def key_order(key: Tuple[object, ...]) -> Tuple[object, ...]:
+        def key_order(key: tuple[object, ...]) -> tuple[object, ...]:
             if compact_rank_keys:
                 rank = key[0]
                 if not isinstance(rank, tuple):
@@ -1602,12 +1566,12 @@ class ScenicRoutePlanner:
             side: str,
             node_id: str,
             cost: float,
-            key: Tuple[object, ...],
-            parent: Optional[int],
-            token: Optional[Tuple[object, ...]],
-            seed_edge: Optional[Edge],
-            rank: Tuple[object, ...],
-        ) -> Optional[int]:
+            key: tuple[object, ...],
+            parent: int | None,
+            token: tuple[object, ...] | None,
+            seed_edge: Edge | None,
+            rank: tuple[object, ...],
+        ) -> int | None:
             nonlocal heap_sequence
             old_id = best_at_node[side].get(node_id)
             if old_id is not None:
@@ -1669,8 +1633,7 @@ class ScenicRoutePlanner:
                 rank,
             )
 
-
-        best: Optional[Tuple[float, int, int, Tuple[object, ...]]] = None
+        best: tuple[float, int, int, tuple[object, ...]] | None = None
 
         def consider(forward_id: int, reverse_id: int) -> None:
             nonlocal best
@@ -1682,13 +1645,17 @@ class ScenicRoutePlanner:
             )
             if cost_limit is not None and total_cost > cost_limit:
                 return
-            middle_key = path_tokens(forward["key"][1]) + path_tokens(
-                reverse["key"][1]
-            )
+            middle_key = path_tokens(forward["key"][1]) + path_tokens(reverse["key"][1])
             forward_rank = tuple(forward["rank"])
             reverse_rank = tuple(reverse["rank"])
             rank_key = (
-                (forward_rank[0], reverse_rank[0], forward_rank[1], reverse_rank[1], middle_key)
+                (
+                    forward_rank[0],
+                    reverse_rank[0],
+                    forward_rank[1],
+                    reverse_rank[1],
+                    middle_key,
+                )
                 if forward_rank and reverse_rank
                 else (middle_key,)
             )
@@ -1713,11 +1680,7 @@ class ScenicRoutePlanner:
                 and frontiers["f"][0][0] + frontiers["r"][0][0] > best[0]
             ):
                 break
-            expand_side = (
-                "f"
-                if frontiers["f"][0][0] <= frontiers["r"][0][0]
-                else "r"
-            )
+            expand_side = "f" if frontiers["f"][0][0] <= frontiers["r"][0][0] else "r"
             current_cost, _heap_rank, _heap_order, current_node, label_id = (
                 heapq.heappop(frontiers[expand_side])
             )
@@ -1738,7 +1701,11 @@ class ScenicRoutePlanner:
                     consider(label_id, other_id)
                 else:
                     consider(other_id, label_id)
-            steps = forward_steps(current_node) if expand_side == "f" else reverse_steps(current_node)
+            steps = (
+                forward_steps(current_node)
+                if expand_side == "f"
+                else reverse_steps(current_node)
+            )
             for neighbor, edge_cost, token in steps:
                 next_cost = current_cost + edge_cost
                 if not math.isfinite(next_cost):
@@ -1779,9 +1746,9 @@ class ScenicRoutePlanner:
                     rank,
                 )
                 if new_id is not None:
-                    other_id = best_at_node[
-                        "r" if expand_side == "f" else "f"
-                    ].get(neighbor)
+                    other_id = best_at_node["r" if expand_side == "f" else "f"].get(
+                        neighbor
+                    )
                     if other_id is not None:
                         if expand_side == "f":
                             consider(new_id, other_id)
@@ -1804,13 +1771,13 @@ class ScenicRoutePlanner:
         _, forward_id, reverse_id, rank_key = best
         forward = labels["f"][forward_id]
         reverse = labels["r"][reverse_id]
-        forward_tokens: List[Tuple[object, ...]] = []
+        forward_tokens: list[tuple[object, ...]] = []
         cursor = forward
         while cursor["parent"] is not None:
             forward_tokens.append(cursor["token"])
             cursor = labels["f"][int(cursor["parent"])]
         forward_tokens.reverse()
-        path: List[Edge] = []
+        path: list[Edge] = []
         if cursor["seed_edge"] is not None:
             path.append(cursor["seed_edge"])
         path.extend(edge_for_token(token) for token in forward_tokens)
@@ -1827,7 +1794,7 @@ class ScenicRoutePlanner:
         start: Node,
         goal: Node,
         cost_function: ScenicCostFunction,
-    ) -> Optional[List[Edge]]:
+    ) -> list[Edge] | None:
         """Run target-bounded Dijkstra over compact base plus local edges."""
         if start.id == goal.id:
             return []
@@ -1837,7 +1804,6 @@ class ScenicRoutePlanner:
             [(str(goal.id), 0.0, (), None)],
         )
         return None if result is None else result[0]
-
 
     @staticmethod
     def _duration_within_cap(duration: float, cap: float) -> bool:
@@ -1858,7 +1824,7 @@ class ScenicRoutePlanner:
 
     def _canonical_fastest_edges(
         self, start: Node, goal: Node, avoid_highways: bool
-    ) -> Optional[List[Edge]]:
+    ) -> list[Edge] | None:
         """Find a duration-optimal path with a deterministic edge tie-break.
 
         The state key is ``(duration, edge-id sequence)``.  Positive-duration
@@ -1868,10 +1834,10 @@ class ScenicRoutePlanner:
         """
         if start.id == goal.id:
             return []
-        frontier: List[Tuple[float, Tuple[str, ...], str, Tuple[Edge, ...], Tuple[str, ...]]] = [
-            (0.0, (), start.id, (), (start.id,))
-        ]
-        best: Dict[str, Tuple[float, Tuple[str, ...]]] = {start.id: (0.0, ())}
+        frontier: list[
+            tuple[float, tuple[str, ...], str, tuple[Edge, ...], tuple[str, ...]]
+        ] = [(0.0, (), start.id, (), (start.id,))]
+        best: dict[str, tuple[float, tuple[str, ...]]] = {start.id: (0.0, ())}
         expanded = 0
         while frontier:
             _check_active_deadline_at(expanded)
@@ -1925,13 +1891,13 @@ class ScenicRoutePlanner:
         fastest_duration_minutes: float,
         duration_cap_minutes: float,
         policy: RoutingPolicy,
-    ) -> Tuple[Optional[List[Edge]], object]:
+    ) -> tuple[list[Edge] | None, object]:
         """Enumerate every feasible simple path on a bounded oracle graph."""
-        best_edges: Optional[List[Edge]] = None
+        best_edges: list[Edge] | None = None
         best_evaluation = None
         visited = {start.id}
 
-        def visit(node_id: str, path: Tuple[Edge, ...], duration: float) -> None:
+        def visit(node_id: str, path: tuple[Edge, ...], duration: float) -> None:
             nonlocal best_edges, best_evaluation
             _check_active_deadline()
             if node_id == goal.id:
@@ -1943,9 +1909,8 @@ class ScenicRoutePlanner:
                     policy=policy,
                     check_cancelled=_check_active_deadline,
                 )
-                if (
-                    best_evaluation is None
-                    or is_better_path(evaluation, best_evaluation)
+                if best_evaluation is None or is_better_path(
+                    evaluation, best_evaluation
                 ):
                     best_evaluation = evaluation
                     best_edges = list(path)
@@ -1967,9 +1932,7 @@ class ScenicRoutePlanner:
                     raise ValueError(
                         "cumulative duration must be finite and non-negative"
                     )
-                if not self._duration_within_cap(
-                    next_duration, duration_cap_minutes
-                ):
+                if not self._duration_within_cap(next_duration, duration_cap_minutes):
                     continue
                 visited.add(neighbor_id)
                 visit(neighbor_id, path + (edge,), next_duration)
@@ -1983,13 +1946,13 @@ class ScenicRoutePlanner:
         goal: Node,
         avoid_highways: bool,
         duration_cap: float,
-        deadline: Optional[float] = None,
-    ) -> Dict[str, float]:
+        deadline: float | None = None,
+    ) -> dict[str, float]:
         def expired() -> bool:
             _check_active_deadline()
             return deadline is not None and self._monotonic() >= deadline
 
-        def zero_bounds() -> Dict[str, float]:
+        def zero_bounds() -> dict[str, float]:
             return _ZeroBounds()
 
         fastest = ScenicRoutePlanner._make_fastest_cost_function(self)
@@ -2003,7 +1966,7 @@ class ScenicRoutePlanner:
             isinstance(graph, EndpointRoadGraph)
             and len(graph.base_graph.edges) > self._LARGE_GRAPH_EDGE_THRESHOLD
         ):
-            target_pairs: List[Tuple[str, float]] = []
+            target_pairs: list[tuple[str, float]] = []
             if str(goal.id) in graph.base_graph.nodes:
                 target_pairs.append((str(goal.id), 0.0))
             request = getattr(graph, "_route_access_request", None)
@@ -2044,8 +2007,8 @@ class ScenicRoutePlanner:
         if weights is None:
             return zero_bounds()
         goal_id = str(goal.id)
-        bounds: Dict[str, float] = {goal_id: 0.0}
-        queue: List[Tuple[float, str]] = [(0.0, goal_id)]
+        bounds: dict[str, float] = {goal_id: 0.0}
+        queue: list[tuple[float, str]] = [(0.0, goal_id)]
         while queue:
             if expired():
                 return zero_bounds()
@@ -2057,53 +2020,35 @@ class ScenicRoutePlanner:
                 row_start = int(topology.reverse_indptr[base_node_index])
                 row_end = int(topology.reverse_indptr[base_node_index + 1])
                 for reverse_position in range(row_start, row_end):
-                    predecessor_index = int(
-                        topology.reverse_indices[reverse_position]
-                    )
+                    predecessor_index = int(topology.reverse_indices[reverse_position])
                     position = int(topology.reverse_positions[reverse_position])
-                    edge_duration = float(
-                        topology.travel_time_minutes[position]
-                    )
+                    edge_duration = float(topology.travel_time_minutes[position])
                     if not math.isfinite(float(weights[position])):
                         continue
                     predecessor = str(topology.node_ids[predecessor_index])
                     next_distance = distance + edge_duration
-                    if (
-                        not math.isfinite(next_distance)
-                        or not self._duration_within_cap(
-                            next_distance, duration_cap
-                        )
-                    ):
+                    if not math.isfinite(
+                        next_distance
+                    ) or not self._duration_within_cap(next_distance, duration_cap):
                         continue
-                    if next_distance < bounds.get(
-                        predecessor, float("inf")
-                    ):
+                    if next_distance < bounds.get(predecessor, float("inf")):
                         bounds[predecessor] = next_distance
                         heapq.heappush(queue, (next_distance, predecessor))
             if isinstance(graph, EndpointRoadGraph):
                 for edge_id, reverse in graph.iter_local_predecessors(node_id):
                     edge = graph.edges[edge_id]
-                    if avoid_highways and is_highway_road_type(
-                        edge.road_type
-                    ):
+                    if avoid_highways and is_highway_road_type(edge.road_type):
                         continue
                     edge_duration = self._edge_duration_minutes(edge)
                     predecessor = str(
-                        edge.end_node_id
-                        if reverse
-                        else edge.start_node_id
+                        edge.end_node_id if reverse else edge.start_node_id
                     )
                     next_distance = distance + edge_duration
-                    if (
-                        not math.isfinite(next_distance)
-                        or not self._duration_within_cap(
-                            next_distance, duration_cap
-                        )
-                    ):
+                    if not math.isfinite(
+                        next_distance
+                    ) or not self._duration_within_cap(next_distance, duration_cap):
                         continue
-                    if next_distance < bounds.get(
-                        predecessor, float("inf")
-                    ):
+                    if next_distance < bounds.get(predecessor, float("inf")):
                         bounds[predecessor] = next_distance
                         heapq.heappush(queue, (next_distance, predecessor))
         if (
@@ -2132,24 +2077,15 @@ class ScenicRoutePlanner:
             return False
         if first.cumulative_distance_km > second.cumulative_distance_km:
             return False
-        if (
-            first.cumulative_highway_duration
-            > second.cumulative_highway_duration
-        ):
+        if first.cumulative_highway_duration > second.cumulative_highway_duration:
             return False
-        if (
-            first.normalized_scenic_exposure
-            < second.normalized_scenic_exposure
-        ):
+        if first.normalized_scenic_exposure < second.normalized_scenic_exposure:
             return False
         metrics_strict = (
-            first.cumulative_duration_minutes
-            < second.cumulative_duration_minutes
+            first.cumulative_duration_minutes < second.cumulative_duration_minutes
             or first.cumulative_distance_km < second.cumulative_distance_km
-            or first.normalized_scenic_exposure
-            > second.normalized_scenic_exposure
-            or first.cumulative_highway_duration
-            < second.cumulative_highway_duration
+            or first.normalized_scenic_exposure > second.normalized_scenic_exposure
+            or first.cumulative_highway_duration < second.cumulative_highway_duration
             or first.visited_nodes != second.visited_nodes
         )
         return metrics_strict and first.edge_sequence <= second.edge_sequence
@@ -2158,9 +2094,7 @@ class ScenicRoutePlanner:
     def _frontier_heap_key(
         label: _FrontierLabel,
         upper_bound: float,
-    ) -> tuple[
-        float, float, float, float, float, Tuple[str, ...], int
-    ]:
+    ) -> tuple[float, float, float, float, float, tuple[str, ...], int]:
         prefix_density = (
             label.normalized_scenic_exposure / label.cumulative_distance_km
             if label.cumulative_distance_km > 0.0
@@ -2181,12 +2115,12 @@ class ScenicRoutePlanner:
         start: Node,
         goal: Node,
         avoid_highways: bool,
-        deadline: Optional[float],
-        duration_cap_minutes: Optional[float],
-        reverse_bounds: Optional[Dict[str, float]],
-        max_distance_per_minute: Optional[float],
+        deadline: float | None,
+        duration_cap_minutes: float | None,
+        reverse_bounds: dict[str, float] | None,
+        max_distance_per_minute: float | None,
         zero_duration_distance: float,
-    ) -> List[List[Edge]]:
+    ) -> list[list[Edge]]:
         """Find a few scenic feasible paths with a bounded label beam."""
         if duration_cap_minutes is None or reverse_bounds is None:
             return []
@@ -2194,10 +2128,11 @@ class ScenicRoutePlanner:
         def expired() -> bool:
             _check_active_deadline()
             return deadline is not None and self._monotonic() >= deadline
+
         beam_width = 256
         per_root_limit = 16
         max_expanded = 16384
-        labels: Dict[int, _FrontierLabel] = {
+        labels: dict[int, _FrontierLabel] = {
             0: _FrontierLabel(
                 0,
                 start.id,
@@ -2212,9 +2147,9 @@ class ScenicRoutePlanner:
             )
         }
         beam_ids = [0]
-        goal_ids: List[int] = []
+        goal_ids: list[int] = []
         next_label_id = 1
-        sorted_edges_cache: Dict[str, List[Edge]] = {}
+        sorted_edges_cache: dict[str, list[Edge]] = {}
         expanded = 0
         maximum_suffix_rate = (
             max_distance_per_minute
@@ -2224,30 +2159,25 @@ class ScenicRoutePlanner:
             else 0.0
         )
 
-        def rank(label: _FrontierLabel) -> tuple[float, float, float, float, Tuple[str, ...]]:
+        def rank(
+            label: _FrontierLabel,
+        ) -> tuple[float, float, float, float, tuple[str, ...]]:
             remaining_budget = max(
                 0.0,
                 duration_cap_minutes - label.cumulative_duration_minutes,
             )
             maximum_suffix_distance = (
-                zero_duration_distance
-                + maximum_suffix_rate * remaining_budget
+                zero_duration_distance + maximum_suffix_rate * remaining_budget
             )
-            denominator = (
-                label.cumulative_distance_km + maximum_suffix_distance
-            )
+            denominator = label.cumulative_distance_km + maximum_suffix_distance
             upper = (
-                (
-                    label.normalized_scenic_exposure
-                    + maximum_suffix_distance
-                )
+                (label.normalized_scenic_exposure + maximum_suffix_distance)
                 / denominator
                 if denominator > 0.0
                 else 0.0
             )
             partial = (
-                label.normalized_scenic_exposure
-                / label.cumulative_distance_km
+                label.normalized_scenic_exposure / label.cumulative_distance_km
                 if label.cumulative_distance_km > 0.0
                 else 0.0
             )
@@ -2262,7 +2192,7 @@ class ScenicRoutePlanner:
         while beam_ids and expanded < max_expanded:
             if expired():
                 break
-            next_ids: List[int] = []
+            next_ids: list[int] = []
             for label_id in beam_ids:
                 label = labels[label_id]
                 if label.node_id == goal.id:
@@ -2284,10 +2214,7 @@ class ScenicRoutePlanner:
                 for edge in edges:
                     if expired():
                         break
-                    if (
-                        avoid_highways
-                        and is_highway_road_type(edge.road_type)
-                    ):
+                    if avoid_highways and is_highway_road_type(edge.road_type):
                         continue
                     neighbor = str(edge.end_node_id)
                     if neighbor in label.visited_nodes:
@@ -2297,9 +2224,7 @@ class ScenicRoutePlanner:
                     )
                     edge_duration = self._edge_duration_minutes(edge)
                     next_distance = label.cumulative_distance_km + distance
-                    next_duration = (
-                        label.cumulative_duration_minutes + edge_duration
-                    )
+                    next_duration = label.cumulative_duration_minutes + edge_duration
                     if not math.isfinite(next_distance) or not math.isfinite(
                         next_duration
                     ):
@@ -2310,9 +2235,7 @@ class ScenicRoutePlanner:
                         duration_cap_minutes,
                     ):
                         continue
-                    edge_token = str(
-                        getattr(edge, "traversal_id", "") or edge.id
-                    )
+                    edge_token = str(getattr(edge, "traversal_id", "") or edge.id)
                     candidate = _FrontierLabel(
                         next_label_id,
                         neighbor,
@@ -2324,9 +2247,7 @@ class ScenicRoutePlanner:
                         edge,
                         label.visited_nodes | frozenset((neighbor,)),
                         label.edge_sequence + (edge_token,),
-                        root_traversal_id=(
-                            label.root_traversal_id or edge_token
-                        ),
+                        root_traversal_id=(label.root_traversal_id or edge_token),
                     )
                     labels[next_label_id] = candidate
                     next_ids.append(next_label_id)
@@ -2335,11 +2256,9 @@ class ScenicRoutePlanner:
                     break
             if not next_ids:
                 break
-            ranked_ids = sorted(
-                next_ids, key=lambda label_id: rank(labels[label_id])
-            )
-            beam_ids: List[int] = []
-            root_counts: Dict[str, int] = {}
+            ranked_ids = sorted(next_ids, key=lambda label_id: rank(labels[label_id]))
+            beam_ids: list[int] = []
+            root_counts: dict[str, int] = {}
             selected_ids: set[int] = set()
             for candidate_id in ranked_ids:
                 root = labels[candidate_id].root_traversal_id
@@ -2372,15 +2291,14 @@ class ScenicRoutePlanner:
                     if len(beam_ids) >= beam_width:
                         break
 
-        paths: List[List[Edge]] = []
-        seen: set[Tuple[str, ...]] = set()
+        paths: list[list[Edge]] = []
+        seen: set[tuple[str, ...]] = set()
         for label_id in sorted(goal_ids, key=lambda item: rank(labels[item])):
             path = self._frontier_path(labels, label_id)
             if not self._simple_edge_path(path):
                 continue
             identity = tuple(
-                str(getattr(edge, "traversal_id", "") or edge.id)
-                for edge in path
+                str(getattr(edge, "traversal_id", "") or edge.id) for edge in path
             )
             if identity not in seen:
                 seen.add(identity)
@@ -2400,8 +2318,8 @@ class ScenicRoutePlanner:
         duration_scale: float,
         minimum_duration_minutes: float,
         duration_cap_minutes: float,
-        deadline: Optional[float],
-    ) -> List[List[Edge]]:
+        deadline: float | None,
+    ) -> list[list[Edge]]:
         """Generate cap-aware alternatives by progressively penalizing overlap.
 
         Each scalar Dijkstra is only a candidate generator. Returned paths are
@@ -2430,21 +2348,16 @@ class ScenicRoutePlanner:
             if math.isfinite(duration_scale) and duration_scale >= 0.0
             else 0.0
         )
-        coefficient = (
-            scale / self._CORRIDOR_DURATION_COEFFICIENT_DIVISOR
-        )
+        coefficient = scale / self._CORRIDOR_DURATION_COEFFICIENT_DIVISOR
         with np.errstate(over="ignore", invalid="ignore"):
-            raw_weights = (
-                scenic_disutility
-                + coefficient * topology.travel_time_minutes
-            )
+            raw_weights = scenic_disutility + coefficient * topology.travel_time_minutes
         weights = np.where(
             valid & np.isfinite(raw_weights) & (raw_weights >= 0.0),
             raw_weights,
             np.inf,
         ).astype(np.float64, copy=True)
-        paths: List[List[Edge]] = []
-        seen: set[Tuple[str, ...]] = set()
+        paths: list[list[Edge]] = []
+        seen: set[tuple[str, ...]] = set()
 
         for _ in range(self._CORRIDOR_WARM_START_ITERATIONS):
             if expired():
@@ -2465,8 +2378,7 @@ class ScenicRoutePlanner:
                 duration_cap_minutes,
             ):
                 identity = tuple(
-                    str(getattr(edge, "traversal_id", "") or edge.id)
-                    for edge in path
+                    str(getattr(edge, "traversal_id", "") or edge.id) for edge in path
                 )
                 if identity not in seen:
                     seen.add(identity)
@@ -2477,23 +2389,20 @@ class ScenicRoutePlanner:
                 topology.distance_km[positions],
                 1e-6,
             )
-            weights[positions] += (
-                self._CORRIDOR_OVERLAP_PENALTY * penalty_distances
-            )
+            weights[positions] += self._CORRIDOR_OVERLAP_PENALTY * penalty_distances
         return paths
-
 
     def _frontier_warm_start_paths(
         self,
         start: Node,
         goal: Node,
         avoid_highways: bool,
-        deadline: Optional[float] = None,
-        duration_cap_minutes: Optional[float] = None,
-        reverse_bounds: Optional[Dict[str, float]] = None,
-        max_distance_per_minute: Optional[float] = None,
+        deadline: float | None = None,
+        duration_cap_minutes: float | None = None,
+        reverse_bounds: dict[str, float] | None = None,
+        max_distance_per_minute: float | None = None,
         zero_duration_distance: float = 0.0,
-    ) -> List[List[Edge]]:
+    ) -> list[list[Edge]]:
         """Return feasible-quality incumbents without limiting the frontier.
 
         These scalar paths only warm-start branch-and-bound. They never remove
@@ -2508,8 +2417,7 @@ class ScenicRoutePlanner:
             return []
         if (
             isinstance(self.graph, EndpointRoadGraph)
-            and len(self.graph.base_graph.nodes)
-            > self._COMPILED_SCENIC_MIN_NODES
+            and len(self.graph.base_graph.nodes) > self._COMPILED_SCENIC_MIN_NODES
         ):
             # Production-sized endpoint overlays use lazy target-bounded
             # routing; constructing a warm-start CSR would defeat that path.
@@ -2540,15 +2448,14 @@ class ScenicRoutePlanner:
             scale = float(np.median(ratios[np.isfinite(ratios)]))
         else:
             scale = 0.0
-        paths: List[List[Edge]] = []
-        seen: set[Tuple[str, ...]] = set()
+        paths: list[list[Edge]] = []
+        seen: set[tuple[str, ...]] = set()
 
-        def add_path(path: Optional[List[Edge]]) -> None:
+        def add_path(path: list[Edge] | None) -> None:
             if path is None or not self._simple_edge_path(path):
                 return
             identity = tuple(
-                str(getattr(edge, "traversal_id", "") or edge.id)
-                for edge in path
+                str(getattr(edge, "traversal_id", "") or edge.id) for edge in path
             )
             if identity not in seen:
                 seen.add(identity)
@@ -2593,12 +2500,11 @@ class ScenicRoutePlanner:
             ):
                 add_path(path)
         if duration_cap_minutes is not None and paths:
-            stats_cache: Dict[Tuple[str, ...], tuple[float, float, float]] = {}
+            stats_cache: dict[tuple[str, ...], tuple[float, float, float]] = {}
 
-            def path_stats(path: List[Edge]) -> tuple[float, float, float]:
+            def path_stats(path: list[Edge]) -> tuple[float, float, float]:
                 identity = tuple(
-                    str(getattr(edge, "traversal_id", "") or edge.id)
-                    for edge in path
+                    str(getattr(edge, "traversal_id", "") or edge.id) for edge in path
                 )
                 cached = stats_cache.get(identity)
                 if cached is not None:
@@ -2615,22 +2521,19 @@ class ScenicRoutePlanner:
                     distance += edge_distance
                     duration += edge_duration
                     exposure += (
-                        edge_distance
-                        * clamp_scenic_score(edge.scenic_score)
-                        / 10.0
+                        edge_distance * clamp_scenic_score(edge.scenic_score) / 10.0
                     )
                 result = (distance, duration, exposure)
                 stats_cache[identity] = result
                 return result
 
-            pair_candidates: List[tuple[float, List[Edge]]] = []
+            pair_candidates: list[tuple[float, list[Edge]]] = []
             pair_budget = 20_000
             for base_path in sorted(
                 paths,
                 key=lambda candidate: (
                     -(
-                        path_stats(candidate)[2]
-                        / path_stats(candidate)[0]
+                        path_stats(candidate)[2] / path_stats(candidate)[0]
                         if path_stats(candidate)[0] > 0.0
                         else 0.0
                     ),
@@ -2640,23 +2543,17 @@ class ScenicRoutePlanner:
                     ),
                 ),
             )[:4]:
-                base_distance, base_duration, base_exposure = path_stats(
-                    base_path
-                )
+                base_distance, base_duration, base_exposure = path_stats(base_path)
                 base_score = (
-                    base_exposure / base_distance
-                    if base_distance > 0.0
-                    else 0.0
+                    base_exposure / base_distance if base_distance > 0.0 else 0.0
                 )
                 if base_duration > duration_cap_minutes + 1e-12:
                     continue
                 indexed_edges = list(enumerate(base_path[:64]))
-                edge_metrics: Dict[str, tuple[float, float, float]] = {}
+                edge_metrics: dict[str, tuple[float, float, float]] = {}
 
                 def metric(edge: Edge) -> tuple[float, float, float]:
-                    identity = str(
-                        getattr(edge, "traversal_id", "") or edge.id
-                    )
+                    identity = str(getattr(edge, "traversal_id", "") or edge.id)
                     cached = edge_metrics.get(identity)
                     if cached is not None:
                         return cached
@@ -2671,19 +2568,14 @@ class ScenicRoutePlanner:
                     edge_metrics[identity] = result
                     return result
 
-                alternatives: List[List[Edge]] = []
+                alternatives: list[list[Edge]] = []
                 for _, edge in indexed_edges:
-                    current_identity = str(
-                        getattr(edge, "traversal_id", "") or edge.id
-                    )
+                    current_identity = str(getattr(edge, "traversal_id", "") or edge.id)
                     alternatives.append(
                         [
                             alternative
-                            for alternative in self._iter_edges(
-                                edge.start_node_id
-                            )
-                            if str(alternative.end_node_id)
-                            == str(edge.end_node_id)
+                            for alternative in self._iter_edges(edge.start_node_id)
+                            if str(alternative.end_node_id) == str(edge.end_node_id)
                             and str(
                                 getattr(alternative, "traversal_id", "")
                                 or alternative.id
@@ -2719,9 +2611,27 @@ class ScenicRoutePlanner:
                                 )
                                 old_left = metric(left_edge)
                                 old_right = metric(indexed_edges[right_index][1])
-                                distance = base_distance + left_distance + right_distance - old_left[0] - old_right[0]
-                                duration = base_duration + left_duration + right_duration - old_left[1] - old_right[1]
-                                exposure = base_exposure + left_exposure + right_exposure - old_left[2] - old_right[2]
+                                distance = (
+                                    base_distance
+                                    + left_distance
+                                    + right_distance
+                                    - old_left[0]
+                                    - old_right[0]
+                                )
+                                duration = (
+                                    base_duration
+                                    + left_duration
+                                    + right_duration
+                                    - old_left[1]
+                                    - old_right[1]
+                                )
+                                exposure = (
+                                    base_exposure
+                                    + left_exposure
+                                    + right_exposure
+                                    - old_left[2]
+                                    - old_right[2]
+                                )
                                 if (
                                     duration > duration_cap_minutes + 1e-12
                                     or distance <= 0.0
@@ -2740,7 +2650,10 @@ class ScenicRoutePlanner:
                                     key=lambda item: (
                                         -item[0],
                                         tuple(
-                                            str(getattr(edge, "traversal_id", "") or edge.id)
+                                            str(
+                                                getattr(edge, "traversal_id", "")
+                                                or edge.id
+                                            )
                                             for edge in item[1]
                                         ),
                                     )
@@ -2767,12 +2680,12 @@ class ScenicRoutePlanner:
 
     def _frontier_local_detour_paths(
         self,
-        base_paths: List[List[Edge]],
+        base_paths: list[list[Edge]],
         *,
         avoid_highways: bool,
         duration_cap_minutes: float,
         budget: int = 20_000,
-    ) -> List[List[Edge]]:
+    ) -> list[list[Edge]]:
         if budget <= 0 or not math.isfinite(duration_cap_minutes):
             return []
 
@@ -2780,20 +2693,16 @@ class ScenicRoutePlanner:
             return str(getattr(edge, "traversal_id", "") or edge.id)
 
         def edge_stats(edge: Edge) -> tuple[float, float, float]:
-            distance = self._validated_nonnegative(
-                edge.distance_km, "edge distance_km"
-            )
+            distance = self._validated_nonnegative(edge.distance_km, "edge distance_km")
             duration = self._edge_duration_minutes(edge)
-            exposure = (
-                distance * clamp_scenic_score(edge.scenic_score) / 10.0
-            )
+            exposure = distance * clamp_scenic_score(edge.scenic_score) / 10.0
             if not all(
                 math.isfinite(value) for value in (distance, duration, exposure)
             ):
                 raise ValueError("local detour edge metrics must be finite")
             return distance, duration, exposure
 
-        def path_stats(path: List[Edge]) -> tuple[float, float, float]:
+        def path_stats(path: list[Edge]) -> tuple[float, float, float]:
             distance = 0.0
             duration = 0.0
             exposure = 0.0
@@ -2808,12 +2717,12 @@ class ScenicRoutePlanner:
                 raise ValueError("local detour path metrics must be finite")
             return distance, duration, exposure
 
-        ranked_bases: List[
+        ranked_bases: list[
             tuple[
                 float,
                 float,
-                Tuple[str, ...],
-                List[Edge],
+                tuple[str, ...],
+                list[Edge],
                 float,
                 float,
             ]
@@ -2836,8 +2745,8 @@ class ScenicRoutePlanner:
             )
         ranked_bases.sort(key=lambda item: (-item[0], item[1], item[2]))
 
-        def sorted_outgoing(node_id: str) -> List[Edge]:
-            valid_edges: List[tuple[Edge, float, float]] = []
+        def sorted_outgoing(node_id: str) -> list[Edge]:
+            valid_edges: list[tuple[Edge, float, float]] = []
             for edge in self._iter_edges(node_id):
                 try:
                     _, edge_duration, edge_score = (
@@ -2863,10 +2772,8 @@ class ScenicRoutePlanner:
             return [edge for edge, _, _ in valid_edges]
 
         examined = 0
-        retained: List[
-            tuple[float, float, Tuple[str, ...], List[Edge]]
-        ] = []
-        retained_identities: set[Tuple[str, ...]] = set()
+        retained: list[tuple[float, float, tuple[str, ...], list[Edge]]] = []
+        retained_identities: set[tuple[str, ...]] = set()
 
         for (
             base_score,
@@ -2878,9 +2785,7 @@ class ScenicRoutePlanner:
         ) in ranked_bases[:4]:
             if examined >= budget:
                 break
-            base_node_ids = {
-                str(edge.start_node_id) for edge in base_path
-            }
+            base_node_ids = {str(edge.start_node_id) for edge in base_path}
             if base_path:
                 base_node_ids.add(str(base_path[-1].end_node_id))
             for edge_index, edge in enumerate(base_path[:64]):
@@ -2892,20 +2797,18 @@ class ScenicRoutePlanner:
                     start_node_id,
                     end_node_id,
                 }
-                replacements: List[List[Edge]] = []
+                replacements: list[list[Edge]] = []
 
                 def collect(
                     node_id: str,
-                    replacement: List[Edge],
+                    replacement: list[Edge],
                     visited_nodes: set[str],
                 ) -> None:
                     nonlocal examined
                     depth = len(replacement)
                     if node_id == end_node_id:
                         if depth in (2, 3):
-                            replacement_nodes = [
-                                start_node_id
-                            ] + [
+                            replacement_nodes = [start_node_id] + [
                                 str(item.end_node_id) for item in replacement
                             ]
                             if not any(
@@ -2951,28 +2854,15 @@ class ScenicRoutePlanner:
                         ) = path_stats(replacement)
                     except (TypeError, ValueError, OverflowError):
                         continue
-                    distance = (
-                        base_distance
-                        - replaced_distance
-                        + replacement_distance
-                    )
-                    duration = (
-                        base_duration
-                        - replaced_duration
-                        + replacement_duration
-                    )
-                    exposure = (
-                        base_exposure
-                        - replaced_exposure
-                        + replacement_exposure
-                    )
+                    distance = base_distance - replaced_distance + replacement_distance
+                    duration = base_duration - replaced_duration + replacement_duration
+                    exposure = base_exposure - replaced_exposure + replacement_exposure
                     if (
                         not all(
                             math.isfinite(value)
                             for value in (distance, duration, exposure)
                         )
-                        or
-                        distance <= 0.0
+                        or distance <= 0.0
                         or duration > duration_cap_minutes + 1e-12
                     ):
                         continue
@@ -2986,28 +2876,20 @@ class ScenicRoutePlanner:
                     )
                     if not self._simple_edge_path(candidate):
                         continue
-                    identity = tuple(
-                        traversal_token(item) for item in candidate
-                    )
+                    identity = tuple(traversal_token(item) for item in candidate)
                     if identity in retained_identities:
                         continue
                     retained_identities.add(identity)
                     retained.append((score, duration, identity, candidate))
-                    retained.sort(
-                        key=lambda item: (-item[0], item[1], item[2])
-                    )
+                    retained.sort(key=lambda item: (-item[0], item[1], item[2]))
                     del retained[32:]
-                    retained_identities = {
-                        item[2] for item in retained
-                    }
+                    retained_identities = {item[2] for item in retained}
 
         return [item[3] for item in retained]
 
     @staticmethod
-    def _frontier_path(
-        labels: Dict[int, _FrontierLabel], label_id: int
-    ) -> List[Edge]:
-        path: List[Edge] = []
+    def _frontier_path(labels: dict[int, _FrontierLabel], label_id: int) -> list[Edge]:
+        path: list[Edge] = []
         current = labels[label_id]
         while current.incoming_edge is not None:
             path.append(current.incoming_edge)
@@ -3027,10 +2909,10 @@ class ScenicRoutePlanner:
         fastest_duration_minutes: float,
         duration_cap_minutes: float,
         policy: RoutingPolicy,
-        fastest_edges: List[Edge],
+        fastest_edges: list[Edge],
         fastest_evaluation: object,
-        started_at: Optional[float] = None,
-    ) -> Tuple[List[Edge], object, bool, float, Dict[str, object]]:
+        started_at: float | None = None,
+    ) -> tuple[list[Edge], object, bool, float, dict[str, object]]:
         del started_at
         _check_active_deadline()
         try:
@@ -3043,10 +2925,8 @@ class ScenicRoutePlanner:
             goal, policy.strict_highways, duration_cap_minutes, deadline=None
         )
         if self.graph._heuristic_cache_stamp() != search_stamp:
-            raise RuntimeError(
-                "road graph changed during frontier-bound construction"
-            )
-        labels: Dict[int, _FrontierLabel] = {
+            raise RuntimeError("road graph changed during frontier-bound construction")
+        labels: dict[int, _FrontierLabel] = {
             0: _FrontierLabel(
                 0,
                 start.id,
@@ -3061,23 +2941,22 @@ class ScenicRoutePlanner:
             )
         }
         active: set[int] = {0}
-        labels_at_node: Dict[str, set[int]] = {start.id: {0}}
-        frontier: List[
-            Tuple[float, float, float, float, float, Tuple[str, ...], int]
+        labels_at_node: dict[str, set[int]] = {start.id: {0}}
+        frontier: list[
+            tuple[float, float, float, float, float, tuple[str, ...], int]
         ] = []
         labels_generated = 1
         labels_expanded = 0
         labels_pruned = 0
         max_frontier_size = 0
 
-        max_distance_per_minute: Optional[float] = None
+        max_distance_per_minute: float | None = None
         zero_duration_distance = 0.0
         topology = (
             None
             if (
                 isinstance(self.graph, EndpointRoadGraph)
-                and len(self.graph.base_graph.nodes)
-                > self._COMPILED_SCENIC_MIN_NODES
+                and len(self.graph.base_graph.nodes) > self._COMPILED_SCENIC_MIN_NODES
             )
             else self._csr_topology()
         )
@@ -3136,19 +3015,13 @@ class ScenicRoutePlanner:
                     duration_cap_minutes - label.cumulative_duration_minutes,
                 )
                 maximum_suffix_distance = (
-                    zero_duration_distance
-                    + max_distance_per_minute * remaining_budget
+                    zero_duration_distance + max_distance_per_minute * remaining_budget
                 )
-                denominator = (
-                    label.cumulative_distance_km + maximum_suffix_distance
-                )
+                denominator = label.cumulative_distance_km + maximum_suffix_distance
                 if denominator > 0.0:
                     scenic_ub = min(
                         1.0,
-                        (
-                            label.normalized_scenic_exposure
-                            + maximum_suffix_distance
-                        )
+                        (label.normalized_scenic_exposure + maximum_suffix_distance)
                         / denominator,
                     )
             if policy.scenic_priority:
@@ -3208,9 +3081,7 @@ class ScenicRoutePlanner:
 
         while frontier:
             if epoch_changed():
-                raise RuntimeError(
-                    "road graph changed during frontier search"
-                )
+                raise RuntimeError("road graph changed during frontier search")
             if deadline_reached():
                 timed_out = True
                 break
@@ -3223,9 +3094,7 @@ class ScenicRoutePlanner:
                 active.remove(label_id)
                 labels_pruned += 1
                 continue
-            incumbent_objective = float(
-                getattr(incumbent_evaluation, "objective")
-            )
+            incumbent_objective = float(getattr(incumbent_evaluation, "objective"))
             if label_ub < incumbent_objective - 1e-12:
                 active.remove(label_id)
                 labels_pruned += 1
@@ -3254,9 +3123,7 @@ class ScenicRoutePlanner:
                 ),
             ):
                 if epoch_changed():
-                    raise RuntimeError(
-                        "road graph changed during frontier search"
-                    )
+                    raise RuntimeError("road graph changed during frontier search")
                 if deadline_reached():
                     timed_out = True
                     break
@@ -3271,9 +3138,7 @@ class ScenicRoutePlanner:
                 edge_duration = self._edge_duration_minutes(edge)
                 next_distance = label.cumulative_distance_km + distance
                 next_duration = label.cumulative_duration_minutes + edge_duration
-                if not math.isfinite(next_distance) or not math.isfinite(
-                    next_duration
-                ):
+                if not math.isfinite(next_distance) or not math.isfinite(next_duration):
                     raise ValueError(
                         "cumulative traversed resource must be finite and non-negative"
                     )
@@ -3290,17 +3155,13 @@ class ScenicRoutePlanner:
                         "cumulative scenic exposure must be finite and non-negative"
                     )
                 highway_duration = label.cumulative_highway_duration + (
-                    edge_duration
-                    if is_highway_road_type(edge.road_type)
-                    else 0.0
+                    edge_duration if is_highway_road_type(edge.road_type) else 0.0
                 )
                 if not math.isfinite(highway_duration):
                     raise ValueError(
                         "cumulative highway duration must be finite and non-negative"
                     )
-                edge_token = str(
-                    getattr(edge, "traversal_id", "") or edge.id
-                )
+                edge_token = str(getattr(edge, "traversal_id", "") or edge.id)
                 candidate = _FrontierLabel(
                     next_label_id,
                     neighbor,
@@ -3312,16 +3173,12 @@ class ScenicRoutePlanner:
                     label.visited_nodes | frozenset((neighbor,)),
                     label.edge_sequence + (edge_token,),
                     cumulative_highway_duration=highway_duration,
-                    root_traversal_id=(
-                        label.root_traversal_id or edge_token
-                    ),
+                    root_traversal_id=(label.root_traversal_id or edge_token),
                 )
                 existing_ids = labels_at_node.get(neighbor, set())
                 if any(
                     existing_id in active
-                    and self._frontier_label_dominates(
-                        labels[existing_id], candidate
-                    )
+                    and self._frontier_label_dominates(labels[existing_id], candidate)
                     for existing_id in existing_ids
                 ):
                     labels_generated += 1
@@ -3331,9 +3188,7 @@ class ScenicRoutePlanner:
                     existing_id
                     for existing_id in existing_ids
                     if existing_id in active
-                    and self._frontier_label_dominates(
-                        candidate, labels[existing_id]
-                    )
+                    and self._frontier_label_dominates(candidate, labels[existing_id])
                 ]
                 labels_pruned += len(dominated_ids)
                 for dominated_id in dominated_ids:
@@ -3355,18 +3210,14 @@ class ScenicRoutePlanner:
                 break
 
         if timed_out:
-            certified_upper_bound = float(
-                getattr(incumbent_evaluation, "objective")
-            )
+            certified_upper_bound = float(getattr(incumbent_evaluation, "objective"))
             for live_id in sorted(active):
                 certified_upper_bound = max(
                     certified_upper_bound, upper_bound(labels[live_id])
                 )
             exact = False
         else:
-            certified_upper_bound = float(
-                getattr(incumbent_evaluation, "objective")
-            )
+            certified_upper_bound = float(getattr(incumbent_evaluation, "objective"))
             exact = True
         certified_upper_bound = max(
             float(getattr(incumbent_evaluation, "objective")),
@@ -3406,8 +3257,8 @@ class ScenicRoutePlanner:
 
     def _endpoint_graph(
         self,
-        start: Tuple[float, float],
-        end: Tuple[float, float],
+        start: tuple[float, float],
+        end: tuple[float, float],
         *,
         avoid_highways: bool = False,
     ) -> RoadGraph:
@@ -3416,9 +3267,7 @@ class ScenicRoutePlanner:
         if base is None:
             raise RuntimeError("Road graph not loaded")
         _check_active_deadline()
-        excluded_road_types = (
-            HIGHWAY_ROAD_TYPES if avoid_highways else frozenset()
-        )
+        excluded_road_types = HIGHWAY_ROAD_TYPES if avoid_highways else frozenset()
         try:
             start_projections, _ = base.find_nearest_edge_positions_with_distance(
                 *start,
@@ -3447,9 +3296,7 @@ class ScenicRoutePlanner:
 
         epsilon = 1e-12
 
-        def endpoint_node_id(
-            projections: List[EdgeProjection], virtual_id: str
-        ) -> str:
+        def endpoint_node_id(projections: list[EdgeProjection], virtual_id: str) -> str:
             """Collapse an endpoint only when every tied projection agrees."""
             boundary_node_ids: set[str] = set()
             for projection in projections:
@@ -3466,19 +3313,15 @@ class ScenicRoutePlanner:
 
         start_projection = start_projections[0]
         end_projection = end_projections[0]
-        start_id = endpoint_node_id(
-            start_projections, "__route_request_start__"
-        )
+        start_id = endpoint_node_id(start_projections, "__route_request_start__")
         end_id = endpoint_node_id(end_projections, "__route_request_end__")
-        while start_id in overlay.nodes and start_id.startswith("__route_request_start__"):
+        while start_id in overlay.nodes and start_id.startswith(
+            "__route_request_start__"
+        ):
             start_id += "_"
         while (
-            end_id in overlay.nodes
-            and end_id.startswith("__route_request_end__")
-        ) or (
-            end_id == start_id
-            and end_id.startswith("__route_request_end__")
-        ):
+            end_id in overlay.nodes and end_id.startswith("__route_request_end__")
+        ) or (end_id == start_id and end_id.startswith("__route_request_end__")):
             end_id += "_"
         if start_id not in overlay.nodes:
             overlay.add_node(
@@ -3506,8 +3349,8 @@ class ScenicRoutePlanner:
             to_node: str,
             fraction: float,
             *,
-            start_coordinate: Tuple[float, float] | None = None,
-            end_coordinate: Tuple[float, float] | None = None,
+            start_coordinate: tuple[float, float] | None = None,
+            end_coordinate: tuple[float, float] | None = None,
         ) -> Edge:
             fraction = min(1.0, max(0.0, float(fraction)))
             value = Edge(
@@ -3522,9 +3365,7 @@ class ScenicRoutePlanner:
                 one_way=True,
             )
             value.canonical_edge_id = str(edge.id)
-            value.direction = (
-                "reverse" if ":reverse" in edge_id else "forward"
-            )
+            value.direction = "reverse" if ":reverse" in edge_id else "forward"
             value.source_fraction = fraction
             if start_coordinate is not None:
                 value.route_start_coordinate = start_coordinate
@@ -3603,9 +3444,7 @@ class ScenicRoutePlanner:
                 edge = projection.edge
                 start_fraction = float(projection.fraction)
                 for end_index, end_projection in enumerate(end_projections):
-                    _check_active_deadline_at(
-                        len(start_projections) + end_index
-                    )
+                    _check_active_deadline_at(len(start_projections) + end_index)
                     if str(edge.id) != str(end_projection.edge.id):
                         continue
                     end_fraction = float(end_projection.fraction)
@@ -3653,8 +3492,8 @@ class ScenicRoutePlanner:
         return overlay
 
     def _routing_endpoint_nodes(
-        self, start: Tuple[float, float], end: Tuple[float, float]
-    ) -> Tuple[Node, Node]:
+        self, start: tuple[float, float], end: tuple[float, float]
+    ) -> tuple[Node, Node]:
         endpoint_ids = getattr(self.graph, "_route_endpoint_node_ids", None)
         if endpoint_ids is not None:
             return (
@@ -3665,15 +3504,13 @@ class ScenicRoutePlanner:
             self.graph.find_nearest_node(
                 *start, check_cancelled=_check_active_deadline
             ),
-            self.graph.find_nearest_node(
-                *end, check_cancelled=_check_active_deadline
-            ),
+            self.graph.find_nearest_node(*end, check_cancelled=_check_active_deadline),
         )
 
     def _build_endpoint_access_request(
         self,
-        start: Tuple[float, float],
-        end: Tuple[float, float],
+        start: tuple[float, float],
+        end: tuple[float, float],
         *,
         avoid_highways: bool = False,
     ) -> _EndpointAccessRequest:
@@ -3690,10 +3527,10 @@ class ScenicRoutePlanner:
                 avoid_highways=avoid_highways,
             ),
         )
-        start_projections: List[EdgeProjection] = list(
+        start_projections: list[EdgeProjection] = list(
             getattr(overlay, "_route_start_projections", ())
         )
-        end_projections: List[EdgeProjection] = list(
+        end_projections: list[EdgeProjection] = list(
             getattr(overlay, "_route_end_projections", ())
         )
         endpoint_ids = getattr(overlay, "_route_endpoint_node_ids", None)
@@ -3741,10 +3578,7 @@ class ScenicRoutePlanner:
             if (edge := overlay.edges.get(edge_id)) is not None
         )
         _check_active_deadline()
-        if (
-            base is not self.graph
-            or base._heuristic_cache_stamp() != active_stamp
-        ):
+        if base is not self.graph or base._heuristic_cache_stamp() != active_stamp:
             raise RuntimeError("road graph changed during endpoint setup")
         request = _EndpointAccessRequest(
             start=start,
@@ -3763,22 +3597,21 @@ class ScenicRoutePlanner:
         self._last_endpoint_access_request = request
         return request
 
-
     def _large_graph_multi_access_path(
         self,
         overlay: EndpointRoadGraph,
-        starts: List[EdgeProjection],
-        ends: List[EdgeProjection],
+        starts: list[EdgeProjection],
+        ends: list[EdgeProjection],
         cost_function: ScenicCostFunction,
         *,
-        direct_candidates: Tuple[Tuple[int, int, int, Edge], ...] = (),
-        weights: Optional[np.ndarray] = None,
-        scalar_edge_cost: Optional[Callable[[Edge], float]] = None,
-        cost_limit: Optional[float] = None,
-    ) -> Optional[Tuple[float, List[Edge], int, int, Tuple[object, ...]]]:
+        direct_candidates: tuple[tuple[int, int, int, Edge], ...] = (),
+        weights: np.ndarray | None = None,
+        scalar_edge_cost: Callable[[Edge], float] | None = None,
+        cost_limit: float | None = None,
+    ) -> tuple[float, list[Edge], int, int, tuple[object, ...]] | None:
         """Solve ranked endpoint access through the immutable base CSR."""
         traversal = _scipy_shortest_path
-        traversal_kwargs: Dict[str, object] = {"method": "D"}
+        traversal_kwargs: dict[str, object] = {"method": "D"}
         if cost_limit is not None:
             validated_limit = self._validated_nonnegative(
                 float(cost_limit), "compiled path cost limit"
@@ -3799,11 +3632,9 @@ class ScenicRoutePlanner:
                 if scalar_edge_cost is not None
                 else cost_function.calculate(edge)
             )
-            return self._validated_nonnegative(
-                value, "edge calculated cost"
-            )
+            return self._validated_nonnegative(value, "edge calculated cost")
 
-        source_accesses: List[Tuple[int, int, Optional[Edge], float]] = []
+        source_accesses: list[tuple[int, int, Edge | None, float]] = []
         for index in range(len(starts)):
             _check_active_deadline_at(index)
             for direction, edge_id in (
@@ -3817,21 +3648,15 @@ class ScenicRoutePlanner:
                     edge.road_type
                 ):
                     continue
-                source_accesses.append(
-                    (index, direction, edge, edge_cost(edge))
-                )
+                source_accesses.append((index, direction, edge, edge_cost(edge)))
 
         endpoint_ids = getattr(overlay, "_route_endpoint_node_ids", None)
-        collapsed_start_id = (
-            None if endpoint_ids is None else str(endpoint_ids[0])
-        )
-        collapsed_end_id = (
-            None if endpoint_ids is None else str(endpoint_ids[1])
-        )
+        collapsed_start_id = None if endpoint_ids is None else str(endpoint_ids[0])
+        collapsed_end_id = None if endpoint_ids is None else str(endpoint_ids[1])
         if not source_accesses and collapsed_start_id in overlay.base_graph.nodes:
             source_accesses.append((0, 0, None, 0.0))
 
-        target_accesses: List[Tuple[int, int, Optional[Edge], float]] = []
+        target_accesses: list[tuple[int, int, Edge | None, float]] = []
         for index in range(len(ends)):
             _check_active_deadline_at(len(starts) + index)
             for direction, edge_id in (
@@ -3845,20 +3670,14 @@ class ScenicRoutePlanner:
                     edge.road_type
                 ):
                     continue
-                target_accesses.append(
-                    (index, direction, edge, edge_cost(edge))
-                )
+                target_accesses.append((index, direction, edge, edge_cost(edge)))
         if not target_accesses and collapsed_end_id in overlay.base_graph.nodes:
             target_accesses.append((0, 0, None, 0.0))
         if not source_accesses or not target_accesses:
             return None
-        best: Optional[
-            Tuple[float, List[Edge], int, int, Tuple[object, ...]]
-        ] = None
+        best: tuple[float, list[Edge], int, int, tuple[object, ...]] | None = None
         best_metric = float("inf")
-        use_duration_metric = (
-            weights is None and scalar_edge_cost is None
-        )
+        use_duration_metric = weights is None and scalar_edge_cost is None
 
         self.graph = base
         try:
@@ -3892,8 +3711,8 @@ class ScenicRoutePlanner:
 
             base_matrix: Any = matrix
             node_count = len(topology.node_ids)
-            source_rows: List[Tuple[float, int, int, Optional[Edge]]] = []
-            source_targets: List[int] = []
+            source_rows: list[tuple[float, int, int, Edge | None]] = []
+            source_targets: list[int] = []
             for (
                 start_index,
                 start_direction,
@@ -3938,11 +3757,9 @@ class ScenicRoutePlanner:
                     )
                     is not None
                     and topology.node_index.get(
-                        (
-                            str(suffix.start_node_id)
-                            if suffix is not None
-                            else collapsed_end_id
-                        )
+                        str(suffix.start_node_id)
+                        if suffix is not None
+                        else collapsed_end_id
                     )
                     is not None
                 }
@@ -3959,10 +3776,7 @@ class ScenicRoutePlanner:
                 dtype=topology.indices.dtype,
             )
             source_weights = np.asarray(
-                [
-                    source_rows[int(index)][0]
-                    for index in source_order
-                ],
+                [source_rows[int(index)][0] for index in source_order],
                 dtype=np.float64,
             )
             source_virtual_indices = np.arange(
@@ -3970,12 +3784,8 @@ class ScenicRoutePlanner:
                 node_count + source_count,
                 dtype=topology.indices.dtype,
             )
-            augmented_indices = np.concatenate(
-                (topology.indices, source_targets_array)
-            )
-            augmented_weights = np.concatenate(
-                (matrix_weights, source_weights)
-            )
+            augmented_indices = np.concatenate((topology.indices, source_targets_array))
+            augmented_weights = np.concatenate((matrix_weights, source_weights))
             augmented_indptr = np.empty(
                 node_count + source_count + 1,
                 dtype=np.int64,
@@ -4001,17 +3811,13 @@ class ScenicRoutePlanner:
                 goal_index: int,
                 distances: np.ndarray,
                 predecessors: np.ndarray,
-            ) -> Optional[
-                Tuple[Tuple[float, int, int, Optional[Edge]], List[Edge]]
-            ]:
-                path_reversed: List[Edge] = []
+            ) -> tuple[tuple[float, int, int, Edge | None], list[Edge]] | None:
+                path_reversed: list[Edge] = []
                 current_index = int(goal_index)
                 visited = {current_index}
                 while True:
                     _check_active_deadline()
-                    predecessor = int(
-                        predecessors[source_row, current_index]
-                    )
+                    predecessor = int(predecessors[source_row, current_index])
                     if predecessor >= node_count:
                         source_offset = predecessor - node_count
                         if source_offset != source_row:
@@ -4027,14 +3833,10 @@ class ScenicRoutePlanner:
                         return None
                     row_start = int(topology.indptr[predecessor])
                     row_end = int(topology.indptr[predecessor + 1])
-                    predecessor_distance = float(
-                        distances[source_row, predecessor]
-                    )
-                    current_distance = float(
-                        distances[source_row, current_index]
-                    )
-                    best_position: Optional[int] = None
-                    best_key: Optional[Tuple[float, int]] = None
+                    predecessor_distance = float(distances[source_row, predecessor])
+                    current_distance = float(distances[source_row, current_index])
+                    best_position: int | None = None
+                    best_key: tuple[float, int] | None = None
                     for position in range(row_start, row_end):
                         if int(topology.indices[position]) != current_index:
                             continue
@@ -4043,9 +3845,7 @@ class ScenicRoutePlanner:
                             + float(matrix_weights[position])
                             - current_distance
                         )
-                        if residual > max(
-                            1e-9, abs(current_distance) * 1e-10
-                        ):
+                        if residual > max(1e-9, abs(current_distance) * 1e-10):
                             continue
                         key = (residual, position)
                         if best_key is None or key < best_key:
@@ -4059,14 +3859,13 @@ class ScenicRoutePlanner:
                     )
                     current_index = predecessor
                     visited.add(current_index)
+
             def reconstruct_reverse(
                 source_row: int,
                 target_index: int,
                 reverse_distances: np.ndarray,
-            ) -> Optional[
-                Tuple[Tuple[float, int, int, Optional[Edge]], List[Edge]]
-            ]:
-                path: List[Edge] = []
+            ) -> tuple[tuple[float, int, int, Edge | None], list[Edge]] | None:
+                path: list[Edge] = []
                 current_index = int(source_targets[source_row])
                 visited = {current_index}
                 while current_index != target_index:
@@ -4076,14 +3875,12 @@ class ScenicRoutePlanner:
                         return None
                     row_start = int(topology.indptr[current_index])
                     row_end = int(topology.indptr[current_index + 1])
-                    choices: List[Tuple[str, bool, int, int, Edge]] = []
+                    choices: list[tuple[str, bool, int, int, Edge]] = []
                     for position in range(row_start, row_end):
                         next_index = int(topology.indices[position])
                         if next_index in visited:
                             continue
-                        remaining_distance = float(
-                            reverse_distances[next_index]
-                        )
+                        remaining_distance = float(reverse_distances[next_index])
                         if not math.isfinite(remaining_distance):
                             continue
                         residual = abs(
@@ -4091,9 +3888,7 @@ class ScenicRoutePlanner:
                             + remaining_distance
                             - current_distance
                         )
-                        if residual > max(
-                            1e-9, abs(current_distance) * 1e-10
-                        ):
+                        if residual > max(1e-9, abs(current_distance) * 1e-10):
                             continue
                         edge_id, reverse = topology.edge_refs[position]
                         edge = self._edge_from_reverse_index(edge_id, reverse)
@@ -4123,33 +3918,22 @@ class ScenicRoutePlanner:
                     current_index = next_index
                 return source_rows[source_row], path
 
-
-            def path_has_tie(
-                source_row: int, middle: List[Edge]
-            ) -> bool:
+            def path_has_tie(source_row: int, middle: list[Edge]) -> bool:
                 current_index = source_targets[source_row]
                 for edge in middle:
-                    next_index = topology.node_index.get(
-                        str(edge.end_node_id)
-                    )
+                    next_index = topology.node_index.get(str(edge.end_node_id))
                     if next_index is None:
                         return False
                     next_index = int(next_index)
                     row_start = int(topology.indptr[current_index])
                     row_end = int(topology.indptr[current_index + 1])
                     edge_id = str(edge.id)
-                    reverse = bool(
-                        getattr(edge, "_is_reverse_traversal", False)
-                    )
+                    reverse = bool(getattr(edge, "_is_reverse_traversal", False))
                     if reverse:
-                        edge_id = str(
-                            getattr(edge, "_canonical_edge_id", edge_id)
-                        )
-                    chosen_position: Optional[int] = None
+                        edge_id = str(getattr(edge, "_canonical_edge_id", edge_id))
+                    chosen_position: int | None = None
                     for position in range(row_start, row_end):
-                        ref_edge_id, ref_reverse = topology.edge_refs[
-                            position
-                        ]
+                        ref_edge_id, ref_reverse = topology.edge_refs[position]
                         if (
                             str(ref_edge_id) == edge_id
                             and bool(ref_reverse) == reverse
@@ -4159,27 +3943,15 @@ class ScenicRoutePlanner:
                             break
                     if chosen_position is None:
                         return True
-                    next_distance = float(
-                        distances[source_row, next_index]
-                    )
-                    current_distance = float(
-                        distances[source_row, current_index]
-                    )
+                    next_distance = float(distances[source_row, next_index])
+                    current_distance = float(distances[source_row, current_index])
                     tolerance = 1e-9 * max(
                         1.0, abs(current_distance), abs(next_distance)
                     )
-                    reverse_start = int(
-                        topology.reverse_indptr[next_index]
-                    )
-                    reverse_end = int(
-                        topology.reverse_indptr[next_index + 1]
-                    )
-                    for reverse_position in range(
-                        reverse_start, reverse_end
-                    ):
-                        position = int(
-                            topology.reverse_positions[reverse_position]
-                        )
+                    reverse_start = int(topology.reverse_indptr[next_index])
+                    reverse_end = int(topology.reverse_indptr[next_index + 1])
+                    for reverse_position in range(reverse_start, reverse_end):
+                        position = int(topology.reverse_positions[reverse_position])
                         if position == chosen_position:
                             continue
                         predecessor_index = int(
@@ -4205,27 +3977,23 @@ class ScenicRoutePlanner:
                 target_index: int,
                 target_distance: float,
                 reverse_distances: np.ndarray,
-                fallback: List[Edge],
-            ) -> List[Edge]:
+                fallback: list[Edge],
+            ) -> list[Edge]:
                 current_index = source_targets[source_row]
                 visited = {current_index}
-                path: List[Edge] = []
+                path: list[Edge] = []
                 tolerance = 1e-9 * max(1.0, abs(target_distance))
                 while current_index != target_index:
-                    current_distance = float(
-                        distances[source_row, current_index]
-                    )
+                    current_distance = float(distances[source_row, current_index])
                     row_start = int(topology.indptr[current_index])
                     row_end = int(topology.indptr[current_index + 1])
-                    choices: List[Tuple[str, bool, int, int, Edge]] = []
+                    choices: list[tuple[str, bool, int, int, Edge]] = []
                     for position in range(row_start, row_end):
                         next_index = int(topology.indices[position])
                         if next_index in visited:
                             continue
                         edge_weight = float(matrix_weights[position])
-                        remaining_distance = float(
-                            reverse_distances[next_index]
-                        )
+                        remaining_distance = float(reverse_distances[next_index])
                         if not math.isfinite(remaining_distance):
                             continue
                         residual = abs(
@@ -4263,9 +4031,9 @@ class ScenicRoutePlanner:
                     current_index = next_index
                 return path
 
-            reverse_distance_cache: Dict[int, np.ndarray] = {}
-            reverse_target_rows: Dict[int, int] = {}
-            reverse_target_nodes: List[int] = []
+            reverse_distance_cache: dict[int, np.ndarray] = {}
+            reverse_target_rows: dict[int, int] = {}
+            reverse_target_nodes: list[int] = []
             for target_offset, (_, _, suffix, _) in enumerate(target_accesses):
                 _check_active_deadline_at(len(starts) + target_offset)
                 target_node_id = (
@@ -4280,9 +4048,7 @@ class ScenicRoutePlanner:
                     continue
                 target_node_index = int(target_node_index)
                 if target_node_index not in reverse_target_rows:
-                    reverse_target_rows[target_node_index] = len(
-                        reverse_target_nodes
-                    )
+                    reverse_target_rows[target_node_index] = len(reverse_target_nodes)
                     reverse_target_nodes.append(target_node_index)
             _check_active_deadline()
             if use_min_only:
@@ -4308,9 +4074,7 @@ class ScenicRoutePlanner:
                 )
             _check_active_deadline()
             if base._heuristic_cache_stamp() != active_stamp:
-                raise RuntimeError(
-                    "road graph changed during fastest-path search"
-                )
+                raise RuntimeError("road graph changed during fastest-path search")
             distances = np.asarray(distances)
             if distances.ndim == 1:
                 distances = distances[np.newaxis, :]
@@ -4332,7 +4096,7 @@ class ScenicRoutePlanner:
                 if target_node_index is None:
                     continue
                 target_node_index = int(target_node_index)
-                source_candidates: List[Tuple[int, Any, float, Any]] = []
+                source_candidates: list[tuple[int, Any, float, Any]] = []
                 if use_min_only:
                     reverse_row = reverse_target_rows.get(target_node_index)
                     if reverse_row is not None:
@@ -4344,9 +4108,7 @@ class ScenicRoutePlanner:
                             )
                             if not math.isfinite(middle_distance):
                                 continue
-                            target_distance = (
-                                float(source[0]) + middle_distance
-                            )
+                            target_distance = float(source[0]) + middle_distance
                             reconstructed = reconstruct_reverse(
                                 source_row,
                                 target_node_index,
@@ -4391,14 +4153,9 @@ class ScenicRoutePlanner:
                     reconstructed,
                 ) in source_candidates:
                     _check_active_deadline_at(source_row + end_index)
-                    prefix_cost, start_index, start_direction, prefix = (
-                        source
-                    )
+                    prefix_cost, start_index, start_direction, prefix = source
                     _, middle = reconstructed
-                    if (
-                        not use_min_only
-                        and path_has_tie(source_row, middle)
-                    ):
+                    if not use_min_only and path_has_tie(source_row, middle):
                         reverse_distances = reverse_distance_cache.get(
                             target_node_index
                         )
@@ -4419,9 +4176,9 @@ class ScenicRoutePlanner:
                                 raise RuntimeError(
                                     "road graph changed during fastest-path search"
                                 )
-                            reverse_distance_cache[
-                                target_node_index
-                            ] = reverse_distances
+                            reverse_distance_cache[target_node_index] = (
+                                reverse_distances
+                            )
                         middle = canonical_middle_path(
                             source_row,
                             target_node_index,
@@ -4430,9 +4187,7 @@ class ScenicRoutePlanner:
                             middle,
                         )
                     candidate_path = [
-                        edge
-                        for edge in (prefix, *middle, suffix)
-                        if edge is not None
+                        edge for edge in (prefix, *middle, suffix) if edge is not None
                     ]
                     duration = self._path_duration_minutes(candidate_path)
                     if use_duration_metric:
@@ -4475,7 +4230,6 @@ class ScenicRoutePlanner:
                         best = candidate
                         best_metric = metric
 
-
             for start_index, end_index, direction, edge in direct_candidates:
                 _check_active_deadline_at(start_index + end_index)
                 if self._avoids_highways(cost_function) and is_highway_road_type(
@@ -4496,9 +4250,7 @@ class ScenicRoutePlanner:
                 base._heuristic_cache_stamp() != active_stamp
                 or base is not overlay.base_graph
             ):
-                raise RuntimeError(
-                    "road graph changed during fastest-path search"
-                )
+                raise RuntimeError("road graph changed during fastest-path search")
             return best
         finally:
             self.graph = active_graph
@@ -4506,14 +4258,14 @@ class ScenicRoutePlanner:
     def _endpoint_access_seeds(
         self,
         overlay: EndpointRoadGraph,
-        starts: List[EdgeProjection],
-        ends: List[EdgeProjection],
+        starts: list[EdgeProjection],
+        ends: list[EdgeProjection],
         cost_function: ScenicCostFunction,
         *,
-        scalar_edge_cost: Optional[Callable[[Edge], float]] = None,
-    ) -> Tuple[
-        List[Tuple[str, float, Tuple[object, ...], Optional[Edge]]],
-        List[Tuple[str, float, Tuple[object, ...], Optional[Edge]]],
+        scalar_edge_cost: Callable[[Edge], float] | None = None,
+    ) -> tuple[
+        list[tuple[str, float, tuple[object, ...], Edge | None]],
+        list[tuple[str, float, tuple[object, ...], Edge | None]],
     ]:
         """Build ranked endpoint access seeds for one frozen overlay."""
 
@@ -4526,12 +4278,8 @@ class ScenicRoutePlanner:
             return self._validated_nonnegative(value, "edge calculated cost")
 
         endpoint_ids = getattr(overlay, "_route_endpoint_node_ids", None)
-        forward_seeds: List[
-            Tuple[str, float, Tuple[object, ...], Optional[Edge]]
-        ] = []
-        reverse_seeds: List[
-            Tuple[str, float, Tuple[object, ...], Optional[Edge]]
-        ] = []
+        forward_seeds: list[tuple[str, float, tuple[object, ...], Edge | None]] = []
+        reverse_seeds: list[tuple[str, float, tuple[object, ...], Edge | None]] = []
         for index in range(len(starts)):
             _check_active_deadline_at(index)
             prefix = overlay.edges.get(f"__route_start__:{index}:forward")
@@ -4580,40 +4328,36 @@ class ScenicRoutePlanner:
                 )
         if endpoint_ids is not None:
             if not forward_seeds and str(endpoint_ids[0]) in overlay.base_graph.nodes:
-                forward_seeds.append(
-                    (str(endpoint_ids[0]), 0.0, (0, 0), None)
-                )
+                forward_seeds.append((str(endpoint_ids[0]), 0.0, (0, 0), None))
             if not reverse_seeds and str(endpoint_ids[1]) in overlay.base_graph.nodes:
-                reverse_seeds.append(
-                    (str(endpoint_ids[1]), 0.0, (0, 0), None)
-                )
+                reverse_seeds.append((str(endpoint_ids[1]), 0.0, (0, 0), None))
         return forward_seeds, reverse_seeds
 
     def _multi_access_builtin_path(
         self,
         overlay: EndpointRoadGraph,
-        starts: List[EdgeProjection],
-        ends: List[EdgeProjection],
+        starts: list[EdgeProjection],
+        ends: list[EdgeProjection],
         cost_function: ScenicCostFunction,
-        direct_candidates: Tuple[Tuple[int, int, int, Edge], ...] = (),
-    ) -> Optional[Tuple[float, List[Edge], int, int, Tuple[object, ...]]]:
+        direct_candidates: tuple[tuple[int, int, int, Edge], ...] = (),
+    ) -> tuple[float, list[Edge], int, int, tuple[object, ...]] | None:
         """Run one ranked search, including all direct endpoint candidates."""
+
         def access_cost(edge: Edge) -> float:
             return self._validated_nonnegative(
                 cost_function.calculate(edge), "edge calculated cost"
             )
+
         forward_seeds, reverse_seeds = self._endpoint_access_seeds(
             overlay,
             starts,
             ends,
             cost_function,
         )
-        large_graph_search = len(
-            overlay.base_graph.edges
-        ) > self._LARGE_GRAPH_EDGE_THRESHOLD
-        if large_graph_search and not isinstance(
-            overlay.base_graph, CompactRoadGraph
-        ):
+        large_graph_search = (
+            len(overlay.base_graph.edges) > self._LARGE_GRAPH_EDGE_THRESHOLD
+        )
+        if large_graph_search and not isinstance(overlay.base_graph, CompactRoadGraph):
             result = self._large_graph_multi_access_path(
                 overlay,
                 starts,
@@ -4629,12 +4373,16 @@ class ScenicRoutePlanner:
             reverse_seeds,
             strict_mutation=True,
         )
-        best = None if result is None else (
-            self._path_duration_minutes(result[0]),
-            result[0],
-            int(str(result[1][0])),
-            int(str(result[1][1])),
-            result[1],
+        best = (
+            None
+            if result is None
+            else (
+                self._path_duration_minutes(result[0]),
+                result[0],
+                int(str(result[1][0])),
+                int(str(result[1][1])),
+                result[1],
+            )
         )
         best_metric = float("inf")
         if best is not None:
@@ -4662,12 +4410,12 @@ class ScenicRoutePlanner:
 
     @staticmethod
     def _scenic_search_multipliers(
-        fastest_edges: List[Edge],
+        fastest_edges: list[Edge],
         scenic_cost: ScenicCostFunction,
         *,
         fastest_duration_minutes: float,
         duration_cap_minutes: float,
-    ) -> Tuple[float, ...]:
+    ) -> tuple[float, ...]:
         """Retain the fixed frontier and add two request-scaled probes.
 
         The fastest route's additive scenic cost divided by its available
@@ -4698,9 +4446,9 @@ class ScenicRoutePlanner:
         fastest_duration_minutes: float,
         duration_cap_minutes: float,
         policy: RoutingPolicy,
-        fastest_edges: List[Edge],
+        fastest_edges: list[Edge],
         fastest_evaluation: PathEvaluation,
-    ) -> Tuple[List[Edge], PathEvaluation, Dict[str, object]]:
+    ) -> tuple[list[Edge], PathEvaluation, dict[str, object]]:
         """Search bounded candidates; the resulting bound is a universal ceiling."""
         started_at = time.monotonic()
         search_scenic_weight = 1.0 if policy.scenic_priority else q
@@ -4740,18 +4488,14 @@ class ScenicRoutePlanner:
             base._heuristic_cache_stamp() != request.graph_stamp
             or topology.stamp != request.graph_stamp
         ):
-            raise RuntimeError(
-                "road graph changed during compiled scenic search"
-            )
+            raise RuntimeError("road graph changed during compiled scenic search")
 
         def check_graph() -> None:
             _check_active_deadline()
             if base._heuristic_cache_stamp() != request.graph_stamp:
-                raise RuntimeError(
-                    "road graph changed during compiled scenic search"
-                )
+                raise RuntimeError("road graph changed during compiled scenic search")
 
-        candidates: List[Tuple[List[Edge], PathEvaluation]] = [
+        candidates: list[tuple[list[Edge], PathEvaluation]] = [
             (list(fastest_edges), fastest_evaluation)
         ]
         # Increasing duration multipliers trace a small, deterministic
@@ -4760,7 +4504,8 @@ class ScenicRoutePlanner:
         # finishes with it before the next refill) instead of allocating
         # fresh weight arrays for every multiplier.
         multipliers = self._scenic_search_multipliers(
-            fastest_edges, scenic_cost,
+            fastest_edges,
+            scenic_cost,
             fastest_duration_minutes=fastest_duration_minutes,
             duration_cap_minutes=duration_cap_minutes,
         )
@@ -4777,14 +4522,11 @@ class ScenicRoutePlanner:
             weights[blocked] = np.inf
 
             def scalar_edge_cost(edge: Edge, value=multiplier) -> float:
-                return (
-                    scenic_cost.calculate(edge)
-                    + float(value) * self._edge_duration_minutes(edge)
-                )
+                return scenic_cost.calculate(edge) + float(
+                    value
+                ) * self._edge_duration_minutes(edge)
 
-            scalar_cost_limit = sum(
-                scalar_edge_cost(edge) for edge in fastest_edges
-            )
+            scalar_cost_limit = sum(scalar_edge_cost(edge) for edge in fastest_edges)
             if not math.isfinite(scalar_cost_limit):
                 scalar_cost_limit = None
             result = self._large_graph_multi_access_path(
@@ -4801,9 +4543,7 @@ class ScenicRoutePlanner:
             if result is None:
                 continue
             duration, path, _start_rank, _end_rank, _rank_key = result
-            if not self._duration_within_cap(
-                duration, duration_cap_minutes
-            ):
+            if not self._duration_within_cap(duration, duration_cap_minutes):
                 continue
             evaluation = evaluate_path(
                 path,
@@ -4837,8 +4577,6 @@ class ScenicRoutePlanner:
         }
         return list(best_edges), best_evaluation, diagnostics
 
-
-
     def _compact_lagrangian_scenic_search(
         self,
         request: _EndpointAccessRequest,
@@ -4848,9 +4586,9 @@ class ScenicRoutePlanner:
         fastest_duration_minutes: float,
         duration_cap_minutes: float,
         policy: RoutingPolicy,
-        fastest_edges: List[Edge],
+        fastest_edges: list[Edge],
         fastest_evaluation: PathEvaluation,
-    ) -> Tuple[List[Edge], PathEvaluation, Dict[str, object]]:
+    ) -> tuple[list[Edge], PathEvaluation, dict[str, object]]:
         """Ranked deadline-bounded scenic search over compact base CSR.
 
         Lagrangian multipliers are applied per traversal position without an
@@ -4889,24 +4627,21 @@ class ScenicRoutePlanner:
             base._heuristic_cache_stamp() != request.graph_stamp
             or topology.stamp != request.graph_stamp
         ):
-            raise RuntimeError(
-                "road graph changed during compiled scenic search"
-            )
+            raise RuntimeError("road graph changed during compiled scenic search")
 
         def check_graph() -> None:
             _check_active_deadline()
             if base._heuristic_cache_stamp() != request.graph_stamp:
-                raise RuntimeError(
-                    "road graph changed during compiled scenic search"
-                )
+                raise RuntimeError("road graph changed during compiled scenic search")
 
-        candidates: List[Tuple[List[Edge], PathEvaluation]] = [
+        candidates: list[tuple[list[Edge], PathEvaluation]] = [
             (list(fastest_edges), fastest_evaluation)
         ]
         # Increasing duration multipliers trace a small, deterministic
         # Lagrangian frontier without retaining a label for every base node.
         multipliers = self._scenic_search_multipliers(
-            fastest_edges, scenic_cost,
+            fastest_edges,
+            scenic_cost,
             fastest_duration_minutes=fastest_duration_minutes,
             duration_cap_minutes=duration_cap_minutes,
         )
@@ -4915,7 +4650,7 @@ class ScenicRoutePlanner:
 
         def _search_multiplier(
             multiplier: float,
-        ) -> Optional[Tuple[List[Edge], PathEvaluation]]:
+        ) -> tuple[list[Edge], PathEvaluation] | None:
             check_graph()
 
             def base_weight(position: int, m: float = multiplier) -> float:
@@ -4926,14 +4661,11 @@ class ScenicRoutePlanner:
                 return value if value >= 0.0 else 0.0
 
             def scalar_edge_cost(edge: Edge, m: float = multiplier) -> float:
-                return (
-                    scenic_cost.calculate(edge)
-                    + m * self._edge_duration_minutes(edge)
+                return scenic_cost.calculate(edge) + m * self._edge_duration_minutes(
+                    edge
                 )
 
-            scalar_cost_limit = sum(
-                scalar_edge_cost(edge) for edge in fastest_edges
-            )
+            scalar_cost_limit = sum(scalar_edge_cost(edge) for edge in fastest_edges)
             if not math.isfinite(scalar_cost_limit):
                 scalar_cost_limit = None
             forward_seeds, reverse_seeds = self._endpoint_access_seeds(
@@ -4948,10 +4680,16 @@ class ScenicRoutePlanner:
                 forward_seeds,
                 reverse_seeds,
                 strict_mutation=True,
-                base_weight_override=base_weight if not isinstance(base, CompactRoadGraph) else None,
-                local_cost_override=scalar_edge_cost if not isinstance(base, CompactRoadGraph) else None,
+                base_weight_override=base_weight
+                if not isinstance(base, CompactRoadGraph)
+                else None,
+                local_cost_override=scalar_edge_cost
+                if not isinstance(base, CompactRoadGraph)
+                else None,
                 cost_limit=scalar_cost_limit,
-                lagrangian_multiplier=multiplier if isinstance(base, CompactRoadGraph) else 0.0,
+                lagrangian_multiplier=multiplier
+                if isinstance(base, CompactRoadGraph)
+                else 0.0,
             )
             check_graph()
             best = None
@@ -4975,9 +4713,7 @@ class ScenicRoutePlanner:
             if best is None:
                 return None
             duration, best_path, _rank_key = best
-            if not self._duration_within_cap(
-                duration, duration_cap_minutes
-            ):
+            if not self._duration_within_cap(duration, duration_cap_minutes):
                 return None
             evaluation = evaluate_path(
                 best_path,
@@ -4996,13 +4732,13 @@ class ScenicRoutePlanner:
         )
 
         if is_native_eligible:
-            results: List[Optional[Tuple[List[Edge], PathEvaluation]]] = [
-                None
-            ] * len(multipliers)
+            results: list[tuple[list[Edge], PathEvaluation] | None] = [None] * len(
+                multipliers
+            )
 
             def _worker(
                 idx: int, m: float
-            ) -> Tuple[int, Optional[Tuple[List[Edge], PathEvaluation]]]:
+            ) -> tuple[int, tuple[list[Edge], PathEvaluation] | None]:
                 return idx, _search_multiplier(m)
 
             with ThreadPoolExecutor(max_workers=2) as executor:
@@ -5044,11 +4780,10 @@ class ScenicRoutePlanner:
         }
         return list(best_edges), best_evaluation, diagnostics
 
-
     def _large_graph_fastest_route(
         self,
-        start: Tuple[float, float],
-        end: Tuple[float, float],
+        start: tuple[float, float],
+        end: tuple[float, float],
         *,
         avoid_highways: bool,
     ) -> Route:
@@ -5128,14 +4863,13 @@ class ScenicRoutePlanner:
         finally:
             self.graph = base
 
-
     @staticmethod
-    def _simple_edge_path(edges: List[Edge]) -> bool:
+    def _simple_edge_path(edges: list[Edge]) -> bool:
         """Check that a path is a simple, connected directed traversal."""
         if not edges:
             return True
         nodes: set[str] = set()
-        previous_end: Optional[str] = None
+        previous_end: str | None = None
         for edge in edges:
             start_id = str(edge.start_node_id)
             end_id = str(edge.end_node_id)
@@ -5156,18 +4890,18 @@ class ScenicRoutePlanner:
 
     def find_scenic_route(
         self,
-        start: Tuple[float, float],
-        end: Tuple[float, float],
+        start: tuple[float, float],
+        end: tuple[float, float],
         scenic_weight: float = 0.5,
         avoid_highways: bool = False,
         max_detour_factor: float = 1.8,
         *,
-        q: Optional[float] = None,
-        kappa: Optional[float] = None,
-        highway_preference: Optional[float] = None,
-        strict_highways: Optional[bool] = None,
+        q: float | None = None,
+        kappa: float | None = None,
+        highway_preference: float | None = None,
+        strict_highways: bool | None = None,
         scenic_priority: bool = False,
-        detour_reference_duration_minutes: Optional[float] = None,
+        detour_reference_duration_minutes: float | None = None,
         _endpoint_graph: bool = False,
         deadline: RoutingDeadline | None = None,
     ) -> Route:
@@ -5190,18 +4924,18 @@ class ScenicRoutePlanner:
 
     def _find_scenic_route(
         self,
-        start: Tuple[float, float],
-        end: Tuple[float, float],
+        start: tuple[float, float],
+        end: tuple[float, float],
         scenic_weight: float = 0.5,
         avoid_highways: bool = False,
         max_detour_factor: float = 1.8,
         *,
-        q: Optional[float] = None,
-        kappa: Optional[float] = None,
-        highway_preference: Optional[float] = None,
-        strict_highways: Optional[bool] = None,
+        q: float | None = None,
+        kappa: float | None = None,
+        highway_preference: float | None = None,
+        strict_highways: bool | None = None,
         scenic_priority: bool = False,
-        detour_reference_duration_minutes: Optional[float] = None,
+        detour_reference_duration_minutes: float | None = None,
         _endpoint_graph: bool = False,
     ) -> Route:
         """Optimize scenic score within a hard duration cap when requested."""
@@ -5222,8 +4956,7 @@ class ScenicRoutePlanner:
                 and cached_request.start == start
                 and cached_request.end == end
                 and cached_request.avoid_highways == avoid_highways_value
-                and cached_request.graph_stamp
-                == base_graph._heuristic_cache_stamp()
+                and cached_request.graph_stamp == base_graph._heuristic_cache_stamp()
             ):
                 request = self._build_endpoint_access_request(
                     start,
@@ -5269,15 +5002,13 @@ class ScenicRoutePlanner:
         kappa_value = policy.kappa
         start_node, end_node = self._routing_endpoint_nodes(start, end)
         bounded_graph = self._is_bounded_oracle_graph()
-        endpoint_request: Optional[_EndpointAccessRequest] = None
+        endpoint_request: _EndpointAccessRequest | None = None
         if bounded_graph:
             shortest_edges = self._canonical_fastest_edges(
                 start_node, end_node, policy.strict_highways
             )
         else:
-            endpoint_request = getattr(
-                self.graph, "_route_access_request", None
-            )
+            endpoint_request = getattr(self.graph, "_route_access_request", None)
             if (
                 endpoint_request is not None
                 and len(endpoint_request.overlay.base_graph.nodes)
@@ -5325,9 +5056,7 @@ class ScenicRoutePlanner:
         duration_cap = fastest_duration * kappa_value
         if not math.isfinite(duration_cap):
             raise ValueError("kappa must produce a finite duration cap")
-        if not self._duration_within_cap(
-            policy_fastest_duration, duration_cap
-        ):
+        if not self._duration_within_cap(policy_fastest_duration, duration_cap):
             raise ValueError("No route satisfies the requested duration cap.")
         fastest_evaluation = evaluate_path(
             shortest_edges,
@@ -5394,19 +5123,14 @@ class ScenicRoutePlanner:
                 requested_max_detour_factor=kappa_value,
                 exact=False,
                 exactness_status="approximate-universal-ceiling",
-                optimality_gap=max(
-                    0.0, certified_upper_bound - objective_value
-                ),
+                optimality_gap=max(0.0, certified_upper_bound - objective_value),
                 certified_upper_bound=certified_upper_bound,
                 search_diagnostics=search_diagnostics,
                 algorithm="compiled-lagrangian-endpoint-search",
                 zero_improvement_reason=(
-                    "no_scenic_improvement_found"
-                    if no_scenic_improvement
-                    else None
+                    "no_scenic_improvement_found" if no_scenic_improvement else None
                 ),
             )
-
 
         if bounded_graph:
             path_edges, evaluation = self._enumerate_simple_optimum(
@@ -5432,9 +5156,7 @@ class ScenicRoutePlanner:
                 exactness_status="exact",
                 algorithm="exact-simple-path-oracle",
                 zero_improvement_reason=(
-                    "no_feasible_scenic_improvement"
-                    if no_scenic_improvement
-                    else None
+                    "no_feasible_scenic_improvement" if no_scenic_improvement else None
                 ),
             )
 
@@ -5460,9 +5182,7 @@ class ScenicRoutePlanner:
         )
         if bool(search_diagnostics.get("deadline_reached")):
             has_usable_scenic_candidate = (
-                self._has_scenic_improvement(
-                    best_evaluation, fastest_evaluation
-                )
+                self._has_scenic_improvement(best_evaluation, fastest_evaluation)
                 if pure_scenic_priority
                 else is_better_path(
                     cast(PathEvaluation, best_evaluation),
@@ -5470,13 +5190,9 @@ class ScenicRoutePlanner:
                 )
             )
             if not has_usable_scenic_candidate:
-                raise RoutingTimeout(
-                    "scenic frontier timed out without a scenic route"
-                )
+                raise RoutingTimeout("scenic frontier timed out without a scenic route")
         no_scenic_improvement = not (
-            self._has_scenic_improvement(
-                best_evaluation, fastest_evaluation
-            )
+            self._has_scenic_improvement(best_evaluation, fastest_evaluation)
             if pure_scenic_priority
             else is_better_path(
                 cast(PathEvaluation, best_evaluation),
@@ -5491,13 +5207,10 @@ class ScenicRoutePlanner:
             fastest_duration_minutes=fastest_duration,
             requested_max_detour_factor=kappa_value,
             exact=exact,
-            exactness_status=(
-                "exact" if exact else "approximate-certified"
-            ),
+            exactness_status=("exact" if exact else "approximate-certified"),
             optimality_gap=max(
                 0.0,
-                certified_upper_bound
-                - float(getattr(best_evaluation, "objective")),
+                certified_upper_bound - float(getattr(best_evaluation, "objective")),
             ),
             certified_upper_bound=certified_upper_bound,
             search_diagnostics=search_diagnostics,
@@ -5505,7 +5218,9 @@ class ScenicRoutePlanner:
             zero_improvement_reason=(
                 (
                     "no_feasible_scenic_improvement"
-                    if exact or certified_upper_bound <= float(getattr(best_evaluation, "objective"))
+                    if exact
+                    or certified_upper_bound
+                    <= float(getattr(best_evaluation, "objective"))
                     else "no_scenic_improvement_found"
                 )
                 if no_scenic_improvement
@@ -5515,8 +5230,8 @@ class ScenicRoutePlanner:
 
     def find_fastest_route(
         self,
-        start: Tuple[float, float],
-        end: Tuple[float, float],
+        start: tuple[float, float],
+        end: tuple[float, float],
         *,
         avoid_highways: bool = False,
         _endpoint_graph: bool = False,
@@ -5533,8 +5248,8 @@ class ScenicRoutePlanner:
 
     def _find_fastest_route(
         self,
-        start: Tuple[float, float],
-        end: Tuple[float, float],
+        start: tuple[float, float],
+        end: tuple[float, float],
         *,
         avoid_highways: bool = False,
         _endpoint_graph: bool = False,
@@ -5550,8 +5265,7 @@ class ScenicRoutePlanner:
                 and cached_request.start == start
                 and cached_request.end == end
                 and cached_request.avoid_highways == bool(avoid_highways)
-                and cached_request.graph_stamp
-                == base_graph._heuristic_cache_stamp()
+                and cached_request.graph_stamp == base_graph._heuristic_cache_stamp()
             )
             if reusable:
                 self.graph = cached_request.overlay
@@ -5667,7 +5381,7 @@ class ScenicRoutePlanner:
         max_feasible_cost: float | None = None,
         max_path_minutes: float | None = None,
         shortest_duration_minutes: float | None = None,
-    ) -> Optional[List[Edge]]:
+    ) -> list[Edge] | None:
         if max_path_minutes is not None:
             return self._resource_constrained_path(
                 start,
@@ -5678,16 +5392,13 @@ class ScenicRoutePlanner:
                 shortest_duration_minutes=shortest_duration_minutes,
             )
         if shortest_duration_minutes is not None:
-            raise ValueError(
-                "shortest_duration_minutes requires max_path_minutes"
-            )
+            raise ValueError("shortest_duration_minutes requires max_path_minutes")
         eligible_builtin = self._reverse_cost_eligible(cost_function)
         large_builtin = eligible_builtin and (
             len(self.graph.edges) > self._LARGE_GRAPH_EDGE_THRESHOLD
             or (
                 isinstance(self.graph, EndpointRoadGraph)
-                and len(self.graph.base_graph.edges)
-                > self._LARGE_GRAPH_EDGE_THRESHOLD
+                and len(self.graph.base_graph.edges) > self._LARGE_GRAPH_EDGE_THRESHOLD
             )
         )
         if large_builtin:
@@ -5704,17 +5415,10 @@ class ScenicRoutePlanner:
             )
             if reachability is False:
                 return None
-            compiled_path = self._compiled_builtin_path(
-                start, goal, cost_function
-            )
+            compiled_path = self._compiled_builtin_path(start, goal, cost_function)
             if compiled_path is not None:
                 return compiled_path
-            if (
-                self._compiled_reachability_result(
-                    start, goal, cost_function
-                )
-                is False
-            ):
+            if self._compiled_reachability_result(start, goal, cost_function) is False:
                 return None
 
         minimum_cost_per_km = (
@@ -5722,17 +5426,15 @@ class ScenicRoutePlanner:
             if self._reverse_cost_eligible(cost_function)
             else 0.0
         )
-        start_to_goal_km = self._haversine(
-            start.lat, start.lon, goal.lat, goal.lon
-        )
-        frontier: List[Tuple[float, float, str]] = []
+        start_to_goal_km = self._haversine(start.lat, start.lon, goal.lat, goal.lon)
+        frontier: list[tuple[float, float, str]] = []
         heapq.heappush(
             frontier, (minimum_cost_per_km * start_to_goal_km, 0.0, start.id)
         )  # (priority, cost_so_far, node_id)
 
-        came_from: Dict[str, Tuple[str, Edge]] = {}
-        best_cost: Dict[str, float] = {start.id: 0.0}
-        best_distance_km: Dict[str, float] = {start.id: 0.0}
+        came_from: dict[str, tuple[str, Edge]] = {}
+        best_cost: dict[str, float] = {start.id: 0.0}
+        best_distance_km: dict[str, float] = {start.id: 0.0}
         edge_iterator = self._iter_edges
 
         expanded = 0
@@ -5753,9 +5455,7 @@ class ScenicRoutePlanner:
                     edge.distance_km, "edge distance_km"
                 )
                 self._edge_duration_minutes(edge)
-                next_distance = (
-                    best_distance_km[current_id] + edge_distance_km
-                )
+                next_distance = best_distance_km[current_id] + edge_distance_km
                 if not math.isfinite(next_distance):
                     raise ValueError(
                         "cumulative traversed distance must be finite and non-negative"
@@ -5776,9 +5476,7 @@ class ScenicRoutePlanner:
                 came_from[neighbor_id] = (current_id, edge)
 
                 neighbor = self.graph.get_node(neighbor_id)
-                h = self._haversine(
-                    neighbor.lat, neighbor.lon, goal.lat, goal.lon
-                )
+                h = self._haversine(neighbor.lat, neighbor.lon, goal.lat, goal.lon)
                 heuristic = minimum_cost_per_km * h
                 heapq.heappush(
                     frontier, (next_cost + heuristic, next_cost, neighbor_id)
@@ -5791,12 +5489,10 @@ class ScenicRoutePlanner:
     ) -> bool:
         """Return whether ``first`` is strictly better in cost and duration."""
         return (
-            first.cumulative_duration_minutes
-            <= second.cumulative_duration_minutes
+            first.cumulative_duration_minutes <= second.cumulative_duration_minutes
             and first.cumulative_cost <= second.cumulative_cost
             and (
-                first.cumulative_duration_minutes
-                < second.cumulative_duration_minutes
+                first.cumulative_duration_minutes < second.cumulative_duration_minutes
                 or first.cumulative_cost < second.cumulative_cost
             )
         )
@@ -5804,7 +5500,7 @@ class ScenicRoutePlanner:
     @staticmethod
     def _built_in_cost_signature(
         cost_function: ScenicCostFunction,
-    ) -> Optional[Tuple[object, ...]]:
+    ) -> tuple[object, ...] | None:
         """Return immutable inputs only for the untouched built-in cost."""
         if type(cost_function) is not ScenicCostFunction:
             return None
@@ -5856,7 +5552,7 @@ class ScenicRoutePlanner:
         self,
         graph: RoadGraph,
         avoid_highways: bool,
-    ) -> Optional[float]:
+    ) -> float | None:
         """Return a validated effective speed for endpoint duration bounds."""
         stamp = graph._heuristic_cache_stamp()
         cache = type(self)._ENDPOINT_GEODESIC_SPEED_SHARED_CACHE
@@ -5880,10 +5576,7 @@ class ScenicRoutePlanner:
                     highway_key = (graph, stamp, True)
                     cache[highway_key] = result
                     cache.move_to_end(highway_key)
-                while (
-                    len(cache)
-                    > type(self)._ENDPOINT_GEODESIC_SPEED_CACHE_CAPACITY
-                ):
+                while len(cache) > type(self)._ENDPOINT_GEODESIC_SPEED_CACHE_CAPACITY:
                     cache.popitem(last=False)
             return result
 
@@ -5930,10 +5623,7 @@ class ScenicRoutePlanner:
                 highway_key = (graph, stamp, True)
                 cache[highway_key] = result
                 cache.move_to_end(highway_key)
-            while (
-                len(cache)
-                > type(self)._ENDPOINT_GEODESIC_SPEED_CACHE_CAPACITY
-            ):
+            while len(cache) > type(self)._ENDPOINT_GEODESIC_SPEED_CACHE_CAPACITY:
                 cache.popitem(last=False)
         return result
 
@@ -5945,10 +5635,7 @@ class ScenicRoutePlanner:
         if cached is not None:
             cached_graph, cached_stamp, cached_result = cached
             if cached_graph is graph and cached_stamp == stamp:
-                if (
-                    graph is self.graph
-                    and graph._heuristic_cache_stamp() == stamp
-                ):
+                if graph is self.graph and graph._heuristic_cache_stamp() == stamp:
                     return cached_result
                 self._geodesic_lower_bounds_cache = None
 
@@ -5998,10 +5685,7 @@ class ScenicRoutePlanner:
             cache_key = (id(graph), stamp, signature)
             cached = self._minimum_cost_per_km_cache.get(cache_key)
             if cached is not None and cached[0] is graph:
-                if (
-                    graph is self.graph
-                    and graph._heuristic_cache_stamp() == stamp
-                ):
+                if graph is self.graph and graph._heuristic_cache_stamp() == stamp:
                     self._minimum_cost_per_km_cache.move_to_end(cache_key)
                     return cached[1]
                 self._minimum_cost_per_km_cache.pop(cache_key, None)
@@ -6050,20 +5734,17 @@ class ScenicRoutePlanner:
 
     def _build_reverse_predecessor_snapshot(
         self,
-        cost_function: Optional[ScenicCostFunction] = None,
+        cost_function: ScenicCostFunction | None = None,
         *,
-        deadline: Optional[float] = None,
-    ) -> Optional[_ReversePredecessorSnapshot]:
+        deadline: float | None = None,
+    ) -> _ReversePredecessorSnapshot | None:
         """Build one directed predecessor snapshot for all reverse bounds."""
         graph = self.graph
         stamp = graph._heuristic_cache_stamp()
-        include_costs = (
-            cost_function is not None
-            and self._reverse_cost_eligible(cost_function)
+        include_costs = cost_function is not None and self._reverse_cost_eligible(
+            cost_function
         )
-        predecessors: Dict[
-            str, List[Tuple[str, float, Optional[float]]]
-        ] = {}
+        predecessors: dict[str, list[tuple[str, float, float | None]]] = {}
         avoid_highways = self._avoids_highways(cost_function)
 
         def expired() -> bool:
@@ -6085,7 +5766,7 @@ class ScenicRoutePlanner:
                 if avoid_highways and is_highway_road_type(edge.road_type):
                     continue
                 duration_minutes = self._edge_duration_minutes(edge)
-                edge_cost: Optional[float] = None
+                edge_cost: float | None = None
                 if include_costs:
                     edge_cost = self._validated_nonnegative(
                         cost_function.calculate(edge), "edge calculated cost"
@@ -6095,14 +5776,12 @@ class ScenicRoutePlanner:
                 )
         if graph is not self.graph or graph._heuristic_cache_stamp() != stamp:
             return None
-        return _ReversePredecessorSnapshot(
-            graph, stamp, avoid_highways, predecessors
-        )
+        return _ReversePredecessorSnapshot(graph, stamp, avoid_highways, predecessors)
 
     def _active_or_build_reverse_snapshot(
         self,
-        cost_function: Optional[ScenicCostFunction] = None,
-    ) -> Optional[_ReversePredecessorSnapshot]:
+        cost_function: ScenicCostFunction | None = None,
+    ) -> _ReversePredecessorSnapshot | None:
         snapshot = self._active_reverse_snapshot
         if snapshot is not None:
             if (
@@ -6110,32 +5789,31 @@ class ScenicRoutePlanner:
                 and self.graph._heuristic_cache_stamp() == snapshot.stamp
                 and snapshot.avoid_highways == self._avoids_highways(cost_function)
             ):
-                if cost_function is None or not self._reverse_cost_eligible(
-                    cost_function
-                ) or all(
-                    edge_cost is not None
-                    for entries in snapshot.predecessors.values()
-                    for _, _, edge_cost in entries
+                if (
+                    cost_function is None
+                    or not self._reverse_cost_eligible(cost_function)
+                    or all(
+                        edge_cost is not None
+                        for entries in snapshot.predecessors.values()
+                        for _, _, edge_cost in entries
+                    )
                 ):
                     return snapshot
             return None
         return self._build_reverse_predecessor_snapshot(cost_function)
 
-
     def _reverse_duration_lower_bounds(
         self,
         goal: Node,
         max_path_minutes: float,
-    ) -> Optional[Dict[str, float]]:
+    ) -> dict[str, float] | None:
         """Return exact travel-duration-to-goal bounds in minutes."""
-        cap = self._validated_nonnegative(
-            max_path_minutes, "max_path_minutes"
-        )
+        cap = self._validated_nonnegative(max_path_minutes, "max_path_minutes")
         snapshot = self._active_or_build_reverse_snapshot()
         if snapshot is None:
             return None
-        lower_bounds: Dict[str, float] = {goal.id: 0.0}
-        frontier: List[Tuple[float, str]] = [(0.0, goal.id)]
+        lower_bounds: dict[str, float] = {goal.id: 0.0}
+        frontier: list[tuple[float, str]] = [(0.0, goal.id)]
         while frontier:
             _check_active_deadline()
             duration_minutes, node_id = heapq.heappop(frontier)
@@ -6146,9 +5824,7 @@ class ScenicRoutePlanner:
                 edge_duration_minutes,
                 _edge_cost,
             ) in snapshot.predecessors.get(node_id, ()):
-                next_duration_minutes = (
-                    duration_minutes + edge_duration_minutes
-                )
+                next_duration_minutes = duration_minutes + edge_duration_minutes
                 if not math.isfinite(next_duration_minutes):
                     return None
                 if next_duration_minutes > cap:
@@ -6158,9 +5834,7 @@ class ScenicRoutePlanner:
                     next_duration_minutes < previous_duration_minutes
                 ):
                     lower_bounds[predecessor_id] = next_duration_minutes
-                    heapq.heappush(
-                        frontier, (next_duration_minutes, predecessor_id)
-                    )
+                    heapq.heappush(frontier, (next_duration_minutes, predecessor_id))
         if (
             snapshot.graph is not self.graph
             or snapshot.graph._heuristic_cache_stamp() != snapshot.stamp
@@ -6168,20 +5842,19 @@ class ScenicRoutePlanner:
             return None
         return lower_bounds
 
-
     def _reverse_cost_lower_bounds(
         self,
         goal: Node,
         cost_function: ScenicCostFunction,
-    ) -> Optional[Dict[str, float]]:
+    ) -> dict[str, float] | None:
         """Return exact unconstrained cost-to-goal bounds for built-in costs."""
         if not self._reverse_cost_eligible(cost_function):
             return None
         snapshot = self._active_or_build_reverse_snapshot(cost_function)
         if snapshot is None:
             return None
-        lower_bounds: Dict[str, float] = {goal.id: 0.0}
-        frontier: List[Tuple[float, str]] = [(0.0, goal.id)]
+        lower_bounds: dict[str, float] = {goal.id: 0.0}
+        frontier: list[tuple[float, str]] = [(0.0, goal.id)]
         while frontier:
             _check_active_deadline()
             cost, node_id = heapq.heappop(frontier)
@@ -6200,9 +5873,7 @@ class ScenicRoutePlanner:
                 previous_cost = lower_bounds.get(predecessor_id)
                 if previous_cost is None or next_cost < previous_cost:
                     lower_bounds[predecessor_id] = next_cost
-                    heapq.heappush(
-                        frontier, (next_cost, predecessor_id)
-                    )
+                    heapq.heappush(frontier, (next_cost, predecessor_id))
         if (
             snapshot.graph is not self.graph
             or snapshot.graph._heuristic_cache_stamp() != snapshot.stamp
@@ -6215,18 +5886,16 @@ class ScenicRoutePlanner:
         goal: Node,
         cost_function: ScenicCostFunction,
         lambda_value: float,
-    ) -> Optional[Dict[str, float]]:
+    ) -> dict[str, float] | None:
         """Return a reverse potential for ``cost + lambda * duration``."""
         if not self._reverse_cost_eligible(cost_function):
             return None
-        lagrangian_lambda = self._validated_nonnegative(
-            lambda_value, "lambda_value"
-        )
+        lagrangian_lambda = self._validated_nonnegative(lambda_value, "lambda_value")
         snapshot = self._active_or_build_reverse_snapshot(cost_function)
         if snapshot is None:
             return None
-        lower_bounds: Dict[str, float] = {goal.id: 0.0}
-        frontier: List[Tuple[float, str]] = [(0.0, goal.id)]
+        lower_bounds: dict[str, float] = {goal.id: 0.0}
+        frontier: list[tuple[float, str]] = [(0.0, goal.id)]
         while frontier:
             _check_active_deadline()
             augmented_cost, node_id = heapq.heappop(frontier)
@@ -6242,23 +5911,15 @@ class ScenicRoutePlanner:
                 augmented_edge_cost = (
                     edge_cost + lagrangian_lambda * edge_duration_minutes
                 )
-                if (
-                    not math.isfinite(augmented_edge_cost)
-                    or augmented_edge_cost < 0.0
-                ):
+                if not math.isfinite(augmented_edge_cost) or augmented_edge_cost < 0.0:
                     return None
                 next_augmented_cost = augmented_cost + augmented_edge_cost
-                if (
-                    not math.isfinite(next_augmented_cost)
-                    or next_augmented_cost < 0.0
-                ):
+                if not math.isfinite(next_augmented_cost) or next_augmented_cost < 0.0:
                     return None
                 previous_cost = lower_bounds.get(predecessor_id)
                 if previous_cost is None or next_augmented_cost < previous_cost:
                     lower_bounds[predecessor_id] = next_augmented_cost
-                    heapq.heappush(
-                        frontier, (next_augmented_cost, predecessor_id)
-                    )
+                    heapq.heappush(frontier, (next_augmented_cost, predecessor_id))
         if (
             snapshot.graph is not self.graph
             or snapshot.graph._heuristic_cache_stamp() != snapshot.stamp
@@ -6274,7 +5935,7 @@ class ScenicRoutePlanner:
         lambda_value: float,
         max_path_minutes: float,
         incumbent_cost: float,
-    ) -> Optional[bool]:
+    ) -> bool | None:
         """Check ``g + P_lambda + lambda*g_t - lambda*C`` conservatively."""
         try:
             cumulative_cost = float(cumulative_cost)
@@ -6365,13 +6026,11 @@ class ScenicRoutePlanner:
         max_path_minutes: float | None = None,
         max_feasible_cost: float | None = None,
         shortest_duration_minutes: float | None = None,
-    ) -> Optional[List[Edge]]:
+    ) -> list[Edge] | None:
         """Find the least-cost path under a duration cap in minutes."""
         if max_path_minutes is None:
             raise ValueError("max_path_minutes is required")
-        cap = self._validated_nonnegative(
-            max_path_minutes, "max_path_minutes"
-        )
+        cap = self._validated_nonnegative(max_path_minutes, "max_path_minutes")
         shortest_for_lagrangian = None
         if shortest_duration_minutes is not None:
             shortest_for_lagrangian = self._validated_nonnegative(
@@ -6382,39 +6041,30 @@ class ScenicRoutePlanner:
             incumbent_cost = self._validated_nonnegative(
                 max_feasible_cost, "max_feasible_cost"
             )
-        reverse_cost_lower_bounds: Optional[Dict[str, float]] = None
-        reverse_lower_bounds: Optional[Dict[str, float]] = None
-        lagrangian_potentials: List[
-            Tuple[float, Dict[str, float], object]
-        ] = []
-        reverse_snapshot: Optional[_ReversePredecessorSnapshot] = None
-        preprocess_reverse = (
-            len(self.graph.edges) <= self._LARGE_GRAPH_EDGE_THRESHOLD
-            and not (
-                len(self.graph.edges) > self._REVERSE_PREPROCESS_EDGE_THRESHOLD
-                and cap <= self._SHORT_DURATION_CAP_MINUTES
-            )
+        reverse_cost_lower_bounds: dict[str, float] | None = None
+        reverse_lower_bounds: dict[str, float] | None = None
+        lagrangian_potentials: list[tuple[float, dict[str, float], object]] = []
+        reverse_snapshot: _ReversePredecessorSnapshot | None = None
+        preprocess_reverse = len(
+            self.graph.edges
+        ) <= self._LARGE_GRAPH_EDGE_THRESHOLD and not (
+            len(self.graph.edges) > self._REVERSE_PREPROCESS_EDGE_THRESHOLD
+            and cap <= self._SHORT_DURATION_CAP_MINUTES
         )
         if preprocess_reverse:
-            reverse_snapshot = self._build_reverse_predecessor_snapshot(
-                cost_function
-            )
+            reverse_snapshot = self._build_reverse_predecessor_snapshot(cost_function)
             if reverse_snapshot is not None:
                 self._active_reverse_snapshot = reverse_snapshot
                 try:
                     if incumbent_cost is not None:
-                        reverse_cost_lower_bounds = (
-                            self._reverse_cost_lower_bounds(
-                                goal, cost_function
-                            )
+                        reverse_cost_lower_bounds = self._reverse_cost_lower_bounds(
+                            goal, cost_function
                         )
                         if (
                             shortest_for_lagrangian is not None
                             and shortest_for_lagrangian > 0.0
                         ):
-                            base_lambda = (
-                                incumbent_cost / shortest_for_lagrangian
-                            )
+                            base_lambda = incumbent_cost / shortest_for_lagrangian
                             if math.isfinite(base_lambda) and base_lambda > 0.0:
                                 for lambda_value in (
                                     base_lambda,
@@ -6455,20 +6105,17 @@ class ScenicRoutePlanner:
             reverse_lower_bounds = None
             lagrangian_potentials = []
         use_reverse_cost_pruning = (
-            reverse_snapshot is not None
-            and reverse_cost_lower_bounds is not None
+            reverse_snapshot is not None and reverse_cost_lower_bounds is not None
         )
         use_reverse_resource_pruning = (
             reverse_snapshot is not None and reverse_lower_bounds is not None
         )
-        labels: Dict[int, _PathLabel] = {
+        labels: dict[int, _PathLabel] = {
             0: _PathLabel(0, start.id, 0.0, 0.0, None, None)
         }
-        labels_at_node: Dict[str, List[int]] = {start.id: [0]}
+        labels_at_node: dict[str, list[int]] = {start.id: [0]}
         active_labels = {0}
-        frontier: List[Tuple[float, float, int]] = [
-            (0.0, 0.0, 0)
-        ]
+        frontier: list[tuple[float, float, int]] = [(0.0, 0.0, 0)]
         next_label_id = 1
         search_stamp = self.graph._heuristic_cache_stamp()
         edge_iterator = self._iter_edges
@@ -6514,9 +6161,7 @@ class ScenicRoutePlanner:
                 active_labels.remove(label_id)
                 continue
             if use_reverse_cost_pruning:
-                reverse_cost_lower_bound = reverse_cost_lower_bounds.get(
-                    label.node_id
-                )
+                reverse_cost_lower_bound = reverse_cost_lower_bounds.get(label.node_id)
                 if (
                     reverse_cost_lower_bound is None
                     or not math.isfinite(reverse_cost_lower_bound)
@@ -6529,9 +6174,7 @@ class ScenicRoutePlanner:
                     continue
             if lagrangian_potentials and incumbent_cost is not None:
                 lagrangian_prune = False
-                valid_potentials: List[
-                    Tuple[float, Dict[str, float], object]
-                ] = []
+                valid_potentials: list[tuple[float, dict[str, float], object]] = []
                 for (
                     lambda_value,
                     potential,
@@ -6545,26 +6188,21 @@ class ScenicRoutePlanner:
                     label_duration_minutes = label.cumulative_duration_minutes
                     lambda_duration = lambda_value * label_duration_minutes
                     lambda_cap = lambda_value * cap
-                    if (
-                        not math.isfinite(lambda_duration)
-                        or not math.isfinite(lambda_cap)
+                    if not math.isfinite(lambda_duration) or not math.isfinite(
+                        lambda_cap
                     ):
                         continue
-                    lagrangian_exceeds = (
-                        self._lagrangian_bound_exceeds_incumbent(
-                            label.cumulative_cost,
-                            augmented_lower_bound,
-                            label_duration_minutes,
-                            lambda_value,
-                            cap,
-                            incumbent_cost,
-                        )
+                    lagrangian_exceeds = self._lagrangian_bound_exceeds_incumbent(
+                        label.cumulative_cost,
+                        augmented_lower_bound,
+                        label_duration_minutes,
+                        lambda_value,
+                        cap,
+                        incumbent_cost,
                     )
                     if lagrangian_exceeds is None:
                         continue
-                    valid_potentials.append(
-                        (lambda_value, potential, potential_stamp)
-                    )
+                    valid_potentials.append((lambda_value, potential, potential_stamp))
                     if lagrangian_exceeds:
                         lagrangian_prune = True
                         break
@@ -6572,9 +6210,8 @@ class ScenicRoutePlanner:
                 if lagrangian_prune:
                     continue
 
-
             if label.node_id == goal.id:
-                path: List[Edge] = []
+                path: list[Edge] = []
                 current = label
                 while current.incoming_edge is not None:
                     path.append(current.incoming_edge)
@@ -6586,21 +6223,16 @@ class ScenicRoutePlanner:
             if use_reverse_resource_pruning:
                 reverse_lower_bound = reverse_lower_bounds.get(label.node_id)
                 label_duration_minutes = label.cumulative_duration_minutes
-                if (
-                    reverse_lower_bound is None
-                    or self._duration_bound_exceeds_cap(
-                        label_duration_minutes,
-                        reverse_lower_bound,
-                        cap,
-                    )
+                if reverse_lower_bound is None or self._duration_bound_exceeds_cap(
+                    label_duration_minutes,
+                    reverse_lower_bound,
+                    cap,
                 ):
                     continue
 
             for edge in edge_iterator(label.node_id):
                 if builtin_cost:
-                    if avoid_highways and is_highway_road_type(
-                        edge.road_type
-                    ):
+                    if avoid_highways and is_highway_road_type(edge.road_type):
                         continue
                 elif not self._edge_is_eligible(edge, cost_function):
                     continue
@@ -6615,16 +6247,11 @@ class ScenicRoutePlanner:
                 if next_duration > cap:
                     continue
                 if use_reverse_resource_pruning:
-                    reverse_lower_bound = reverse_lower_bounds.get(
-                        edge.end_node_id
-                    )
-                    if (
-                        reverse_lower_bound is None
-                        or self._duration_bound_exceeds_cap(
-                            next_duration,
-                            reverse_lower_bound,
-                            cap,
-                        )
+                    reverse_lower_bound = reverse_lower_bounds.get(edge.end_node_id)
+                    if reverse_lower_bound is None or self._duration_bound_exceeds_cap(
+                        next_duration,
+                        reverse_lower_bound,
+                        cap,
                     ):
                         continue
                 edge_cost = validate_nonnegative(
@@ -6660,32 +6287,25 @@ class ScenicRoutePlanner:
                     ) in lagrangian_potentials:
                         if potential_stamp != current_stamp:
                             continue
-                        augmented_lower_bound = potential.get(
-                            edge.end_node_id
-                        )
+                        augmented_lower_bound = potential.get(edge.end_node_id)
                         if augmented_lower_bound is None:
                             continue
                         if not math.isfinite(augmented_lower_bound):
                             continue
                         edge_duration_minutes = next_duration
-                        lambda_duration = (
-                            lambda_value * edge_duration_minutes
-                        )
+                        lambda_duration = lambda_value * edge_duration_minutes
                         lambda_cap = lambda_value * cap
-                        if (
-                            not math.isfinite(lambda_duration)
-                            or not math.isfinite(lambda_cap)
+                        if not math.isfinite(lambda_duration) or not math.isfinite(
+                            lambda_cap
                         ):
                             continue
-                        lagrangian_exceeds = (
-                            self._lagrangian_bound_exceeds_incumbent(
-                                next_cost,
-                                augmented_lower_bound,
-                                edge_duration_minutes,
-                                lambda_value,
-                                cap,
-                                incumbent_cost,
-                            )
+                        lagrangian_exceeds = self._lagrangian_bound_exceeds_incumbent(
+                            next_cost,
+                            augmented_lower_bound,
+                            edge_duration_minutes,
+                            lambda_value,
+                            cap,
+                            incumbent_cost,
                         )
                         if lagrangian_exceeds is None:
                             continue
@@ -6708,22 +6328,17 @@ class ScenicRoutePlanner:
                     edge,
                 )
                 existing_ids = labels_at_node.get(edge.end_node_id, [])
-                candidate_duration_minutes = (
-                    candidate.cumulative_duration_minutes
-                )
+                candidate_duration_minutes = candidate.cumulative_duration_minutes
                 candidate_dominated = False
-                candidate_dominators: List[int] = []
+                candidate_dominators: list[int] = []
                 for existing_id in existing_ids:
                     if existing_id not in active_labels:
                         continue
                     existing = labels[existing_id]
-                    existing_duration_minutes = (
-                        existing.cumulative_duration_minutes
-                    )
+                    existing_duration_minutes = existing.cumulative_duration_minutes
                     if (
                         existing_duration_minutes == candidate_duration_minutes
-                        and existing.cumulative_cost
-                        == candidate.cumulative_cost
+                        and existing.cumulative_cost == candidate.cumulative_cost
                     ):
                         candidate_dominated = True
                         break
@@ -6752,7 +6367,6 @@ class ScenicRoutePlanner:
 
         return None
 
-
     @staticmethod
     def _edge_duration_minutes(edge: Edge) -> float:
         return ScenicRoutePlanner._validated_nonnegative(
@@ -6760,13 +6374,13 @@ class ScenicRoutePlanner:
         )
 
     @classmethod
-    def _path_duration_minutes(cls, edges: List[Edge]) -> float:
+    def _path_duration_minutes(cls, edges: list[Edge]) -> float:
         return float(sum(cls._edge_duration_minutes(edge) for edge in edges))
 
     def _reconstruct_path(
-        self, came_from: Dict[str, Tuple[str, Edge]], goal_id: str
-    ) -> List[Edge]:
-        edges: List[Edge] = []
+        self, came_from: dict[str, tuple[str, Edge]], goal_id: str
+    ) -> list[Edge]:
+        edges: list[Edge] = []
         node_id = goal_id
         while node_id in came_from:
             prev_node, edge = came_from[node_id]
@@ -6777,20 +6391,20 @@ class ScenicRoutePlanner:
 
     def _path_to_route(
         self,
-        edges: List[Edge],
+        edges: list[Edge],
         *,
-        start_node: Optional[Node] = None,
-        goal_node: Optional[Node] = None,
+        start_node: Node | None = None,
+        goal_node: Node | None = None,
         evaluation: object = None,
-        fastest_duration_minutes: Optional[float] = None,
+        fastest_duration_minutes: float | None = None,
         requested_max_detour_factor: float = 1.0,
         exact: bool = False,
         exactness_status: str = "uncertified",
-        optimality_gap: Optional[float] = None,
-        certified_upper_bound: Optional[float] = None,
+        optimality_gap: float | None = None,
+        certified_upper_bound: float | None = None,
         algorithm: str = "uncertified-production-search",
-        zero_improvement_reason: Optional[str] = None,
-        search_diagnostics: Optional[Dict[str, object]] = None,
+        zero_improvement_reason: str | None = None,
+        search_diagnostics: dict[str, object] | None = None,
     ) -> Route:
         _check_active_deadline()
         if evaluation is None:
@@ -6809,9 +6423,7 @@ class ScenicRoutePlanner:
         total_distance_km = float(getattr(evaluation, "total_distance_km"))
         total_minutes = float(getattr(evaluation, "duration_minutes"))
         raw_scenic = float(getattr(evaluation, "raw_scenic_score"))
-        normalized_scenic = float(
-            getattr(evaluation, "normalized_scenic_score")
-        )
+        normalized_scenic = float(getattr(evaluation, "normalized_scenic_score"))
         evaluation_edge_ids = tuple(getattr(evaluation, "edge_ids"))
         score_run = tuple(getattr(evaluation, "score_run"))
         duration_utility = float(getattr(evaluation, "duration_utility"))
@@ -6831,11 +6443,11 @@ class ScenicRoutePlanner:
         else:
             actual_ratio = 1.0 if total_minutes == 0.0 else float("inf")
 
-        segments: List[RouteSegment] = []
-        canonical_edge_ids: List[str] = []
-        traversal_ids: List[str] = []
-        waypoints: List[Tuple[float, float]] = []
-        normalized_score_run: List[Tuple[str, float]] = []
+        segments: list[RouteSegment] = []
+        canonical_edge_ids: list[str] = []
+        traversal_ids: list[str] = []
+        waypoints: list[tuple[float, float]] = []
+        normalized_score_run: list[tuple[str, float]] = []
         if edges:
             start_node = start_node or self.graph.get_node(edges[0].start_node_id)
             goal_node = goal_node or self.graph.get_node(edges[-1].end_node_id)
@@ -6912,9 +6524,7 @@ class ScenicRoutePlanner:
                 waypoints.append(
                     (float(start_coordinate[0]), float(start_coordinate[1]))
                 )
-            waypoints.append(
-                (float(end_coordinate[0]), float(end_coordinate[1]))
-            )
+            waypoints.append((float(end_coordinate[0]), float(end_coordinate[1])))
 
         edge_ids = tuple(canonical_edge_ids)
         score_run = tuple(normalized_score_run)
@@ -6937,13 +6547,9 @@ class ScenicRoutePlanner:
             actual_duration_ratio=actual_ratio,
             exact=bool(exact),
             exactness_status=str(exactness_status),
-            optimality_gap=(
-                None if optimality_gap is None else float(optimality_gap)
-            ),
+            optimality_gap=(None if optimality_gap is None else float(optimality_gap)),
             certified_upper_bound=(
-                None
-                if certified_upper_bound is None
-                else float(certified_upper_bound)
+                None if certified_upper_bound is None else float(certified_upper_bound)
             ),
             highway_count=int(getattr(evaluation, "highway_count")),
             score_coverage=float(getattr(evaluation, "score_coverage")),

@@ -15,6 +15,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+
 from scenicdriver.data_pipeline.source_contracts import SourceAsset
 
 

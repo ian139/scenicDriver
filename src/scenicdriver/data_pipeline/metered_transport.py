@@ -43,12 +43,13 @@ import random
 import re
 import threading
 import time as _time
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from http.client import IncompleteRead as _HttpIncompleteRead
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Protocol
 
 import botocore.exceptions as _boto_exc
 
@@ -548,7 +549,7 @@ def _check_secret_free(record: dict[str, Any]) -> None:
 
 def _iso_timestamp(ts: float) -> str:
     return (
-        datetime.fromtimestamp(ts, tz=timezone.utc)
+        datetime.fromtimestamp(ts, tz=UTC)
         .isoformat(timespec="seconds")
         .replace("+00:00", "Z")
     )
@@ -799,7 +800,7 @@ def _to_iso(value: Any) -> str | None:
     if isinstance(value, str):
         return value
     if isinstance(value, datetime):
-        return value.astimezone(timezone.utc).isoformat()
+        return value.astimezone(UTC).isoformat()
     return str(value)
 
 

@@ -7,7 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from scripts.deploy.bootstrap_beta_artifacts import ArtifactBootstrapError, bootstrap, load_manifest
+from scripts.deploy.bootstrap_beta_artifacts import (
+    ArtifactBootstrapError,
+    bootstrap,
+    load_manifest,
+)
 
 
 def _manifest(
@@ -48,7 +52,9 @@ class FakeS3:
         Path(filename).write_bytes(self.payload)
 
 
-def test_check_only_accepts_matching_file_without_s3_configuration(tmp_path: Path) -> None:
+def test_check_only_accepts_matching_file_without_s3_configuration(
+    tmp_path: Path,
+) -> None:
     payload = b"already bootstrapped"
     manifest = tmp_path / "manifest.json"
     _manifest(manifest, payload=payload)
@@ -59,6 +65,7 @@ def test_check_only_accepts_matching_file_without_s3_configuration(tmp_path: Pat
     statuses = bootstrap(manifest, project_root=tmp_path, check_only=True)
 
     assert statuses == ("ok: artifact",)
+
 
 def test_matching_artifact_is_not_downloaded_again(tmp_path: Path) -> None:
     payload = b"already present"
@@ -99,10 +106,16 @@ def test_missing_artifact_downloads_from_prefix_and_verifies(tmp_path: Path) -> 
     assert (tmp_path / "runtime/artifact.bin").read_bytes() == payload
     assert client.calls[0][:2] == ("example-bucket", "beta/v1/objects/artifact.bin")
 
+
 def test_gzip_download_is_decompressed_before_verification(tmp_path: Path) -> None:
     payload = b"compressed artifact" * 100
     manifest = tmp_path / "manifest.json"
-    _manifest(manifest, payload=payload, source_key="objects/artifact.bin.gz", compression="gzip")
+    _manifest(
+        manifest,
+        payload=payload,
+        source_key="objects/artifact.bin.gz",
+        compression="gzip",
+    )
     client = FakeS3(gzip.compress(payload))
 
     statuses = bootstrap(
@@ -162,7 +175,9 @@ def test_gzip_expansion_stops_at_manifest_bound_and_preserves_destination(
     assert list(destination.parent.iterdir()) == [destination]
 
 
-def test_mismatched_download_is_refused_and_existing_file_is_preserved(tmp_path: Path) -> None:
+def test_mismatched_download_is_refused_and_existing_file_is_preserved(
+    tmp_path: Path,
+) -> None:
     expected = b"expected"
     manifest = tmp_path / "manifest.json"
     _manifest(manifest, payload=expected)
@@ -196,12 +211,15 @@ def test_check_only_reports_missing_or_mismatched_artifacts(tmp_path: Path) -> N
     with pytest.raises(ArtifactBootstrapError, match="missing or mismatched"):
         bootstrap(manifest, project_root=tmp_path, check_only=True)
 
+
 def test_plain_checksum_manifest_matches_json_manifest() -> None:
     root = Path(__file__).resolve().parents[1]
     specs = load_manifest(root / "deploy/beta_artifacts.json")
     expected = {spec.destination: spec.sha256 for spec in specs}
     actual: dict[str, str] = {}
-    for line in (root / "deploy/beta_artifacts.sha256").read_text(encoding="utf-8").splitlines():
+    for line in (
+        (root / "deploy/beta_artifacts.sha256").read_text(encoding="utf-8").splitlines()
+    ):
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         digest, destination = line.split(maxsplit=1)

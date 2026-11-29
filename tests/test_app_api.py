@@ -1,27 +1,30 @@
 from __future__ import annotations
 
-import io
 import hashlib
+import io
 import json
-from pathlib import Path
-import struct
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import ProcessPoolExecutor
 import multiprocessing
+import struct
+import sys
 import threading
 import time
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import patch
-import sys
 
 import pandas as pd
-
-from PIL import Image
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from scenicdriver.app_api.contrib_repo import ContribConfig, ContribRepo
+from scenicdriver.route_planner.cancellation import (
+    RoutingCancelled,
+    RoutingDeadline,
+    RoutingTimeout,
+)
 
 # The exported app retains this repository, so retain its root for the module's
 # lifetime too. Restore main's by-value constructor binding after the import.
@@ -32,13 +35,7 @@ with patch(
 ):
     import scenicdriver.app_api.main as app_api
 app_api.ContribRepo = ContribRepo
-
-from scenicdriver.route_planner.cancellation import (
-    RoutingCancelled,
-    RoutingDeadline,
-    RoutingTimeout,
-)
-from scenicdriver.app_api.main import create_app
+create_app = app_api.create_app
 
 
 @pytest.fixture(autouse=True)
@@ -85,7 +82,9 @@ def _route_runtime(monkeypatch):
 def contrib_repo(tmp_path, monkeypatch, _route_runtime):
     source = tmp_path / "source.csv"
     seed = tmp_path / "seed.csv"
-    rows = [{"image_path": f"philadelphia/{i}.jpg", "scenic_human": 6.5} for i in range(40)]
+    rows = [
+        {"image_path": f"philadelphia/{i}.jpg", "scenic_human": 6.5} for i in range(40)
+    ]
     pd.DataFrame(rows).to_csv(source, index=False)
     pd.DataFrame(rows).to_csv(seed, index=False)
     repo = ContribRepo(ContribConfig(tmp_path / "contrib", seed, source))
@@ -235,10 +234,13 @@ def test_northeast_expanded_region_configuration_and_discovery() -> None:
     )
     assert ne_region["is_default"] is False
     assert ne_region["source"] == "config"
-    assert ne_region["graph_exists"] is (
-        app_api.PROJECT_ROOT
-        / "data/processed/road_graphs/northeast_expanded_scored_tiles_v1/road_graph.compact.json"
-    ).is_file()
+    assert (
+        ne_region["graph_exists"]
+        is (
+            app_api.PROJECT_ROOT
+            / "data/processed/road_graphs/northeast_expanded_scored_tiles_v1/road_graph.compact.json"
+        ).is_file()
+    )
     if not ne_region["graph_exists"]:
         assert ne_region["route_planning_enabled"] is False
 
@@ -322,7 +324,9 @@ def test_preload_configured_route_assets_skips_disabled_route_planning(
     def _fail_preload(*args: Any, **kwargs: Any) -> Any:
         nonlocal preload_called
         preload_called = True
-        raise AssertionError("preload_route_assets should not be called for disabled region")
+        raise AssertionError(
+            "preload_route_assets should not be called for disabled region"
+        )
 
     monkeypatch.setattr(app_api, "preload_route_assets", _fail_preload)
 
@@ -341,19 +345,32 @@ def _write_graph_readiness(graph: Path) -> Path:
     import hashlib
 
     gate = graph.parent / "run.json"
-    gate.write_text(json.dumps({
-        "output_graph": str(graph),
-        "graph_sha256": hashlib.sha256(graph.read_bytes()).hexdigest(),
-        "graph_size_bytes": graph.stat().st_size,
-        "counts": {"nodes": 2, "edges": 1},
-    }), encoding="utf-8")
+    gate.write_text(
+        json.dumps(
+            {
+                "output_graph": str(graph),
+                "graph_sha256": hashlib.sha256(graph.read_bytes()).hexdigest(),
+                "graph_size_bytes": graph.stat().st_size,
+                "counts": {"nodes": 2, "edges": 1},
+            }
+        ),
+        encoding="utf-8",
+    )
     return gate
 
 
 @pytest.mark.parametrize("configured", [False, True])
-@pytest.mark.parametrize("gate_state", [
-    "missing", "malformed", "empty", "bad_hash", "wrong_graph", "stale_gate",
-])
+@pytest.mark.parametrize(
+    "gate_state",
+    [
+        "missing",
+        "malformed",
+        "empty",
+        "bad_hash",
+        "wrong_graph",
+        "stale_gate",
+    ],
+)
 def test_unready_regions_do_not_list_route_compare_or_preload(
     tmp_path, monkeypatch, configured, gate_state
 ) -> None:
@@ -364,11 +381,15 @@ def test_unready_regions_do_not_list_route_compare_or_preload(
     report = tmp_path / "report.json"
     report.write_text('{"tiles": [], "summary": {}}', encoding="utf-8")
     item = {
-        "region": "test_region", "graph_path": str(graph),
-        "tile_scores_path": str(report), "run_name": "test-run",
+        "region": "test_region",
+        "graph_path": str(graph),
+        "tile_scores_path": str(report),
+        "run_name": "test-run",
     }
     monkeypatch.setattr(app_api, "ROAD_GRAPHS_DIR", tmp_path)
-    monkeypatch.setattr(app_api, "_configured_regions", lambda: [item] if configured else [])
+    monkeypatch.setattr(
+        app_api, "_configured_regions", lambda: [item] if configured else []
+    )
     monkeypatch.setattr(app_api, "_default_region_key", lambda: None)
     gate = graph_dir / "run.json"
     if gate_state == "malformed":
@@ -385,16 +406,25 @@ def test_unready_regions_do_not_list_route_compare_or_preload(
     elif gate_state == "stale_gate":
         _write_graph_readiness(graph)
         assert app_api._list_regions()[0]["route_planning_enabled"] is True
-        graph.write_text("[]", encoding="utf-8")  # Same size; the old digest must not be reused.
+        graph.write_text(
+            "[]", encoding="utf-8"
+        )  # Same size; the old digest must not be reused.
     rows = app_api._list_regions()
     assert rows[0]["graph_exists"] is True
     assert rows[0]["route_planning_enabled"] is False
-    response = client.post("/v1/route/compare", json={
-        "region": "test_region",
-        "start": {"lat": 42, "lon": -72}, "end": {"lat": 42.01, "lon": -72},
-    })
+    response = client.post(
+        "/v1/route/compare",
+        json={
+            "region": "test_region",
+            "start": {"lat": 42, "lon": -72},
+            "end": {"lat": 42.01, "lon": -72},
+        },
+    )
     assert response.status_code == 404
-    assert response.json()["detail"] == "Route assets are unavailable for region 'test_region'"
+    assert (
+        response.json()["detail"]
+        == "Route assets are unavailable for region 'test_region'"
+    )
     if configured:
         diagnostics = app_api._preload_configured_route_assets(mode="best_effort")
         assert diagnostics["loaded_regions"] == []
@@ -405,14 +435,18 @@ def test_unready_regions_do_not_list_route_compare_or_preload(
 
 
 @pytest.mark.parametrize("configured", [False, True])
-def test_region_readiness_is_withdrawn_during_graph_swap(tmp_path, monkeypatch, configured) -> None:
+def test_region_readiness_is_withdrawn_during_graph_swap(
+    tmp_path, monkeypatch, configured
+) -> None:
     graph_dir = tmp_path / "test_region"
     graph_dir.mkdir()
     graph = graph_dir / "road_graph.json"
     graph.write_text("{}", encoding="utf-8")
     item = {"region": "test_region", "graph_path": str(graph)}
     monkeypatch.setattr(app_api, "ROAD_GRAPHS_DIR", tmp_path)
-    monkeypatch.setattr(app_api, "_configured_regions", lambda: [item] if configured else [])
+    monkeypatch.setattr(
+        app_api, "_configured_regions", lambda: [item] if configured else []
+    )
     monkeypatch.setattr(app_api, "_default_region_key", lambda: None)
     gate = _write_graph_readiness(graph)
     assert app_api._list_regions()[0]["route_planning_enabled"] is True
@@ -425,6 +459,7 @@ def test_region_readiness_is_withdrawn_during_graph_swap(tmp_path, monkeypatch, 
     _write_graph_readiness(graph)
     assert app_api._list_regions()[0]["route_planning_enabled"] is True
     assert app_api._region_to_graph("test_region") == graph
+
 
 def test_region_graph_fallback_and_discovery_support_sqlite(
     tmp_path, monkeypatch
@@ -554,6 +589,7 @@ def test_heatmap_uses_report_score_range(tmp_path, monkeypatch) -> None:
 
 def test_heatmap_image_preserves_z14_tile_grid(tmp_path, monkeypatch) -> None:
     import math
+
     run_name = "new-england-test"
     report_dir = tmp_path / run_name / "report"
     report_dir.mkdir(parents=True)
@@ -631,7 +667,10 @@ def test_search_suggest_and_retrieve_contract(monkeypatch) -> None:
             {
                 "features": [
                     {
-                        "geometry": {"type": "Point", "coordinates": [-68.771305, 44.801616]},
+                        "geometry": {
+                            "type": "Point",
+                            "coordinates": [-68.771305, 44.801616],
+                        },
                         "properties": {
                             "name": "Bangor",
                             "full_address": "Bangor, Maine",
@@ -708,13 +747,17 @@ def test_validated_route_projects_canonical_artifacts(tmp_path, monkeypatch) -> 
                     "matched_ratio": 1.0,
                 },
                 "scenic": {
-                    "route_kind": "scenic", "total_distance_km": 461.2,
-                    "estimated_duration_minutes": 400, "raw_scenic_score": 7,
+                    "route_kind": "scenic",
+                    "total_distance_km": 461.2,
+                    "estimated_duration_minutes": 400,
+                    "raw_scenic_score": 7,
                     "normalized_scenic_score": 0.7,
                 },
                 "baseline": {
-                    "route_kind": "baseline", "total_distance_km": 471.0,
-                    "estimated_duration_minutes": 390, "raw_scenic_score": 6,
+                    "route_kind": "baseline",
+                    "total_distance_km": 471.0,
+                    "estimated_duration_minutes": 390,
+                    "raw_scenic_score": 6,
                     "normalized_scenic_score": 0.6,
                 },
             }
@@ -747,7 +790,9 @@ def test_validated_route_projects_canonical_artifacts(tmp_path, monkeypatch) -> 
         assert route["snapped_start"] == [44, -73]
         assert route["snapped_end"] == [45, -69]
         assert feature["properties"] == {
-            "route_kind": kind, "snapped_start": [44, -73], "snapped_end": [45, -69],
+            "route_kind": kind,
+            "snapped_start": [44, -73],
+            "snapped_end": [45, -69],
         }
     assert payload["routes"]["scenic"]["total_distance_km"] == 461.2
     assert payload["score_mapping"] == {
@@ -765,13 +810,20 @@ def _new_contributor(display_name: str = "Tester") -> tuple[str, dict[str, str]]
     response = client.post("/v1/contrib/profile", json={"display_name": display_name})
     assert response.status_code == 201
     body = response.json()
-    return body["profile"]["contributor_id"], {"X-Contributor-Token": body["contributor_token"]}
+    return body["profile"]["contributor_id"], {
+        "X-Contributor-Token": body["contributor_token"]
+    }
 
 
 def _contrib_payload(repo, contributor_id="tester", **changes):
     task = repo.next_tasks(contributor_id, "philadelphia", count=1)[0]
-    return {"contributor_id": contributor_id, "task_id": task["task_id"],
-            "image_path": task["image_path"], "scenic_human": 6.5, **changes}
+    return {
+        "contributor_id": contributor_id,
+        "task_id": task["task_id"],
+        "image_path": task["image_path"],
+        "scenic_human": 6.5,
+        **changes,
+    }
 
 
 def _label_body(payload):
@@ -802,42 +854,61 @@ def test_contrib_token_holder_flow_end_to_end(contrib_repo, monkeypatch) -> None
     assert hashlib.sha256(token.encode()).hexdigest() in stored
     headers = {"X-Contributor-Token": token}
 
-    start = client.post("/v1/contrib/session/start", json={"region": "philadelphia"},
-                        headers=headers)
+    start = client.post(
+        "/v1/contrib/session/start", json={"region": "philadelphia"}, headers=headers
+    )
     assert start.status_code == 200
     assert start.json()["profile"]["contributor_id"] == contributor_id
     assert start.json()["tasks"]
-    more = client.get("/v1/contrib/tasks/next", params={"region": "philadelphia", "count": 2},
-                      headers=headers)
+    more = client.get(
+        "/v1/contrib/tasks/next",
+        params={"region": "philadelphia", "count": 2},
+        headers=headers,
+    )
     assert more.status_code == 200
     task = more.json()["tasks"][0]
     assert task["task_id"] == start.json()["tasks"][0]["task_id"]
 
-    label = client.post("/v1/contrib/labels", headers=headers, json={
-        "task_id": task["task_id"], "image_path": task["image_path"], "scenic_human": 6.5,
-        "confidence": "high", "skip": False, "notes": "api smoke test",
-        "region": "philadelphia",
-    })
+    label = client.post(
+        "/v1/contrib/labels",
+        headers=headers,
+        json={
+            "task_id": task["task_id"],
+            "image_path": task["image_path"],
+            "scenic_human": 6.5,
+            "confidence": "high",
+            "skip": False,
+            "notes": "api smoke test",
+            "region": "philadelphia",
+        },
+    )
     assert label.status_code == 200
     assert label.json()["saved"] is True
     assert label.json()["record"]["contributor_id"] == contributor_id
 
-    renamed = client.patch("/v1/contrib/profile", json={"display_name": "Renamed"},
-                           headers=headers)
+    renamed = client.patch(
+        "/v1/contrib/profile", json={"display_name": "Renamed"}, headers=headers
+    )
     assert renamed.status_code == 200
     assert renamed.json()["profile"]["display_name"] == "Renamed"
 
     monkeypatch.setenv("CONTRIB_ADMIN_TOKEN", "admin-secret")
-    review = client.post("/v1/admin/contrib/review/run", headers={"X-Admin-Token": "admin-secret"})
+    review = client.post(
+        "/v1/admin/contrib/review/run", headers={"X-Admin-Token": "admin-secret"}
+    )
     assert review.status_code == 200
     assert review.json()["promoted"] == 1
 
     board = client.get("/v1/contrib/leaderboard").json()["leaderboard"]
-    assert [(row["contributor_id"], row["display_name"], row["credits"]) for row in board] == [
-        (contributor_id, "Renamed", 1.5)
-    ]
-    assert all("token_sha256" not in row and "agreement_count" not in row for row in board)
-    profile = client.get("/v1/contrib/profile", params={"contributor_id": contributor_id})
+    assert [
+        (row["contributor_id"], row["display_name"], row["credits"]) for row in board
+    ] == [(contributor_id, "Renamed", 1.5)]
+    assert all(
+        "token_sha256" not in row and "agreement_count" not in row for row in board
+    )
+    profile = client.get(
+        "/v1/contrib/profile", params={"contributor_id": contributor_id}
+    )
     assert profile.status_code == 200
     assert profile.json()["profile"] == board[0]
 
@@ -851,43 +922,102 @@ def test_contrib_profile_get_is_read_only(contrib_repo) -> None:
 
 def test_contrib_impersonation_with_known_id_is_rejected(contrib_repo) -> None:
     victim_id, victim_headers = _new_contributor("Victim")
-    victim_task = client.get("/v1/contrib/tasks/next", params={"region": "philadelphia", "count": 1},
-                             headers=victim_headers).json()["tasks"][0]
+    victim_task = client.get(
+        "/v1/contrib/tasks/next",
+        params={"region": "philadelphia", "count": 1},
+        headers=victim_headers,
+    ).json()["tasks"][0]
     # The victim's ID is public; knowing it must not grant any mutation.
-    assert client.get("/v1/contrib/leaderboard").json()["leaderboard"][0]["contributor_id"] == victim_id
-    forged_label = {"contributor_id": victim_id, "task_id": victim_task["task_id"],
-                    "image_path": victim_task["image_path"], "scenic_human": 6.5}
+    assert (
+        client.get("/v1/contrib/leaderboard").json()["leaderboard"][0]["contributor_id"]
+        == victim_id
+    )
+    forged_label = {
+        "contributor_id": victim_id,
+        "task_id": victim_task["task_id"],
+        "image_path": victim_task["image_path"],
+        "scenic_human": 6.5,
+    }
     before = _contrib_snapshot(contrib_repo)
-    for headers in ({}, {"X-Contributor-Token": victim_id}, {"X-Contributor-Token": "forged"}):
-        assert client.post("/v1/contrib/labels", json=forged_label, headers=headers).status_code == 401
-        assert client.post("/v1/contrib/labels", json=_label_body(forged_label),
-                           headers=headers).status_code == 401
-        assert client.post("/v1/contrib/session/start", json={"contributor_id": victim_id},
-                           headers=headers).status_code == 401
-        assert client.get("/v1/contrib/tasks/next", params={"contributor_id": victim_id},
-                          headers=headers).status_code == 401
-        assert client.patch("/v1/contrib/profile", json={"display_name": "Owned"},
-                            headers=headers).status_code == 401
+    for headers in (
+        {},
+        {"X-Contributor-Token": victim_id},
+        {"X-Contributor-Token": "forged"},
+    ):
+        assert (
+            client.post(
+                "/v1/contrib/labels", json=forged_label, headers=headers
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/v1/contrib/labels", json=_label_body(forged_label), headers=headers
+            ).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/v1/contrib/session/start",
+                json={"contributor_id": victim_id},
+                headers=headers,
+            ).status_code
+            == 401
+        )
+        assert (
+            client.get(
+                "/v1/contrib/tasks/next",
+                params={"contributor_id": victim_id},
+                headers=headers,
+            ).status_code
+            == 401
+        )
+        assert (
+            client.patch(
+                "/v1/contrib/profile", json={"display_name": "Owned"}, headers=headers
+            ).status_code
+            == 401
+        )
     assert _contrib_snapshot(contrib_repo) == before
 
     # A valid token cannot act for someone else: body identity is not accepted,
     # and the victim's task was never issued to the attacker.
     _, attacker_headers = _new_contributor("Attacker")
-    assert client.post("/v1/contrib/labels", json=forged_label,
-                       headers=attacker_headers).status_code == 422
-    assert client.post("/v1/contrib/labels", json=_label_body(forged_label),
-                       headers=attacker_headers).status_code == 422
+    assert (
+        client.post(
+            "/v1/contrib/labels", json=forged_label, headers=attacker_headers
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/v1/contrib/labels",
+            json=_label_body(forged_label),
+            headers=attacker_headers,
+        ).status_code
+        == 422
+    )
     assert _contrib_csv(contrib_repo, contrib_repo.pending_path).empty
     assert contrib_repo.get_profile(victim_id)["display_name"] == "Victim"
 
 
 def test_contrib_legacy_profile_without_token_cannot_mutate(contrib_repo) -> None:
     # Legacy CSVs predate token_sha256; their rows stay readable but immutable.
-    pd.DataFrame([{
-        "contributor_id": "legacy", "display_name": "Legacy", "credits": 3.0,
-        "approved_labels": 2, "pending_labels": 0, "agreement_score": 0.9,
-        "agreement_count": 2, "created_at": "2026-01-01", "updated_at": "2026-01-01",
-    }]).to_csv(contrib_repo.profiles_path, index=False)
+    pd.DataFrame(
+        [
+            {
+                "contributor_id": "legacy",
+                "display_name": "Legacy",
+                "credits": 3.0,
+                "approved_labels": 2,
+                "pending_labels": 0,
+                "agreement_score": 0.9,
+                "agreement_count": 2,
+                "created_at": "2026-01-01",
+                "updated_at": "2026-01-01",
+            }
+        ]
+    ).to_csv(contrib_repo.profiles_path, index=False)
     # The legacy snapshot is installed before the first database initialization.
     contrib_repo.db_path.unlink()
     repo = ContribRepo(contrib_repo.cfg)
@@ -900,8 +1030,12 @@ def test_contrib_legacy_profile_without_token_cannot_mutate(contrib_repo) -> Non
         assert repo.authenticate(token) is None
         headers = {"X-Contributor-Token": token}
         assert client.get("/v1/contrib/tasks/next", headers=headers).status_code == 401
-        assert client.patch("/v1/contrib/profile", json={"display_name": "x"},
-                            headers=headers).status_code == 401
+        assert (
+            client.patch(
+                "/v1/contrib/profile", json={"display_name": "x"}, headers=headers
+            ).status_code
+            == 401
+        )
     assert _contrib_csv(repo, repo.tasks_path).empty
 
 
@@ -911,11 +1045,19 @@ def test_contrib_concurrent_submissions_lose_nothing(contrib_repo):
     # Independent instances share SQLite's transactional write serialization.
     repos = [ContribRepo(repo.cfg) for _ in tasks]
     with ThreadPoolExecutor(max_workers=10) as workers:
-        list(workers.map(
-            lambda item: item[0].submit_label({
-                "contributor_id": "parallel", "task_id": item[1]["task_id"],
-                "image_path": item[1]["image_path"], "scenic_human": 6.5,
-            }), zip(repos, tasks)))
+        list(
+            workers.map(
+                lambda item: item[0].submit_label(
+                    {
+                        "contributor_id": "parallel",
+                        "task_id": item[1]["task_id"],
+                        "image_path": item[1]["image_path"],
+                        "scenic_human": 6.5,
+                    }
+                ),
+                zip(repos, tasks),
+            )
+        )
     pending = _contrib_csv(repo, repo.pending_path)
     assert set(pending["task_id"]) == {task["task_id"] for task in tasks}
     assert repo.get_profile("parallel")["pending_labels"] == 25
@@ -924,13 +1066,21 @@ def test_contrib_concurrent_submissions_lose_nothing(contrib_repo):
 @pytest.mark.parametrize("marker", ["", "NA", "N/A", "nan", "NaN", "null", "None"])
 @pytest.mark.parametrize("column", ["class_id", "scenic_score"])
 def test_contrib_optional_numeric_metadata_is_missing(contrib_repo, marker, column):
-    pd.DataFrame([{
-        "image_path": "philadelphia/NA.jpg", "class_id": "",
-        "class_name": "NA", "scenic_score": "", column: marker,
-    }]).to_csv(contrib_repo.cfg.labels_source_csv, index=False)
+    pd.DataFrame(
+        [
+            {
+                "image_path": "philadelphia/NA.jpg",
+                "class_id": "",
+                "class_name": "NA",
+                "scenic_score": "",
+                column: marker,
+            }
+        ]
+    ).to_csv(contrib_repo.cfg.labels_source_csv, index=False)
     _, headers = _new_contributor()
-    response = client.post("/v1/contrib/session/start", json={"region": "philadelphia"},
-                           headers=headers)
+    response = client.post(
+        "/v1/contrib/session/start", json={"region": "philadelphia"}, headers=headers
+    )
     assert response.status_code == 200
     task = response.json()["tasks"][0]
     assert task["class_id"] is None
@@ -940,38 +1090,60 @@ def test_contrib_optional_numeric_metadata_is_missing(contrib_repo, marker, colu
 
 
 def test_contrib_float_form_class_ids_beside_blanks(contrib_repo):
-    pd.DataFrame([
-        {"image_path": "philadelphia/1.jpg", "class_id": "1.0", "scenic_score": "6.5"},
-        {"image_path": "philadelphia/2.jpg", "class_id": "", "scenic_score": ""},
-    ]).to_csv(contrib_repo.cfg.labels_source_csv, index=False)
+    pd.DataFrame(
+        [
+            {
+                "image_path": "philadelphia/1.jpg",
+                "class_id": "1.0",
+                "scenic_score": "6.5",
+            },
+            {"image_path": "philadelphia/2.jpg", "class_id": "", "scenic_score": ""},
+        ]
+    ).to_csv(contrib_repo.cfg.labels_source_csv, index=False)
     _, headers = _new_contributor()
-    response = client.post("/v1/contrib/session/start", json={"region": "philadelphia"},
-                           headers=headers)
+    response = client.post(
+        "/v1/contrib/session/start", json={"region": "philadelphia"}, headers=headers
+    )
     assert response.status_code == 200
     tasks = response.json()["tasks"]
-    assert [(task["class_id"], task["scenic_score"]) for task in tasks] == [(1, 6.5), (None, None)]
+    assert [(task["class_id"], task["scenic_score"]) for task in tasks] == [
+        (1, 6.5),
+        (None, None),
+    ]
 
 
 @pytest.mark.parametrize("score", ["inf", "-inf", "Infinity", "-Infinity", "1e309"])
 def test_contrib_nonfinite_task_scores_are_rejected(contrib_repo, score):
-    pd.DataFrame([{
-        "image_path": "philadelphia/bad.jpg", "scenic_score": score,
-    }]).to_csv(contrib_repo.cfg.labels_source_csv, index=False)
+    pd.DataFrame(
+        [
+            {
+                "image_path": "philadelphia/bad.jpg",
+                "scenic_score": score,
+            }
+        ]
+    ).to_csv(contrib_repo.cfg.labels_source_csv, index=False)
     _, headers = _new_contributor()
-    response = client.post("/v1/contrib/session/start", json={"region": "philadelphia"},
-                           headers=headers)
+    response = client.post(
+        "/v1/contrib/session/start", json={"region": "philadelphia"}, headers=headers
+    )
     assert response.status_code == 422
     assert _contrib_csv(contrib_repo, contrib_repo.tasks_path).empty
 
 
 @pytest.mark.parametrize("class_id", ["1.5", "inf", "unknown"])
 def test_contrib_invalid_class_ids_are_rejected(contrib_repo, class_id):
-    pd.DataFrame([{
-        "image_path": "philadelphia/bad.jpg", "class_id": class_id,
-    }]).to_csv(contrib_repo.cfg.labels_source_csv, index=False)
+    pd.DataFrame(
+        [
+            {
+                "image_path": "philadelphia/bad.jpg",
+                "class_id": class_id,
+            }
+        ]
+    ).to_csv(contrib_repo.cfg.labels_source_csv, index=False)
     _, headers = _new_contributor()
-    response = client.post("/v1/contrib/session/start", json={"region": "philadelphia"},
-                           headers=headers)
+    response = client.post(
+        "/v1/contrib/session/start", json={"region": "philadelphia"}, headers=headers
+    )
     assert response.status_code == 422
     assert _contrib_csv(contrib_repo, contrib_repo.tasks_path).empty
 
@@ -984,17 +1156,31 @@ def _exercise_unpatched_apps(root):
     results = []
     for app, display_name in [(app_api.app, "imported"), (fresh, "fresh")]:
         with TestClient(app) as test_client:
-            created = test_client.post("/v1/contrib/profile", json={"display_name": display_name})
+            created = test_client.post(
+                "/v1/contrib/profile", json={"display_name": display_name}
+            )
             contributor_id = created.json()["profile"]["contributor_id"]
-            response = test_client.get("/v1/contrib/profile", params={"contributor_id": contributor_id})
-            results.append((created.status_code, response.status_code,
-                             response.json()["profile"]["display_name"]))
+            response = test_client.get(
+                "/v1/contrib/profile", params={"contributor_id": contributor_id}
+            )
+            results.append(
+                (
+                    created.status_code,
+                    response.status_code,
+                    response.json()["profile"]["display_name"],
+                )
+            )
     return results, (cfg.root_dir / "contributors.sqlite3").exists()
 
 
+@pytest.mark.integration
 def test_contrib_imported_app_and_unpatched_factory_remain_usable(tmp_path):
-    with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as workers:
-        results, persisted = workers.submit(_exercise_unpatched_apps, tmp_path / "factory").result(timeout=60)
+    with ProcessPoolExecutor(
+        max_workers=1, mp_context=multiprocessing.get_context("spawn")
+    ) as workers:
+        results, persisted = workers.submit(
+            _exercise_unpatched_apps, tmp_path / "factory"
+        ).result(timeout=60)
     assert results == [(201, 200, "imported"), (201, 200, "fresh")]
     assert persisted
 
@@ -1002,6 +1188,7 @@ def test_contrib_imported_app_and_unpatched_factory_remain_usable(tmp_path):
 @pytest.mark.parametrize("contributor_id", ["007", "NA", "nan", "1e5"])
 def test_contrib_identifier_round_trip(contrib_repo, contributor_id, monkeypatch):
     import scenicdriver.app_api.contrib_repo as storage
+
     repo = contrib_repo
     monkeypatch.setattr(storage.uuid, "uuid4", lambda: contributor_id)
     profile, token = repo.create_profile("Round trip")
@@ -1024,13 +1211,20 @@ def test_contrib_skip_never_approved_or_credited(contrib_repo, score):
     payload = _contrib_payload(contrib_repo, contributor_id, skip=True)
     if score is None:
         payload.pop("scenic_human")
-    response = client.post("/v1/contrib/labels", json=_label_body(payload), headers=headers)
+    response = client.post(
+        "/v1/contrib/labels", json=_label_body(payload), headers=headers
+    )
     assert response.status_code == 200
     result = contrib_repo.run_qa_promotion()
     assert result["promoted"] == 0
     assert result["remaining_pending"] == 0
     profile = contrib_repo.get_profile(contributor_id)
-    assert profile["credits"] == profile["approved_labels"] == profile["pending_labels"] == 0
+    assert (
+        profile["credits"]
+        == profile["approved_labels"]
+        == profile["pending_labels"]
+        == 0
+    )
     assert _contrib_csv(contrib_repo, contrib_repo.approved_path).empty
     events = _contrib_csv(contrib_repo, contrib_repo.events_path)
     assert json.loads(events.iloc[0]["metadata"])["status"] == "skipped"
@@ -1038,35 +1232,52 @@ def test_contrib_skip_never_approved_or_credited(contrib_repo, score):
 
 def test_contrib_first_approved_agreement_initializes_score(contrib_repo):
     contributor_id, headers = _new_contributor()
-    start = client.post("/v1/contrib/session/start", json={"region": "philadelphia"},
-                        headers=headers)
+    start = client.post(
+        "/v1/contrib/session/start", json={"region": "philadelphia"}, headers=headers
+    )
     assert start.status_code == 200
     initial_profile = start.json()["profile"]
     assert initial_profile["agreement_score"] == 0
     assert "agreement_count" not in initial_profile
     assert "token_sha256" not in initial_profile
-    assert _contrib_csv(contrib_repo, contrib_repo.profiles_path).iloc[0]["agreement_count"] == 0
+    assert (
+        _contrib_csv(contrib_repo, contrib_repo.profiles_path).iloc[0][
+            "agreement_count"
+        ]
+        == 0
+    )
     payload = _label_body(_contrib_payload(contrib_repo, contributor_id))
     response = client.post("/v1/contrib/labels", json=payload, headers=headers)
     assert response.status_code == 200
     assert set(response.json()["profile"]) == set(initial_profile)
     assert contrib_repo.run_qa_promotion()["promoted"] == 1
-    profile = client.get("/v1/contrib/profile", params={"contributor_id": contributor_id})
+    profile = client.get(
+        "/v1/contrib/profile", params={"contributor_id": contributor_id}
+    )
     assert profile.status_code == 200
     assert profile.json()["profile"]["agreement_score"] == 1.0
     assert set(profile.json()["profile"]) == set(initial_profile)
-    assert _contrib_csv(contrib_repo, contrib_repo.profiles_path).iloc[0]["agreement_count"] == 1
+    assert (
+        _contrib_csv(contrib_repo, contrib_repo.profiles_path).iloc[0][
+            "agreement_count"
+        ]
+        == 1
+    )
 
 
 @pytest.mark.parametrize("same_batch", [False, True])
-def test_contrib_agreement_mean_persists_and_reaches_leaderboard(contrib_repo, same_batch):
+def test_contrib_agreement_mean_persists_and_reaches_leaderboard(
+    contrib_repo, same_batch
+):
     repo = contrib_repo
     repo.submit_label(_contrib_payload(repo))
     if not same_batch:
         assert repo.run_qa_promotion()["promoted"] == 1
         repo = ContribRepo(repo.cfg)
     repo.submit_label(_contrib_payload(repo, scenic_human=1.5))
-    assert repo.run_qa_promotion(min_agreement=0.5)["promoted"] == (2 if same_batch else 1)
+    assert repo.run_qa_promotion(min_agreement=0.5)["promoted"] == (
+        2 if same_batch else 1
+    )
     reopened = ContribRepo(repo.cfg)
     profile = reopened.get_profile("tester")
     assert profile["agreement_score"] == 0.75
@@ -1083,13 +1294,25 @@ def test_contrib_agreement_mean_persists_and_reaches_leaderboard(contrib_repo, s
 
 
 @pytest.mark.parametrize("missing_count", ["column", "value"])
-def test_contrib_legacy_agreement_restarts_at_next_approval(contrib_repo, missing_count):
+def test_contrib_legacy_agreement_restarts_at_next_approval(
+    contrib_repo, missing_count
+):
     repo = contrib_repo
-    pd.DataFrame([{
-        "contributor_id": "tester", "display_name": "tester", "credits": 0.0,
-        "approved_labels": 0, "pending_labels": 0, "agreement_score": 0.0,
-        "agreement_count": 0, "created_at": "2026-01-01", "updated_at": "2026-01-01",
-    }]).to_csv(repo.profiles_path, index=False)
+    pd.DataFrame(
+        [
+            {
+                "contributor_id": "tester",
+                "display_name": "tester",
+                "credits": 0.0,
+                "approved_labels": 0,
+                "pending_labels": 0,
+                "agreement_score": 0.0,
+                "agreement_count": 0,
+                "created_at": "2026-01-01",
+                "updated_at": "2026-01-01",
+            }
+        ]
+    ).to_csv(repo.profiles_path, index=False)
     profiles = pd.read_csv(repo.profiles_path)
     profiles["agreement_score"] = 0.875
     profiles["approved_labels"] = 8
@@ -1112,22 +1335,54 @@ def test_contrib_replay_foreign_and_mismatched_tasks_rejected(contrib_repo):
     owner_id, owner_headers = _new_contributor("Owner")
     stranger_id, stranger_headers = _new_contributor("Stranger")
     payload = _label_body(_contrib_payload(contrib_repo, owner_id))
-    assert client.post("/v1/contrib/labels", json=payload,
-                       headers=stranger_headers).status_code == 422
-    for changes in ({"contributor_id": owner_id}, {"task_id": "unknown"},
-                    {"image_path": "philadelphia/other.jpg"}, {"task_id": " "}):
-        assert client.post("/v1/contrib/labels", json={**payload, **changes},
-                           headers=owner_headers).status_code == 422
-    assert client.post("/v1/contrib/labels", json=payload, headers=owner_headers).status_code == 200
-    assert client.post("/v1/contrib/labels", json=payload, headers=owner_headers).status_code == 422
+    assert (
+        client.post(
+            "/v1/contrib/labels", json=payload, headers=stranger_headers
+        ).status_code
+        == 422
+    )
+    for changes in (
+        {"contributor_id": owner_id},
+        {"task_id": "unknown"},
+        {"image_path": "philadelphia/other.jpg"},
+        {"task_id": " "},
+    ):
+        assert (
+            client.post(
+                "/v1/contrib/labels", json={**payload, **changes}, headers=owner_headers
+            ).status_code
+            == 422
+        )
+    assert (
+        client.post(
+            "/v1/contrib/labels", json=payload, headers=owner_headers
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/v1/contrib/labels", json=payload, headers=owner_headers
+        ).status_code
+        == 422
+    )
     assert contrib_repo.run_qa_promotion()["promoted"] == 1
-    assert client.post("/v1/contrib/labels", json=payload, headers=owner_headers).status_code == 422
+    assert (
+        client.post(
+            "/v1/contrib/labels", json=payload, headers=owner_headers
+        ).status_code
+        == 422
+    )
     assert contrib_repo.get_profile(owner_id)["credits"] == 1.5
     assert contrib_repo.get_profile(stranger_id)["credits"] == 0
     # Different contributors may annotate the same image independently.
     other = _label_body(_contrib_payload(contrib_repo, stranger_id))
     assert other["image_path"] == payload["image_path"]
-    assert client.post("/v1/contrib/labels", json=other, headers=stranger_headers).status_code == 200
+    assert (
+        client.post(
+            "/v1/contrib/labels", json=other, headers=stranger_headers
+        ).status_code
+        == 200
+    )
 
 
 def test_contrib_concurrent_replay_earns_one_credit(contrib_repo):
@@ -1166,16 +1421,31 @@ def _init_process_barrier(barrier):
     _submission_barrier = barrier
 
 
+@pytest.mark.integration
 def test_contrib_multiprocess_submissions_and_replay(contrib_repo):
     repo = contrib_repo
     tasks = repo.next_tasks("processes", "philadelphia", count=20)
-    payloads = [{"contributor_id": "processes", "task_id": task["task_id"],
-                 "image_path": task["image_path"], "scenic_human": 6.5} for task in tasks]
+    payloads = [
+        {
+            "contributor_id": "processes",
+            "task_id": task["task_id"],
+            "image_path": task["image_path"],
+            "scenic_human": 6.5,
+        }
+        for task in tasks
+    ]
     context = multiprocessing.get_context("spawn")
     barrier = context.Barrier(4)
-    with ProcessPoolExecutor(max_workers=4, mp_context=context,
-                             initializer=_init_process_barrier, initargs=(barrier,)) as workers:
-        futures = [workers.submit(_submit_process_batch, repo.cfg, payloads[i::4]) for i in range(4)]
+    with ProcessPoolExecutor(
+        max_workers=4,
+        mp_context=context,
+        initializer=_init_process_barrier,
+        initargs=(barrier,),
+    ) as workers:
+        futures = [
+            workers.submit(_submit_process_batch, repo.cfg, payloads[i::4])
+            for i in range(4)
+        ]
         saved = [row for future in futures for row in future.result(timeout=60)]
         assert set(saved) == {("saved", task["task_id"]) for task in tasks}
         pending = _contrib_csv(repo, repo.pending_path)
@@ -1184,7 +1454,9 @@ def test_contrib_multiprocess_submissions_and_replay(contrib_repo):
         assert repo.get_profile("processes")["pending_labels"] == 20
 
         replay = _contrib_payload(repo, "replay")
-        futures = [workers.submit(_submit_process_batch, repo.cfg, [replay]) for _ in range(4)]
+        futures = [
+            workers.submit(_submit_process_batch, repo.cfg, [replay]) for _ in range(4)
+        ]
         results = [row for future in futures for row in future.result(timeout=60)]
         assert results.count(("saved", replay["task_id"])) == 1
         assert results.count(("rejected", replay["task_id"])) == 3
@@ -1205,10 +1477,11 @@ def test_contrib_multiprocess_submissions_and_replay(contrib_repo):
     assert set(events["contributor_id"]) == {"processes", "replay"}
 
 
-
-
-def _contrib_fault_connection(repo, monkeypatch, *, fail_commit=False, fail_rollback=False):
+def _contrib_fault_connection(
+    repo, monkeypatch, *, fail_commit=False, fail_rollback=False
+):
     import sqlite3
+
     original_connect = repo._connect
 
     class FaultConnection(sqlite3.Connection):
@@ -1228,7 +1501,9 @@ def _contrib_fault_connection(repo, monkeypatch, *, fail_commit=False, fail_roll
             return super().rollback()
 
     def connect():
-        connection = sqlite3.connect(repo.db_path, isolation_level=None, factory=FaultConnection)
+        connection = sqlite3.connect(
+            repo.db_path, isolation_level=None, factory=FaultConnection
+        )
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys=ON")
         return connection
@@ -1279,7 +1554,12 @@ def test_contrib_admin_authorization(monkeypatch):
     endpoint = "/v1/admin/contrib/review/run"
     assert client.post(endpoint).status_code == 401
     assert client.post(endpoint, headers={"X-Admin-Token": "wrong"}).status_code == 403
-    assert client.post(endpoint, headers={"X-Admin-Token": "test-admin-secret"}).status_code == 200
+    assert (
+        client.post(
+            endpoint, headers={"X-Admin-Token": "test-admin-secret"}
+        ).status_code
+        == 200
+    )
     monkeypatch.delenv("CONTRIB_ADMIN_TOKEN")
     response = client.post(endpoint, headers={"X-Admin-Token": "test-admin-secret"})
     assert response.status_code == 503
@@ -1288,25 +1568,45 @@ def test_contrib_admin_authorization(monkeypatch):
 
 @pytest.mark.parametrize("blank", ["", " ", "\t"])
 def test_contrib_blank_identifier_rejected(contrib_repo, blank):
-    assert client.get("/v1/contrib/profile", params={"contributor_id": blank}).status_code == 422
-    assert client.post("/v1/contrib/profile", json={"display_name": blank}).status_code == 422
+    assert (
+        client.get("/v1/contrib/profile", params={"contributor_id": blank}).status_code
+        == 422
+    )
+    assert (
+        client.post("/v1/contrib/profile", json={"display_name": blank}).status_code
+        == 422
+    )
     contributor_id, headers = _new_contributor()
-    assert client.patch("/v1/contrib/profile", json={"display_name": blank},
-                        headers=headers).status_code == 422
+    assert (
+        client.patch(
+            "/v1/contrib/profile", json={"display_name": blank}, headers=headers
+        ).status_code
+        == 422
+    )
     payload = _label_body(_contrib_payload(contrib_repo, contributor_id))
-    assert client.post("/v1/contrib/labels", json={**payload, "task_id": blank},
-                       headers=headers).status_code == 422
+    assert (
+        client.post(
+            "/v1/contrib/labels", json={**payload, "task_id": blank}, headers=headers
+        ).status_code
+        == 422
+    )
 
 
 def test_contrib_score_required_unless_skipping(contrib_repo):
     contributor_id, headers = _new_contributor()
     payload = _label_body(_contrib_payload(contrib_repo, contributor_id))
     payload.pop("scenic_human")
-    assert client.post("/v1/contrib/labels", json=payload, headers=headers).status_code == 422
+    assert (
+        client.post("/v1/contrib/labels", json=payload, headers=headers).status_code
+        == 422
+    )
 
 
-def test_contrib_legacy_csv_migration_is_once_and_enforces_bindings(contrib_repo, tmp_path):
+def test_contrib_legacy_csv_migration_is_once_and_enforces_bindings(
+    contrib_repo, tmp_path
+):
     import sqlite3
+
     repo = contrib_repo
     profile, token = repo.create_profile("Migrated")
     contributor_id = profile["contributor_id"]
@@ -1322,28 +1622,46 @@ def test_contrib_legacy_csv_migration_is_once_and_enforces_bindings(contrib_repo
     root.mkdir()
     for path in exports.values():
         (root / path.name).write_bytes(path.read_bytes())
-    migrated = ContribRepo(ContribConfig(root, repo.cfg.approved_seed_csv, repo.cfg.labels_source_csv))
+    migrated = ContribRepo(
+        ContribConfig(root, repo.cfg.approved_seed_csv, repo.cfg.labels_source_csv)
+    )
     assert migrated.get_profile(contributor_id) == expected_profile
     assert migrated.authenticate(token) == contributor_id
     with migrated._transaction() as connection:
         assert connection.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-        assert connection.execute("SELECT count(*) FROM annotations WHERE status='pending'").fetchone()[0] == 1
-        assert connection.execute("SELECT count(*) FROM annotations WHERE status='approved'").fetchone()[0] == 1
+        assert (
+            connection.execute(
+                "SELECT count(*) FROM annotations WHERE status='pending'"
+            ).fetchone()[0]
+            == 1
+        )
+        assert (
+            connection.execute(
+                "SELECT count(*) FROM annotations WHERE status='approved'"
+            ).fetchone()[0]
+            == 1
+        )
         assert connection.execute("SELECT count(*) FROM events").fetchone()[0] == 1
     for payload in (approved, pending):
         with pytest.raises(ValueError, match="already"):
             migrated.submit_label(payload)
     with migrated._transaction(write=True) as connection:
         with pytest.raises(sqlite3.IntegrityError):
-            connection.execute("INSERT INTO issued_tasks VALUES (?, ?, ?, 'issued')",
-                               ("duplicate", contributor_id, issued["image_path"]))
+            connection.execute(
+                "INSERT INTO issued_tasks VALUES (?, ?, ?, 'issued')",
+                ("duplicate", contributor_id, issued["image_path"]),
+            )
         with pytest.raises(sqlite3.IntegrityError):
-            connection.execute("INSERT INTO annotations SELECT * FROM annotations LIMIT 1")
+            connection.execute(
+                "INSERT INTO annotations SELECT * FROM annotations LIMIT 1"
+            )
         with pytest.raises(sqlite3.IntegrityError):
-            connection.execute("""INSERT INTO annotations
+            connection.execute(
+                """INSERT INTO annotations
                 (task_id, contributor_id, image_path, region, confidence, skip, notes, status, timestamp, qa_reason)
                 VALUES (?, 'foreign', ?, '', '', 1, '', 'pending', '', '')""",
-                (issued["task_id"], issued["image_path"]))
+                (issued["task_id"], issued["image_path"]),
+            )
     # Neither corrupting snapshots nor deleting them changes the live store.
     for path in root.glob("*.csv"):
         path.write_text("not a table", encoding="utf-8")
@@ -1366,7 +1684,9 @@ def test_contrib_interleaved_wal_readers_and_row_writes(contrib_repo, monkeypatc
     a = _contrib_payload(repo, first["contributor_id"])
     b = _contrib_payload(other, second["contributor_id"])
     repo.submit_label(a)
-    assert repo.run_qa_promotion()["promoted"] == 1  # Prime both external input indexes.
+    assert (
+        repo.run_qa_promotion()["promoted"] == 1
+    )  # Prime both external input indexes.
     next_a = _contrib_payload(repo, first["contributor_id"])
     snapshots = repo.export_csvs()
     before = {path: path.read_bytes() for path in snapshots.values()}
@@ -1377,32 +1697,52 @@ def test_contrib_interleaved_wal_readers_and_row_writes(contrib_repo, monkeypatc
     monkeypatch.setattr(ContribRepo, "_read_csv", forbidden)
     monkeypatch.setattr(pd.DataFrame, "to_csv", forbidden)
     with repo._transaction() as reader:
-        old_credits = reader.execute("SELECT credits FROM profiles WHERE contributor_id=?",
-                                     (first["contributor_id"],)).fetchone()[0]
+        old_credits = reader.execute(
+            "SELECT credits FROM profiles WHERE contributor_id=?",
+            (first["contributor_id"],),
+        ).fetchone()[0]
         other.submit_label(b)
         repo.submit_label(next_a)
         assert other.run_qa_promotion()["promoted"] == 2
         # A WAL reader remains on its original snapshot while writers commit.
-        assert reader.execute("SELECT credits FROM profiles WHERE contributor_id=?",
-                              (first["contributor_id"],)).fetchone()[0] == old_credits
+        assert (
+            reader.execute(
+                "SELECT credits FROM profiles WHERE contributor_id=?",
+                (first["contributor_id"],),
+            ).fetchone()[0]
+            == old_credits
+        )
     assert repo.authenticate(token) == first["contributor_id"]
     assert repo.get_profile(first["contributor_id"])["credits"] == 3
     assert other.get_profile(second["contributor_id"])["credits"] == 1.5
     assert {path: path.read_bytes() for path in before} == before
     with repo._transaction() as connection:
         for query, values in [
-            ("SELECT * FROM profiles WHERE contributor_id=?", (first["contributor_id"],)),
-            ("SELECT * FROM issued_tasks WHERE contributor_id=? AND image_path=?", (first["contributor_id"], a["image_path"])),
-            ("SELECT * FROM annotations WHERE contributor_id=? AND image_path=?", (first["contributor_id"], a["image_path"])),
+            (
+                "SELECT * FROM profiles WHERE contributor_id=?",
+                (first["contributor_id"],),
+            ),
+            (
+                "SELECT * FROM issued_tasks WHERE contributor_id=? AND image_path=?",
+                (first["contributor_id"], a["image_path"]),
+            ),
+            (
+                "SELECT * FROM annotations WHERE contributor_id=? AND image_path=?",
+                (first["contributor_id"], a["image_path"]),
+            ),
             ("SELECT * FROM source_images WHERE image_path=?", (a["image_path"],)),
             ("SELECT * FROM annotations WHERE status=?", ("pending",)),
         ]:
-            plan = " ".join(row[3] for row in connection.execute("EXPLAIN QUERY PLAN " + query, values))
+            plan = " ".join(
+                row[3]
+                for row in connection.execute("EXPLAIN QUERY PLAN " + query, values)
+            )
             assert "SEARCH" in plan and "INDEX" in plan
 
 
 def _interrupt_contrib_transaction(cfg):
     import os
+
     repo = ContribRepo(cfg)
     with repo._transaction(write=True) as connection:
         connection.execute("UPDATE profiles SET credits=999")
@@ -1410,11 +1750,14 @@ def _interrupt_contrib_transaction(cfg):
         os._exit(73)
 
 
+@pytest.mark.integration
 def test_contrib_process_interruption_rolls_back_on_reopen(contrib_repo):
     repo = contrib_repo
     repo.submit_label(_contrib_payload(repo))
     before = _contrib_snapshot(repo)
-    process = multiprocessing.get_context("spawn").Process(target=_interrupt_contrib_transaction, args=(repo.cfg,))
+    process = multiprocessing.get_context("spawn").Process(
+        target=_interrupt_contrib_transaction, args=(repo.cfg,)
+    )
     process.start()
     process.join(timeout=30)
     assert process.exitcode == 73
@@ -1425,6 +1768,7 @@ def test_contrib_process_interruption_rolls_back_on_reopen(contrib_repo):
 
 def test_contrib_migration_failure_can_restart(contrib_repo):
     import sqlite3
+
     repo = contrib_repo
     profile, token = repo.create_profile("Migration")
     repo.export_csvs()
@@ -1439,36 +1783,75 @@ def test_contrib_migration_failure_can_restart(contrib_repo):
     assert reopened.authenticate(token) == profile["contributor_id"]
 
 
-@pytest.mark.parametrize("deadline,override,status", [(30, None, 200), (0, None, 504), (30, "0", 504)])
-def test_route_compare_contract(tmp_path, monkeypatch, deadline, override, status) -> None:
+@pytest.mark.parametrize(
+    "deadline,override,status", [(30, None, 200), (0, None, 504), (30, "0", 504)]
+)
+def test_route_compare_contract(
+    tmp_path, monkeypatch, deadline, override, status
+) -> None:
     from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
+
     graph = tmp_path / "graph.geojson"
-    graph.write_text(json.dumps({
-        "type": "FeatureCollection", "features": [{
-            "type": "Feature",
-            "properties": {"id": "edge", "road_type": "secondary", "one_way": True},
-            "geometry": {"type": "LineString", "coordinates": [[-72, 42], [-72, 42.01]]},
-        }],
-    }), encoding="utf-8")
+    graph.write_text(
+        json.dumps(
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "properties": {
+                            "id": "edge",
+                            "road_type": "secondary",
+                            "one_way": True,
+                        },
+                        "geometry": {
+                            "type": "LineString",
+                            "coordinates": [[-72, 42], [-72, 42.01]],
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     x, y = lat_lon_to_tile(42.005, -72, 13)
     report = tmp_path / "configured-report.json"
-    report.write_text(json.dumps({"tiles": [
-        {"z": 13, "x": x, "y": y, "scenic_score": 6.5},
-    ]}), encoding="utf-8")
-    monkeypatch.setattr(app_api, "_app_region", lambda region: {
-        "region": region, "route_planning": True, "run_name": "configured",
-        "graph": str(graph), "tile_scores_json": str(report),
-        "tile_score_zoom": 13, "route_deadline_seconds": deadline,
-    })
+    report.write_text(
+        json.dumps(
+            {
+                "tiles": [
+                    {"z": 13, "x": x, "y": y, "scenic_score": 6.5},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        app_api,
+        "_app_region",
+        lambda region: {
+            "region": region,
+            "route_planning": True,
+            "run_name": "configured",
+            "graph": str(graph),
+            "tile_scores_json": str(report),
+            "tile_score_zoom": 13,
+            "route_deadline_seconds": deadline,
+        },
+    )
     monkeypatch.setattr(app_api, "_region_to_graph", lambda region: graph)
     if override is None:
         monkeypatch.delenv("SCENIC_ROUTE_DEADLINE_SECONDS", raising=False)
     else:
         monkeypatch.setenv("SCENIC_ROUTE_DEADLINE_SECONDS", override)
-    response = client.post("/v1/route/compare", json={
-        "start": {"lat": 42, "lon": -72}, "end": {"lat": 42.01, "lon": -72},
-        "region": "enabled-smoke",
-    })
+    response = client.post(
+        "/v1/route/compare",
+        json={
+            "start": {"lat": 42, "lon": -72},
+            "end": {"lat": 42.01, "lon": -72},
+            "region": "enabled-smoke",
+        },
+    )
     assert response.status_code == status
     if status == 200:
         payload = response.json()
@@ -1681,14 +2064,19 @@ def test_route_compare_success_plans_once_without_diagnosis(monkeypatch) -> None
     assert payload["geojson"] == _strict_geojson(scenic_metrics, baseline_metrics)
 
 
-def test_route_compare_serialization_cache_skips_validation_and_ipc(tmp_path, monkeypatch) -> None:
+def test_route_compare_serialization_cache_skips_validation_and_ipc(
+    tmp_path, monkeypatch
+) -> None:
     graph = tmp_path / "graph.geojson"
     graph.write_text("{}", encoding="utf-8")
     monkeypatch.setattr(app_api, "_app_region", lambda region: None)
     monkeypatch.setattr(app_api, "_region_to_graph", lambda region: graph)
     monkeypatch.setattr(app_api, "_latest_run_for_region", lambda region: "test-run")
     metrics = _strict_route_metrics(
-        distance_km=10.0, duration_min=20.0, raw_score=0.8, edge_id="scenic-edge",
+        distance_km=10.0,
+        duration_min=20.0,
+        raw_score=0.8,
+        edge_id="scenic-edge",
     )
     calls = {"plan": 0, "validate": 0, "project": 0}
     original_validate = app_api._validate_route_contract
@@ -1697,15 +2085,22 @@ def test_route_compare_serialization_cache_skips_validation_and_ipc(tmp_path, mo
     def plan(request, **kwargs):
         calls["plan"] += 1
         diagnostics = _strict_diagnostics()
-        diagnostics.update({
-            "route_response_cache_hit": False, "graph_cache_hit": True,
-            "tile_score_cache_hit": True, "scored_graph_cache_hit": True,
-            "graph_load_elapsed_ms": 19.0, "tile_score_load_elapsed_ms": 13.0,
-            "score_application_elapsed_ms": 7.0, "planning_elapsed_ms": 12345.0,
-        })
+        diagnostics.update(
+            {
+                "route_response_cache_hit": False,
+                "graph_cache_hit": True,
+                "tile_score_cache_hit": True,
+                "scored_graph_cache_hit": True,
+                "graph_load_elapsed_ms": 19.0,
+                "tile_score_load_elapsed_ms": 13.0,
+                "score_application_elapsed_ms": 7.0,
+                "planning_elapsed_ms": 12345.0,
+            }
+        )
         return {
             "routes": [{"route_kind": "scenic", "metrics": metrics}],
-            "diagnostics": diagnostics, "score_mapping": _strict_score_mapping(),
+            "diagnostics": diagnostics,
+            "score_mapping": _strict_score_mapping(),
             "geojson": _strict_geojson(metrics),
         }
 
@@ -1723,8 +2118,10 @@ def test_route_compare_serialization_cache_skips_validation_and_ipc(tmp_path, mo
     body = {
         "start": {"lat": 40.03, "lon": -75.22},
         "end": {"lat": 40.065, "lon": -75.19},
-        "region": "cache-region", "max_detour_factor": 1.8,
-        "avoid_highways": False, "include_baseline": False,
+        "region": "cache-region",
+        "max_detour_factor": 1.8,
+        "avoid_highways": False,
+        "include_baseline": False,
     }
     first = client.post("/v1/route/compare", json=body)
     second = client.post("/v1/route/compare", json=body)
@@ -1740,9 +2137,14 @@ def test_route_compare_serialization_cache_skips_validation_and_ipc(tmp_path, mo
     assert diagnostics["graph_load_elapsed_ms"] == 0.0
     assert diagnostics["tile_score_load_elapsed_ms"] == 0.0
     assert diagnostics["score_application_elapsed_ms"] == 0.0
-    assert not any(diagnostics[key] for key in ("graph_cache_hit", "tile_score_cache_hit", "scored_graph_cache_hit"))
+    assert not any(
+        diagnostics[key]
+        for key in ("graph_cache_hit", "tile_score_cache_hit", "scored_graph_cache_hit")
+    )
     assert set(second_payload["geojson"]["features"][0]["properties"]) == {
-        "route_kind", "snapped_start", "snapped_end",
+        "route_kind",
+        "snapped_start",
+        "snapped_end",
     }
     # Each identity-changing input invalidates the public serialization, not
     # only the planner's internal response cache.
@@ -1760,7 +2162,10 @@ def test_route_compare_serialization_cache_skips_validation_and_ipc(tmp_path, mo
 
 def test_route_projection_redacts_shared_containers_once_without_mutation() -> None:
     metrics = _strict_route_metrics(
-        distance_km=10.0, duration_min=20.0, raw_score=0.8, edge_id="scenic-edge",
+        distance_km=10.0,
+        duration_min=20.0,
+        raw_score=0.8,
+        edge_id="scenic-edge",
     )
     shared = {"source": "/private/report.json", "nested": [{"score": 0.8}]}
     metrics["score_provenance"] = shared
@@ -1768,15 +2173,21 @@ def test_route_projection_redacts_shared_containers_once_without_mutation() -> N
     mapping["provenance"] = shared
     result = {
         "routes": [{"route_kind": "scenic", "metrics": metrics}],
-        "diagnostics": _strict_diagnostics(), "score_mapping": mapping,
+        "diagnostics": _strict_diagnostics(),
+        "score_mapping": mapping,
         "geojson": _strict_geojson(metrics),
     }
     payload = app_api.RouteCompareRequest(
-        start={"lat": 40.03, "lon": -75.22}, end={"lat": 40.065, "lon": -75.19},
-        region="test", include_baseline=False,
+        start={"lat": 40.03, "lon": -75.22},
+        end={"lat": 40.065, "lon": -75.19},
+        region="test",
+        include_baseline=False,
     )
     public = app_api._project_route_response(
-        result, payload=payload, run_name="test-run", request=_strict_geometry_request(),
+        result,
+        payload=payload,
+        run_name="test-run",
+        request=_strict_geometry_request(),
         deadline=RoutingDeadline.after(30),
     )
     route = public["routes"]["scenic"]
@@ -1839,7 +2250,8 @@ def test_route_geometry_rejects_duplicate_features_and_identity_mismatch() -> No
 
     mismatched = _strict_geojson(metrics)
     mismatched["features"][0]["geometry"] = {
-        "type": "LineString", "coordinates": [[-75.22, 40.03], [-75.18, 40.065]],
+        "type": "LineString",
+        "coordinates": [[-75.22, 40.03], [-75.18, 40.065]],
     }
     with pytest.raises(app_api.HTTPException, match="does not match"):
         app_api._validate_route_geometry(
@@ -1939,7 +2351,10 @@ def test_route_geometry_accepts_zero_edge_with_distinct_requested_points() -> No
         "features": [
             {
                 "type": "Feature",
-                "properties": {key: properties[key] for key in ("route_kind", "snapped_start", "snapped_end")},
+                "properties": {
+                    key: properties[key]
+                    for key in ("route_kind", "snapped_start", "snapped_end")
+                },
                 "geometry": {
                     "type": "LineString",
                     "coordinates": [[-75.21, 40.04], [-75.21, 40.04]],
@@ -2011,7 +2426,9 @@ def test_route_compare_rejects_without_relaxing_detour_cap(monkeypatch) -> None:
     )
 
 
-def test_route_compare_omits_reason_for_unrecognized_planner_failure(monkeypatch) -> None:
+def test_route_compare_omits_reason_for_unrecognized_planner_failure(
+    monkeypatch,
+) -> None:
     monkeypatch.setattr(
         app_api, "_region_to_graph", lambda region: Path("/tmp/fake-road-graph.geojson")
     )
@@ -2341,7 +2758,9 @@ def test_route_compare_redacts_private_asset_paths(monkeypatch) -> None:
     assert "source" not in payload["score_mapping"]
     assert "source" not in payload["routes"]["scenic"]["score_provenance"]
     assert set(payload["geojson"]["features"][0]["properties"]) == {
-        "route_kind", "snapped_start", "snapped_end",
+        "route_kind",
+        "snapped_start",
+        "snapped_end",
     }
 
 
@@ -2357,8 +2776,6 @@ def test_invalid_frontier_configuration_fails_startup_even_when_preload_off(
     ):
         with TestClient(create_app()):
             pass
-
-
 
 
 def test_route_preload_lifespan_calls_once_and_skips_missing_optional(
@@ -2448,6 +2865,7 @@ def test_route_preload_lifespan_fails_for_corrupt_default(
             pass
 
 
+@pytest.mark.integration
 def test_route_preload_default_mode_skips_missing_assets(tmp_path, monkeypatch) -> None:
     rows = [
         {
@@ -2484,6 +2902,7 @@ def test_route_preload_default_mode_skips_missing_assets(tmp_path, monkeypatch) 
     assert preload_calls == []
 
 
+@pytest.mark.integration
 def test_route_preload_off_skips_all_assets(tmp_path, monkeypatch) -> None:
     graph_path = tmp_path / "default.graph.json"
     report_path = tmp_path / "default.report.json"
@@ -2564,16 +2983,28 @@ def test_route_supervisor_starts_after_preload_and_closes_on_lifespan_exit(
 
 
 @pytest.mark.parametrize("mode", ["off", "best_effort"])
-def test_route_supervisor_starts_without_preloaded_assets(tmp_path, monkeypatch, mode) -> None:
+@pytest.mark.integration
+def test_route_supervisor_starts_without_preloaded_assets(
+    tmp_path, monkeypatch, mode
+) -> None:
     from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
 
     graph, report = tmp_path / "missing.geojson", tmp_path / "scores.json"
     monkeypatch.setattr(app_api, "validate_route_configuration", lambda: None)
     monkeypatch.setattr(app_api, "_route_preload_mode", lambda: mode)
-    monkeypatch.setattr(app_api, "_configured_regions", lambda: [{
-        "region": "cold", "graph_path": graph, "run_name": "missing",
-        "tile_scores_path": report, "tile_score_zoom": 13,
-    }])
+    monkeypatch.setattr(
+        app_api,
+        "_configured_regions",
+        lambda: [
+            {
+                "region": "cold",
+                "graph_path": graph,
+                "run_name": "missing",
+                "tile_scores_path": report,
+                "tile_score_zoom": 13,
+            }
+        ],
+    )
     monkeypatch.setattr(app_api, "_default_region_key", lambda: "cold")
     app = create_app()
     with TestClient(app) as test_client:
@@ -2585,24 +3016,52 @@ def test_route_supervisor_starts_without_preloaded_assets(tmp_path, monkeypatch,
         assert health.json()["routing"]["execution_mode"] == "hard_stop_supervisor"
         # Publish assets after the supervisor fork: its first planning child
         # must load them lazily, without any parent preload cache.
-        graph.write_text(json.dumps({
-            "type": "FeatureCollection", "features": [{
-                "type": "Feature",
-                "properties": {"id": "edge", "road_type": "secondary", "one_way": True},
-                "geometry": {"type": "LineString", "coordinates": [[-72, 42], [-72, 42.01]]},
-            }],
-        }), encoding="utf-8")
+        graph.write_text(
+            json.dumps(
+                {
+                    "type": "FeatureCollection",
+                    "features": [
+                        {
+                            "type": "Feature",
+                            "properties": {
+                                "id": "edge",
+                                "road_type": "secondary",
+                                "one_way": True,
+                            },
+                            "geometry": {
+                                "type": "LineString",
+                                "coordinates": [[-72, 42], [-72, 42.01]],
+                            },
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
         x, y = lat_lon_to_tile(42.005, -72, 13)
-        report.write_text(json.dumps({"tiles": [
-            {"z": 13, "x": x, "y": y, "scenic_score": 6.5},
-        ]}), encoding="utf-8")
+        report.write_text(
+            json.dumps(
+                {
+                    "tiles": [
+                        {"z": 13, "x": x, "y": y, "scenic_score": 6.5},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
         _write_graph_readiness(graph)
-        route = test_client.post("/v1/route/compare", json={
-            "start": {"lat": 42, "lon": -72},
-            "end": {"lat": 42.01, "lon": -72}, "region": "cold",
-        })
+        route = test_client.post(
+            "/v1/route/compare",
+            json={
+                "start": {"lat": 42, "lon": -72},
+                "end": {"lat": 42.01, "lon": -72},
+                "region": "cold",
+            },
+        )
         assert route.status_code == 200
-        assert route.json()["routes"]["scenic"]["raw_scenic_score"] == pytest.approx(6.5)
+        assert route.json()["routes"]["scenic"]["raw_scenic_score"] == pytest.approx(
+            6.5
+        )
         assert test_client.get("/v1/healthz").json()["routing"]["ready"] is True
 
 
@@ -2835,7 +3294,10 @@ def test_route_compare_supervisor_receives_parent_deadline_without_in_process_pl
             {
                 "scenic": {
                     "route_kind": "scenic",
-                    "geometry": {"type": "LineString", "coordinates": [[-70.2, 44.4], [-70.1, 44.5]]},
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [[-70.2, 44.4], [-70.1, 44.5]],
+                    },
                     "snapped_start": [44.4, -70.2],
                     "snapped_end": [44.5, -70.1],
                     "total_distance_km": 1.0,
@@ -2904,23 +3366,35 @@ def test_route_compare_supervisor_error_maps_to_structured_503(monkeypatch) -> N
     }
 
 
-@pytest.mark.parametrize("params", [
-    {"min_overlap": 0}, {"min_overlap": -1}, {"min_agreement": -0.1},
-    {"min_agreement": 1.1}, {"min_agreement": "nan"}, {"min_agreement": "inf"},
-])
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"min_overlap": 0},
+        {"min_overlap": -1},
+        {"min_agreement": -0.1},
+        {"min_agreement": 1.1},
+        {"min_agreement": "nan"},
+        {"min_agreement": "inf"},
+    ],
+)
 def test_review_rejects_invalid_thresholds(monkeypatch, params):
     monkeypatch.setenv("CONTRIB_ADMIN_TOKEN", "secret")
-    response = client.post("/v1/admin/contrib/review/run", params=params,
-                           headers={"X-Admin-Token": "secret"})
+    response = client.post(
+        "/v1/admin/contrib/review/run",
+        params=params,
+        headers={"X-Admin-Token": "secret"},
+    )
     assert response.status_code == 422
 
 
 def test_review_counts_seed_annotations_before_averaging(contrib_repo):
     payload = _contrib_payload(contrib_repo)
-    pd.DataFrame([
-        {"image_path": payload["image_path"], "scenic_human": 6},
-        {"image_path": payload["image_path"], "scenic_human": 7},
-    ]).to_csv(contrib_repo.cfg.approved_seed_csv, index=False)
+    pd.DataFrame(
+        [
+            {"image_path": payload["image_path"], "scenic_human": 6},
+            {"image_path": payload["image_path"], "scenic_human": 7},
+        ]
+    ).to_csv(contrib_repo.cfg.approved_seed_csv, index=False)
     contrib_repo.submit_label(payload)
     assert contrib_repo.run_qa_promotion(min_overlap=3)["remaining_pending"] == 1
     assert contrib_repo.run_qa_promotion(min_overlap=2)["promoted"] == 1
@@ -2929,57 +3403,80 @@ def test_review_counts_seed_annotations_before_averaging(contrib_repo):
 
 def test_contrib_region_does_not_fall_back_or_trust_label_region(contrib_repo):
     contributor_id, headers = _new_contributor()
-    response = client.get("/v1/contrib/tasks/next", params={"region": "unsupported"},
-                          headers=headers)
+    response = client.get(
+        "/v1/contrib/tasks/next", params={"region": "unsupported"}, headers=headers
+    )
     assert response.status_code == 200
     assert response.json()["tasks"] == []
-    payload = _label_body(_contrib_payload(contrib_repo, contributor_id, region="forged"))
+    payload = _label_body(
+        _contrib_payload(contrib_repo, contributor_id, region="forged")
+    )
     response = client.post("/v1/contrib/labels", json=payload, headers=headers)
     assert response.status_code == 200
     assert response.json()["record"]["region"] == "philadelphia"
 
 
-@pytest.mark.parametrize("path,params", [
-    ("/v1/heatmap", {"region": "test", "max_points": 0}),
-    ("/v1/heatmap", {"region": "test", "max_tiles": 100001}),
-    ("/v1/heatmap", {"region": "test", "tile_offset": -1}),
-    ("/v1/contrib/tasks/next", {"count": 0}),
-    ("/v1/contrib/leaderboard", {"limit": -1}),
-])
+@pytest.mark.parametrize(
+    "path,params",
+    [
+        ("/v1/heatmap", {"region": "test", "max_points": 0}),
+        ("/v1/heatmap", {"region": "test", "max_tiles": 100001}),
+        ("/v1/heatmap", {"region": "test", "tile_offset": -1}),
+        ("/v1/contrib/tasks/next", {"count": 0}),
+        ("/v1/contrib/leaderboard", {"limit": -1}),
+    ],
+)
 def test_api_rejects_invalid_batch_sizes(path, params):
     _, headers = _new_contributor()
     assert client.get(path, params=params, headers=headers).status_code == 422
 
 
-@pytest.mark.parametrize("artifact", [
-    [], {"tiles": [None], "summary": {"min": 0, "max": 10}},
-    {"tiles": [], "summary": {"min": 0, "max": 10}},
-    {"tiles": [{"x": 1, "y": 1, "z": 14, "scenic_score": float("nan")}],
-     "summary": {"min": 0, "max": 10}},
-    {"tiles": [{"x": 1, "y": 1, "z": 14, "scenic_score": 5}],
-     "summary": {"min": 0, "max": float("inf")}},
-    {"tiles": [{"x": -1, "y": 1, "z": 14, "scenic_score": 5}],
-     "summary": {"min": 0, "max": 10}},
-])
+@pytest.mark.parametrize(
+    "artifact",
+    [
+        [],
+        {"tiles": [None], "summary": {"min": 0, "max": 10}},
+        {"tiles": [], "summary": {"min": 0, "max": 10}},
+        {
+            "tiles": [{"x": 1, "y": 1, "z": 14, "scenic_score": float("nan")}],
+            "summary": {"min": 0, "max": 10},
+        },
+        {
+            "tiles": [{"x": 1, "y": 1, "z": 14, "scenic_score": 5}],
+            "summary": {"min": 0, "max": float("inf")},
+        },
+        {
+            "tiles": [{"x": -1, "y": 1, "z": 14, "scenic_score": 5}],
+            "summary": {"min": 0, "max": 10},
+        },
+    ],
+)
 def test_heatmap_artifact_validation_is_shared(tmp_path, monkeypatch, artifact):
     report = tmp_path / "report.json"
     report.write_text(json.dumps(artifact), encoding="utf-8")
     monkeypatch.setattr(app_api, "_run_report_path", lambda run: report)
     for endpoint in ("heatmap", "heatmap-image", "heatmap-scores.bin"):
-        response = client.get(f"/v1/{endpoint}", params={"region": "test", "run_name": "test"})
+        response = client.get(
+            f"/v1/{endpoint}", params={"region": "test", "run_name": "test"}
+        )
         assert response.status_code == 502
         assert "message" in response.json()["detail"]
 
 
-@pytest.mark.parametrize("failure,status", [
-    (app_api.requests.Timeout("timeout"), 504),
-    (app_api.requests.ConnectionError("offline"), 502),
-    (ValueError("invalid JSON"), 502),
-])
+@pytest.mark.parametrize(
+    "failure,status",
+    [
+        (app_api.requests.Timeout("timeout"), 504),
+        (app_api.requests.ConnectionError("offline"), 502),
+        (ValueError("invalid JSON"), 502),
+    ],
+)
 def test_search_provider_failures_are_controlled(monkeypatch, failure, status):
     monkeypatch.setenv("MAPBOX_ACCESS_TOKEN", "secret")
+
     def fail(*args, **kwargs):
         raise failure
+
     monkeypatch.setattr(app_api.requests, "get", fail)
     for endpoint, params in [
         ("suggest", {"q": "main", "session_token": "test"}),
@@ -2988,41 +3485,77 @@ def test_search_provider_failures_are_controlled(monkeypatch, failure, status):
         assert client.get(f"/v1/search/{endpoint}", params=params).status_code == status
 
 
-@pytest.mark.parametrize("field,size", [
-    ("task_id", 129), ("image_path", 2049), ("notes", 4097), ("confidence", 33),
-])
+@pytest.mark.parametrize(
+    "field,size",
+    [
+        ("task_id", 129),
+        ("image_path", 2049),
+        ("notes", 4097),
+        ("confidence", 33),
+    ],
+)
 def test_contrib_rejects_oversized_text(contrib_repo, field, size):
     contributor_id, headers = _new_contributor()
     payload = _label_body(_contrib_payload(contrib_repo, contributor_id))
-    assert client.post("/v1/contrib/labels", headers=headers, json={
-        **payload, field: "x" * size,
-    }).status_code == 422
+    assert (
+        client.post(
+            "/v1/contrib/labels",
+            headers=headers,
+            json={
+                **payload,
+                field: "x" * size,
+            },
+        ).status_code
+        == 422
+    )
 
 
 def test_contrib_rejects_oversized_display_name():
-    assert client.post("/v1/contrib/profile", json={"display_name": "x" * 129}).status_code == 422
+    assert (
+        client.post("/v1/contrib/profile", json={"display_name": "x" * 129}).status_code
+        == 422
+    )
 
 
 def test_api_limits_request_body():
-    assert client.post("/v1/contrib/session/start",
-                       content=b"x" * 65537).status_code == 413
+    assert (
+        client.post("/v1/contrib/session/start", content=b"x" * 65537).status_code
+        == 413
+    )
 
 
-@pytest.mark.parametrize("artifact", [
-    {"features": [{"geometry": None, "properties": {}}]},
-    {"features": [{"geometry": {"type": "Point", "coordinates": [0, 0]}, "properties": []}]},
-    {"features": "invalid"}, [],
-])
+@pytest.mark.parametrize(
+    "artifact",
+    [
+        {"features": [{"geometry": None, "properties": {}}]},
+        {
+            "features": [
+                {"geometry": {"type": "Point", "coordinates": [0, 0]}, "properties": []}
+            ]
+        },
+        {"features": "invalid"},
+        [],
+    ],
+)
 def test_search_rejects_malformed_nested_result(monkeypatch, artifact):
     class Response:
         ok = True
+
         def json(self):
             return artifact
+
     monkeypatch.setenv("MAPBOX_ACCESS_TOKEN", "secret")
     monkeypatch.setattr(app_api.requests, "get", lambda *args, **kwargs: Response())
-    assert client.get("/v1/search/retrieve", params={
-        "mapbox_id": "id", "session_token": "test",
-    }).status_code == 502
+    assert (
+        client.get(
+            "/v1/search/retrieve",
+            params={
+                "mapbox_id": "id",
+                "session_token": "test",
+            },
+        ).status_code
+        == 502
+    )
 
 
 def test_validated_route_run_selection_and_complete_contract(tmp_path, monkeypatch):
@@ -3030,14 +3563,18 @@ def test_validated_route_run_selection_and_complete_contract(tmp_path, monkeypat
     report = tmp_path / run / "report"
     report.mkdir(parents=True)
     routes = {
-        kind: _strict_route_metrics(distance_km=10, duration_min=16,
-                                    raw_score=6, edge_id=kind, route_kind=kind)
+        kind: _strict_route_metrics(
+            distance_km=10, duration_min=16, raw_score=6, edge_id=kind, route_kind=kind
+        )
         for kind in ("scenic", "baseline")
     }
     geojson = _strict_geojson(*routes.values())
     metrics = {
-        **routes, "score_mapping": {}, "request": {
-            "start": [40.03, -75.22], "end": [40.065, -75.19],
+        **routes,
+        "score_mapping": {},
+        "request": {
+            "start": [40.03, -75.22],
+            "end": [40.065, -75.19],
             "max_detour_factor": 1.8,
         },
     }
@@ -3053,14 +3590,29 @@ def test_validated_route_run_selection_and_complete_contract(tmp_path, monkeypat
     assert response.json()["run_name"] == run
     malformed = [
         {**geojson, "features": geojson["features"] + [geojson["features"][0]]},
-        {**geojson, "features": [
-            {**geojson["features"][0], "geometry": {"type": "LineString", "coordinates": [[0, 0], [float("nan"), 1]]}},
-            geojson["features"][1],
-        ]},
-        {**geojson, "features": [
-            {**geojson["features"][0], "geometry": {"type": "Point", "coordinates": [0, 0]}},
-            geojson["features"][1],
-        ]},
+        {
+            **geojson,
+            "features": [
+                {
+                    **geojson["features"][0],
+                    "geometry": {
+                        "type": "LineString",
+                        "coordinates": [[0, 0], [float("nan"), 1]],
+                    },
+                },
+                geojson["features"][1],
+            ],
+        },
+        {
+            **geojson,
+            "features": [
+                {
+                    **geojson["features"][0],
+                    "geometry": {"type": "Point", "coordinates": [0, 0]},
+                },
+                geojson["features"][1],
+            ],
+        },
     ]
     for artifact in malformed:
         route_file.write_text(json.dumps(artifact), encoding="utf-8")
@@ -3071,11 +3623,15 @@ def test_validated_route_run_selection_and_complete_contract(tmp_path, monkeypat
     assert client.get("/v1/validated-route", params=params).status_code == 502
 
 
-@pytest.mark.parametrize("error", [json.JSONDecodeError("bad artifact", "x", 0), ValueError("invalid asset")])
+@pytest.mark.parametrize(
+    "error", [json.JSONDecodeError("bad artifact", "x", 0), ValueError("invalid asset")]
+)
 def test_route_asset_errors_are_not_no_route(monkeypatch, error):
     _stub_route_compare_assets(monkeypatch)
+
     def fail(*args, **kwargs):
         raise error
+
     monkeypatch.setattr(app_api, "plan_routes", fail)
     monkeypatch.setattr(app_api, "diagnose_route_request", fail)
     response = client.post("/v1/route/compare", json=_route_compare_payload())
@@ -3083,39 +3639,68 @@ def test_route_asset_errors_are_not_no_route(monkeypatch, error):
     assert response.json()["detail"]["error"] == "route_assets_invalid"
 
 
+@pytest.mark.integration
 def test_http_disconnect_cancels_supervised_route(monkeypatch):
     import asyncio
+
     from scenicdriver.route_planner.supervisor import PreloadedRouteSupervisor
+
     _stub_route_compare_assets(monkeypatch)
+
     def wait_for_cancel(request, *, deadline):
         while True:
             deadline.check()
             time.sleep(0.01)
+
     monkeypatch.setattr(app_api, "plan_routes", wait_for_cancel)
     app = create_app()
-    supervisor = PreloadedRouteSupervisor.start(default_deadline_seconds=5, default_grace_seconds=0.05)
+    supervisor = PreloadedRouteSupervisor.start(
+        default_deadline_seconds=5, default_grace_seconds=0.05
+    )
     app.state.route_supervisor = supervisor
     messages = []
+
     async def exercise():
         delivered = False
         disconnect_at = time.monotonic() + 0.1
+
         async def receive():
             nonlocal delivered
             if not delivered:
                 delivered = True
-                return {"type": "http.request", "body": json.dumps(_route_compare_payload()).encode(), "more_body": False}
+                return {
+                    "type": "http.request",
+                    "body": json.dumps(_route_compare_payload()).encode(),
+                    "more_body": False,
+                }
             if time.monotonic() < disconnect_at:
                 await asyncio.sleep(1)
             return {"type": "http.disconnect"}
+
         async def send(message):
             messages.append(message)
-        await asyncio.wait_for(app({
-            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
-            "method": "POST", "scheme": "http", "path": "/v1/route/compare",
-            "raw_path": b"/v1/route/compare", "query_string": b"",
-            "headers": [(b"content-type", b"application/json")],
-            "client": ("127.0.0.1", 1), "server": ("test", 80),
-        }, receive, send), timeout=5)
+
+        await asyncio.wait_for(
+            app(
+                {
+                    "type": "http",
+                    "asgi": {"version": "3.0"},
+                    "http_version": "1.1",
+                    "method": "POST",
+                    "scheme": "http",
+                    "path": "/v1/route/compare",
+                    "raw_path": b"/v1/route/compare",
+                    "query_string": b"",
+                    "headers": [(b"content-type", b"application/json")],
+                    "client": ("127.0.0.1", 1),
+                    "server": ("test", 80),
+                },
+                receive,
+                send,
+            ),
+            timeout=5,
+        )
+
     try:
         asyncio.run(exercise())
     finally:
@@ -3124,22 +3709,33 @@ def test_http_disconnect_cancels_supervised_route(monkeypatch):
     assert json.loads(messages[1]["body"])["detail"]["error"] == "routing_cancelled"
 
 
-@pytest.mark.parametrize("path,source_region,expected", [
-    ("images/satellite/philadelphia/z14/0.jpg", None, "philadelphia"),
-    ("images/satellite/z14/philadelphia.jpg", None, "unknown"),
-    ("images/satellite/z14/0.jpg", "philadelphia", "philadelphia"),
-])
-def test_contrib_region_comes_from_image_provenance(contrib_repo, path, source_region, expected):
+@pytest.mark.parametrize(
+    "path,source_region,expected",
+    [
+        ("images/satellite/philadelphia/z14/0.jpg", None, "philadelphia"),
+        ("images/satellite/z14/philadelphia.jpg", None, "unknown"),
+        ("images/satellite/z14/0.jpg", "philadelphia", "philadelphia"),
+    ],
+)
+def test_contrib_region_comes_from_image_provenance(
+    contrib_repo, path, source_region, expected
+):
     image = {"image_path": path}
     if source_region:
         image["region"] = source_region
     pd.DataFrame([image]).to_csv(contrib_repo.cfg.labels_source_csv, index=False)
     contributor_id, headers = _new_contributor()
     task = contrib_repo.next_tasks(contributor_id, "philadelphia", 1)[0]
-    response = client.post("/v1/contrib/labels", headers=headers, json={
-        "task_id": task["task_id"], "image_path": task["image_path"],
-        "scenic_human": 6, "region": "forged",
-    })
+    response = client.post(
+        "/v1/contrib/labels",
+        headers=headers,
+        json={
+            "task_id": task["task_id"],
+            "image_path": task["image_path"],
+            "scenic_human": 6,
+            "region": "forged",
+        },
+    )
     assert response.status_code == 200
     assert response.json()["record"]["region"] == expected
 
@@ -3150,7 +3746,9 @@ def test_search_is_rate_limited_per_client_after_burst(monkeypatch):
     test_client = TestClient(create_app())
     # Blank queries never reach the provider but still spend the client's budget.
     for _ in range(2):
-        response = test_client.get("/v1/search/suggest", params={"q": " ", "session_token": "s"})
+        response = test_client.get(
+            "/v1/search/suggest", params={"q": " ", "session_token": "s"}
+        )
         assert response.status_code == 200
     for endpoint, params in [
         ("suggest", {"q": " ", "session_token": "s"}),
@@ -3187,10 +3785,13 @@ def test_route_compare_rejects_beyond_queue_cap_with_503(monkeypatch):
     app = create_app()
     app.state.route_supervisor = BlockingSupervisor()
     with ThreadPoolExecutor(max_workers=1) as workers:
-        first = workers.submit(TestClient(app).post, "/v1/route/compare",
-                               json=_route_compare_payload())
+        first = workers.submit(
+            TestClient(app).post, "/v1/route/compare", json=_route_compare_payload()
+        )
         assert entered.wait(timeout=10)
-        rejected = TestClient(app).post("/v1/route/compare", json=_route_compare_payload())
+        rejected = TestClient(app).post(
+            "/v1/route/compare", json=_route_compare_payload()
+        )
         release.set()
         assert first.result(timeout=10).status_code == 504
     assert rejected.status_code == 503
@@ -3200,22 +3801,41 @@ def test_route_compare_rejects_beyond_queue_cap_with_503(monkeypatch):
     }
     # The finished request released its slot.
     entered.clear()
-    assert TestClient(app).post("/v1/route/compare", json=_route_compare_payload()).status_code == 504
+    assert (
+        TestClient(app)
+        .post("/v1/route/compare", json=_route_compare_payload())
+        .status_code
+        == 504
+    )
 
 
 def test_cors_allows_only_configured_origins(monkeypatch):
-    monkeypatch.setenv("SCENIC_ALLOWED_ORIGINS", "https://scenic.example, https://beta.example")
+    monkeypatch.setenv(
+        "SCENIC_ALLOWED_ORIGINS", "https://scenic.example, https://beta.example"
+    )
     test_client = TestClient(create_app())
     allowed = test_client.get("/", headers={"Origin": "https://beta.example"})
     assert allowed.headers["access-control-allow-origin"] == "https://beta.example"
-    exposed = {name.strip() for name in allowed.headers["access-control-expose-headers"].split(",")}
-    assert exposed == {"X-Scenic-Tile-Zoom", "X-Scenic-Min-X", "X-Scenic-Min-Y",
-                       "X-Scenic-Grid-Width", "X-Scenic-Grid-Height"}
+    exposed = {
+        name.strip()
+        for name in allowed.headers["access-control-expose-headers"].split(",")
+    }
+    assert exposed == {
+        "X-Scenic-Tile-Zoom",
+        "X-Scenic-Min-X",
+        "X-Scenic-Min-Y",
+        "X-Scenic-Grid-Width",
+        "X-Scenic-Grid-Height",
+    }
     denied = test_client.get("/", headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in denied.headers
-    preflight = test_client.options("/v1/contrib/labels", headers={
-        "Origin": "https://evil.example", "Access-Control-Request-Method": "POST",
-    })
+    preflight = test_client.options(
+        "/v1/contrib/labels",
+        headers={
+            "Origin": "https://evil.example",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
     assert "access-control-allow-origin" not in preflight.headers
 
 
@@ -3229,32 +3849,44 @@ def test_cors_defaults_to_local_viewer_origins(monkeypatch):
     assert "access-control-allow-origin" not in response.headers
 
 
-@pytest.mark.parametrize("region,run_name", [
-    ("new_england_north", "other-run"),
-    ("new_england_north", "philadelphia_z16_learned_v5"),
-    ("unconfigured_region", "test-run"),
-])
+@pytest.mark.parametrize(
+    "region,run_name",
+    [
+        ("new_england_north", "other-run"),
+        ("new_england_north", "philadelphia_z16_learned_v5"),
+        ("unconfigured_region", "test-run"),
+    ],
+)
 def test_route_compare_rejects_unreleased_score_runs(monkeypatch, region, run_name):
     _stub_route_compare_assets(monkeypatch)
-    monkeypatch.setattr(app_api, "plan_routes",
-                        lambda *args, **kwargs: pytest.fail("planning must not start"))
-    response = client.post("/v1/route/compare",
-                           json={**_route_compare_payload(), "region": region, "run_name": run_name})
+    monkeypatch.setattr(
+        app_api,
+        "plan_routes",
+        lambda *args, **kwargs: pytest.fail("planning must not start"),
+    )
+    response = client.post(
+        "/v1/route/compare",
+        json={**_route_compare_payload(), "region": region, "run_name": run_name},
+    )
     assert response.status_code == 422
     assert response.json()["detail"]["error"] == "score_run_not_released"
 
 
 def test_route_compare_accepts_the_released_score_run(monkeypatch):
     _stub_route_compare_assets(monkeypatch)
-    monkeypatch.setattr(app_api, "_app_region",
-                        lambda region: {"region": region, "run_name": "test-run"})
+    monkeypatch.setattr(
+        app_api,
+        "_app_region",
+        lambda region: {"region": region, "run_name": "test-run"},
+    )
 
     def timeout(*args, **kwargs):
         raise RoutingTimeout("deadline exceeded")
 
     monkeypatch.setattr(app_api, "plan_routes", timeout)
-    response = client.post("/v1/route/compare",
-                           json={**_route_compare_payload(), "run_name": "test-run"})
+    response = client.post(
+        "/v1/route/compare", json={**_route_compare_payload(), "run_name": "test-run"}
+    )
     assert response.status_code == 504
 
 
@@ -3285,8 +3917,14 @@ def test_route_admission_hashes_off_event_loop(tmp_path, monkeypatch):
 
     monkeypatch.setattr(app_api, "_app_region", region_config)
     monkeypatch.setattr(app_api.hashlib, "file_digest", hasher)
-    monkeypatch.setattr(app_api, "plan_routes", lambda *args, **kwargs: (_ for _ in ()).throw(RoutingTimeout("planned")))
-    response = client.post("/v1/route/compare", json={**_route_compare_payload(), "region": "test"})
+    monkeypatch.setattr(
+        app_api,
+        "plan_routes",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RoutingTimeout("planned")),
+    )
+    response = client.post(
+        "/v1/route/compare", json={**_route_compare_payload(), "region": "test"}
+    )
     assert response.status_code == 504
     assert hash_threads and loop_threads
     assert set(hash_threads).isdisjoint(loop_threads)
@@ -3305,8 +3943,12 @@ def test_route_validation_and_projection_run_off_loop(monkeypatch):
         return {"scenic_score_delta_absolute": 0.0}, {
             "scenic": {
                 "route_kind": "scenic",
-                "geometry": {"type": "LineString", "coordinates": [[-70.2, 44.4], [-70.1, 44.5]]},
-                "snapped_start": [44.4, -70.2], "snapped_end": [44.5, -70.1],
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[-70.2, 44.4], [-70.1, 44.5]],
+                },
+                "snapped_start": [44.4, -70.2],
+                "snapped_end": [44.5, -70.1],
             },
         }
 
@@ -3320,7 +3962,11 @@ def test_route_validation_and_projection_run_off_loop(monkeypatch):
 
     monkeypatch.setattr(app_api, "_validate_route_contract", validate)
     monkeypatch.setattr(app_api, "_redact_private_response", redact)
-    monkeypatch.setattr(app_api, "plan_routes", lambda *args, **kwargs: {"score_mapping": {}, "geojson": {}})
+    monkeypatch.setattr(
+        app_api,
+        "plan_routes",
+        lambda *args, **kwargs: {"score_mapping": {}, "geojson": {}},
+    )
     response = client.post("/v1/route/compare", json=_route_compare_payload())
     assert response.status_code == 200
     assert calls[0][0] == "validate"
@@ -3339,7 +3985,11 @@ def test_route_deadline_includes_artifact_admission(monkeypatch):
 
     monkeypatch.setattr(app_api, "_region_to_graph", resolve)
     monkeypatch.setattr(app_api, "_route_deadline_seconds", lambda configured: 0.05)
-    monkeypatch.setattr(app_api, "plan_routes", lambda *args, **kwargs: pytest.fail("expired admission must not plan"))
+    monkeypatch.setattr(
+        app_api,
+        "plan_routes",
+        lambda *args, **kwargs: pytest.fail("expired admission must not plan"),
+    )
     try:
         response = client.post("/v1/route/compare", json=_route_compare_payload())
         assert entered.is_set()
@@ -3384,7 +4034,10 @@ def test_heatmap_png_and_extents_cached_by_full_file_identity(tmp_path, monkeypa
 
     _, _, parsed = app_api._heatmap_artifact("test", "cache-test")
     parsed["tiles"] = NoFullScan(parsed["tiles"])
-    page = client.get("/v1/heatmap", params={**params, "max_points": 1, "max_tiles": 1, "tile_offset": 0})
+    page = client.get(
+        "/v1/heatmap",
+        params={**params, "max_points": 1, "max_tiles": 1, "tile_offset": 0},
+    )
     assert page.status_code == 200
     assert page.json()["total_tiles"] == 2
 
@@ -3399,15 +4052,25 @@ def test_heatmap_png_and_extents_cached_by_full_file_identity(tmp_path, monkeypa
     assert Image.open(io.BytesIO(changed.content)).size == (3, 2)
 
 
-def test_health_reports_dead_supervisor_despite_successful_preload(tmp_path, monkeypatch):
+def test_health_reports_dead_supervisor_despite_successful_preload(
+    tmp_path, monkeypatch
+):
     graph, report = tmp_path / "graph.json", tmp_path / "report.json"
     graph.write_text("graph", encoding="utf-8")
     report.write_text("report", encoding="utf-8")
     _write_graph_readiness(graph)
-    monkeypatch.setattr(app_api, "_configured_regions", lambda: [{
-        "region": "test", "graph_path": graph, "run_name": "run",
-        "tile_scores_path": report,
-    }])
+    monkeypatch.setattr(
+        app_api,
+        "_configured_regions",
+        lambda: [
+            {
+                "region": "test",
+                "graph_path": graph,
+                "run_name": "run",
+                "tile_scores_path": report,
+            }
+        ],
+    )
     monkeypatch.setattr(app_api, "_default_region_key", lambda: "test")
 
     class Supervisor(_InlineTestSupervisor):
@@ -3430,8 +4093,11 @@ def test_health_reports_dead_supervisor_despite_successful_preload(tmp_path, mon
     assert dead.json()["ok"] is True
     assert dead.json()["liveness"] == {"ok": True}
     assert dead.json()["routing"] == {
-        "ready": False, "assets_ready": True, "supervisor_alive": False,
-        "execution_mode": "unavailable", "ready_regions": ["test"],
+        "ready": False,
+        "assets_ready": True,
+        "supervisor_alive": False,
+        "execution_mode": "unavailable",
+        "ready_regions": ["test"],
     }
 
 
@@ -3439,7 +4105,11 @@ def test_routing_fails_closed_without_supervisor(monkeypatch):
     _stub_route_compare_assets(monkeypatch)
     app = create_app()
     app.state.route_supervisor = None
-    monkeypatch.setattr(app_api, "plan_routes", lambda *args, **kwargs: pytest.fail("parent must not plan"))
+    monkeypatch.setattr(
+        app_api,
+        "plan_routes",
+        lambda *args, **kwargs: pytest.fail("parent must not plan"),
+    )
     response = TestClient(app).post("/v1/route/compare", json=_route_compare_payload())
     assert response.status_code == 503
     assert response.json()["detail"]["error"] == "routing_supervisor_unavailable"

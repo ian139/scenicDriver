@@ -1,4 +1,8 @@
-"""Safe scenic annotation UI; wildcard/proxy access needs --trusted-authority host:port."""
+"""Safe scenic annotation UI; wildcard/proxy access needs --trusted-authority host:port.
+
+Usage:
+    uv run python scripts/annotation/annotate_scenic_web.py [options]
+"""
 
 from __future__ import annotations
 
@@ -15,19 +19,23 @@ import ssl
 import tempfile
 import threading
 import time
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Iterator, Sequence
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import pandas as pd
 
-from scenicdriver.active_learning.finalize import UNUSABLE_REASONS, _supported_notes_reasons
+from scenicdriver.active_learning.finalize import (
+    UNUSABLE_REASONS,
+    _supported_notes_reasons,
+)
 
 try:  # fcntl is available on the supported macOS/Linux annotation hosts.
     import fcntl
@@ -335,10 +343,7 @@ def _csv_bytes(frame: pd.DataFrame) -> bytes:
         writer = csv.DictWriter(stream, fieldnames=DEFAULT_COLUMNS, lineterminator="\n")
         writer.writeheader()
         writer.writerows(
-            (
-                {column: row.get(column, "") for column in DEFAULT_COLUMNS}
-                for row in rows
-            )
+            {column: row.get(column, "") for column in DEFAULT_COLUMNS} for row in rows
         )
         stream.seek(0)
         return stream.read().encode("utf-8")
@@ -694,7 +699,7 @@ class AnnotatorState:
             batch_state = store["batches"].setdefault(bid, {})
             state = batch_state.setdefault(identity, {})
             state.update(changes)
-            state["updated_at"] = datetime.now(timezone.utc).isoformat()
+            state["updated_at"] = datetime.now(UTC).isoformat()
             _atomic_write(path, _json_bytes(store))
             return dict(state)
 
@@ -720,7 +725,7 @@ class AnnotatorState:
                 {
                     "unusable": unusable,
                     "last_saved_image": image_path,
-                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                    "updated_at": datetime.now(UTC).isoformat(),
                 }
             )
             _atomic_write(progress_path, _json_bytes(store))
@@ -816,7 +821,7 @@ class AnnotatorState:
                 {
                     "cursor": 0,
                     "image_paths": [row["image_path"] for row in public_batch],
-                    "started_at": datetime.now(timezone.utc).isoformat(),
+                    "started_at": datetime.now(UTC).isoformat(),
                 },
                 batch_id=batch_id,
                 progress_path=progress_path,
@@ -1018,7 +1023,7 @@ class AnnotatorState:
             "confidence": confidence,
             "skip": skip,
             "annotator_id": config.annotator_id,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "notes": formatted_notes,
         }
         annotations_path = Path(config.annotations_csv)
@@ -1202,7 +1207,9 @@ def make_handler(
                     raise ValueError("Exactly one Host header is required")
                 host, port = _canonical_authority(hosts[0])
             except ValueError as exc:
-                raise ApiError(403, "untrusted_host", "Untrusted request authority") from exc
+                raise ApiError(
+                    403, "untrusted_host", "Untrusted request authority"
+                ) from exc
             bound_host, bound_port = self.server.server_address[:2]
             allowed = set(configured_authorities)
             if not ipaddress.ip_address(bound_host).is_unspecified:

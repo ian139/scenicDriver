@@ -42,8 +42,8 @@ def _():
 @app.cell
 def _(cfg):
     """Train classifier."""
-    from pathlib import Path
     import sys as _sys
+    from pathlib import Path
 
     _project_root = Path.cwd()
     if str(_project_root) not in _sys.path:

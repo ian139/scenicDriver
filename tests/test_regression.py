@@ -1,14 +1,13 @@
 from __future__ import annotations
+
 import pickle
 from pathlib import Path
 
 import numpy as np
-
 import pytest
 import torch
 
 from scenicdriver.heuristics import labeler
-
 from scenicdriver.scenic_scorer import regression
 from scenicdriver.scenic_scorer.regression import ScenicRegressionModel
 
@@ -70,14 +69,14 @@ def test_load_learned_regressor_rejects_pickle_code_execution(tmp_path: Path) ->
 
 
 def test_active_evaluation_load_rejects_pickle_code_execution(tmp_path: Path) -> None:
-    from scenicdriver.scenic_scorer.active_evaluation import _load_model_checkpoint
+    from scenicdriver.scenic_scorer.active_evaluation import load_model_checkpoint
 
     checkpoint = tmp_path / "malicious.pt"
     marker = tmp_path / "executed"
     _write_checkpoint(checkpoint, payload=_MaliciousPayload(marker))
 
     with pytest.raises(ValueError, match="Weights only load failed"):
-        _load_model_checkpoint(checkpoint, is_candidate=False)
+        load_model_checkpoint(checkpoint, is_candidate=False)
 
     assert not marker.exists()
 
@@ -125,7 +124,9 @@ def test_rng_state_round_trips_through_weights_only_checkpoint(tmp_path: Path) -
     torch.manual_seed(3)
     np.random.normal()  # populate the cached gaussian
     path = tmp_path / "rng.pt"
-    regression.atomic_torch_save(path, {"rng_state": regression.capture_rng_state("cpu")})
+    regression.atomic_torch_save(
+        path, {"rng_state": regression.capture_rng_state("cpu")}
+    )
     expected = (random.random(), float(np.random.normal()), torch.rand(4))
 
     random.seed(99)
@@ -180,7 +181,9 @@ def test_resolve_device_auto_priority_and_explicit_requests(
     assert regression.resolve_device("cuda") == "cuda"
 
 
-def _write_dataset(path: Path, n: int = 20, **overrides: object) -> dict[str, np.ndarray]:
+def _write_dataset(
+    path: Path, n: int = 20, **overrides: object
+) -> dict[str, np.ndarray]:
     rng = np.random.default_rng(0)
     arrays: dict[str, np.ndarray] = {
         "vit_embeddings": rng.normal(size=(n, 2)).astype(np.float32),
@@ -209,18 +212,45 @@ def test_dataset_loads_rank1_scores_as_column_targets(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("overrides", "match"),
     [
-        ({"scenic_scores": np.ones((4, 1), dtype=np.float32)}, "scenic_scores must be rank 1"),
+        (
+            {"scenic_scores": np.ones((4, 1), dtype=np.float32)},
+            "scenic_scores must be rank 1",
+        ),
         ({"scenic_scores": np.float32(1.0)}, "scenic_scores must be rank 1"),
         ({"scenic_scores": np.ones((3,), dtype=np.float32)}, "inconsistent lengths"),
-        ({"scenic_scores": np.array([1.0, np.nan, 2.0, 3.0])}, "scenic_scores contains non-finite"),
-        ({"scenic_scores": np.array([1.0, 1e39, 2.0, 3.0])}, "scenic_scores contains non-finite"),
-        ({"scenic_scores": np.array(["a", "b", "c", "d"])}, "scenic_scores must be numeric"),
-        ({"vit_embeddings": np.ones((4,), dtype=np.float32)}, "vit_embeddings must be rank 2"),
-        ({"terrain_features": np.ones((4, 1, 1), dtype=np.float32)}, "terrain_features must be rank 2"),
-        ({"class_logits": np.ones((4, 0), dtype=np.float32)}, "class_logits must have at least one"),
+        (
+            {"scenic_scores": np.array([1.0, np.nan, 2.0, 3.0])},
+            "scenic_scores contains non-finite",
+        ),
+        (
+            {"scenic_scores": np.array([1.0, 1e39, 2.0, 3.0])},
+            "scenic_scores contains non-finite",
+        ),
+        (
+            {"scenic_scores": np.array(["a", "b", "c", "d"])},
+            "scenic_scores must be numeric",
+        ),
+        (
+            {"vit_embeddings": np.ones((4,), dtype=np.float32)},
+            "vit_embeddings must be rank 2",
+        ),
+        (
+            {"terrain_features": np.ones((4, 1, 1), dtype=np.float32)},
+            "terrain_features must be rank 2",
+        ),
+        (
+            {"class_logits": np.ones((4, 0), dtype=np.float32)},
+            "class_logits must have at least one",
+        ),
         ({"class_logits": np.ones((5, 3), dtype=np.float32)}, "inconsistent lengths"),
-        ({"terrain_features": np.array([[0.0], [np.inf], [0.0], [0.0]])}, "terrain_features contains non-finite"),
-        ({"vit_embeddings": np.full((4, 2), 1e300)}, "vit_embeddings contains non-finite"),
+        (
+            {"terrain_features": np.array([[0.0], [np.inf], [0.0], [0.0]])},
+            "terrain_features contains non-finite",
+        ),
+        (
+            {"vit_embeddings": np.full((4, 2), 1e300)},
+            "vit_embeddings contains non-finite",
+        ),
         ({"class_logits": np.full((4, 3), True)}, "class_logits must be numeric"),
     ],
 )
@@ -265,11 +295,16 @@ def test_validation_loss_is_sample_aggregated_across_uneven_batches(
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
     with torch.inference_mode():
-        pred = model(
-            torch.from_numpy(arrays["vit_embeddings"][val_idx]),
-            torch.from_numpy(arrays["terrain_features"][val_idx]),
-            torch.from_numpy(arrays["class_logits"][val_idx]),
-        ).numpy().reshape(-1).astype(np.float64)
+        pred = (
+            model(
+                torch.from_numpy(arrays["vit_embeddings"][val_idx]),
+                torch.from_numpy(arrays["terrain_features"][val_idx]),
+                torch.from_numpy(arrays["class_logits"][val_idx]),
+            )
+            .numpy()
+            .reshape(-1)
+            .astype(np.float64)
+        )
     squared_error = (pred - arrays["scenic_scores"][val_idx].astype(np.float64)) ** 2
     weights = (
         arrays["sample_weights"][val_idx].astype(np.float64)

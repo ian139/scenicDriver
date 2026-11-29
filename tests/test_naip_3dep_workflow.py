@@ -4,12 +4,12 @@ execution, resume, caps, provenance). All fixtures are local; no network."""
 from __future__ import annotations
 
 import csv
-import math
 import hashlib
 import json
-import threading
+import math
 import shlex
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
@@ -18,6 +18,13 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from scenicdriver.data_pipeline.metered_transport import (
+    MeteredLedger,
+    NetworkCaps,
+    NotFoundError,
+    RateCard,
+    SharedMeteredBudget,
+)
 from scripts.ingest import naip_3dep_workflow as wf
 from scripts.ingest.naip_3dep_workflow import (
     PlanDriftError,
@@ -31,19 +38,12 @@ from scripts.ingest.naip_3dep_workflow import (
     plan_digest,
     select_pilot_frame,
 )
-from scenicdriver.data_pipeline.metered_transport import (
-    MeteredLedger,
-    NetworkCaps,
-    NotFoundError,
-    RateCard,
-    SharedMeteredBudget,
-)
 from tests.naip3dep_fixtures import (
     CT_BBOX,
     NAIP_SAT_KEY,
+    TILE_COORDS,
     TNM_DEM_KEY,
     TNM_XML_KEY,
-    TILE_COORDS,
     build_3dep_geotiff_bytes,
     build_fixture_objects,
     fake_planned_dict,
@@ -214,13 +214,22 @@ def test_acquisition_resume_executes_frozen_plan_with_spaced_paths(
         run_name="frozen", plan=plan, plan_sha=plan_sha, contract=contract
     )
     argv = shlex.split(auth["resume_command"])
-    monkeypatch.setattr(sys, "argv", argv[3:] + [
-        "--allow-requester-pays",
-        "--max-source-requests", "200",
-        "--max-transfer-bytes", "100000000",
-        "--max-local-bytes", "100000000",
-        "--max-requester-pays-usd", "500",
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        argv[3:]
+        + [
+            "--allow-requester-pays",
+            "--max-source-requests",
+            "200",
+            "--max-transfer-bytes",
+            "100000000",
+            "--max-local-bytes",
+            "100000000",
+            "--max-requester-pays-usd",
+            "500",
+        ],
+    )
     args = cli.parse_args()
     assert args.execute_plan == str(plan_path)
     assert args.expected_plan_sha256 == plan_sha
@@ -231,7 +240,8 @@ def test_acquisition_resume_executes_frozen_plan_with_spaced_paths(
 
     def offline_execute(*args, **kwargs):
         return execute_plan(
-            *args, **kwargs,
+            *args,
+            **kwargs,
             transport_factory=make_transport_factory(build_fixture_objects()),
         )
 
@@ -258,10 +268,14 @@ def test_pilot_manifest_preserves_bound_order_through_execution_and_resume(
     monkeypatch.setattr(cli, "select_pilot_frame", lambda *a, **k: (frame, frame_sha))
     result = cli.plan_run(
         run_name="ordered_pilot",
-        spec={"regions": [{
-            "type": "jurisdiction_land_intersection",
-            "land_geometry_file": base_plan["inputs"]["land_geometry_path"],
-        }]},
+        spec={
+            "regions": [
+                {
+                    "type": "jurisdiction_land_intersection",
+                    "land_geometry_file": base_plan["inputs"]["land_geometry_path"],
+                }
+            ]
+        },
         source_contract_path=base_plan["inputs"]["source_contract_path"],
         output_root=tmp_path / "custom runs",
         image_root=tmp_path / "custom images",
@@ -282,10 +296,15 @@ def test_pilot_manifest_preserves_bound_order_through_execution_and_resume(
         with (plan_path.parent / "tile_manifest.csv").open(newline="") as stream:
             rows = list(csv.DictReader(stream))
         assert [(int(row["x"]), int(row["y"])) for row in rows] == frame
-        assert wf.identity_digest([
-            (row["region"], int(row["z"]), int(row["x"]), int(row["y"]))
-            for row in rows
-        ]) == plan["hashes"]["coordinate_list_sha256"]
+        assert (
+            wf.identity_digest(
+                [
+                    (row["region"], int(row["z"]), int(row["x"]), int(row["y"]))
+                    for row in rows
+                ]
+            )
+            == plan["hashes"]["coordinate_list_sha256"]
+        )
         outcome = execute_plan(
             plan_path,
             expected_plan_sha256=plan_sha,
@@ -515,9 +534,9 @@ def test_resume_restores_cleared_source_attribution(
     }
     execute_plan(plan_path, **execution_args)
     contract, _ = load_source_contract(plan["inputs"]["source_contract_path"])
-    terrain_asset = wf.load_3dep_catalog(
-        contract["terrain"]["catalog_snapshot"], None
-    )[0]
+    terrain_asset = wf.load_3dep_catalog(contract["terrain"]["catalog_snapshot"], None)[
+        0
+    ]
     expected = {
         "satellite_acquisition_year": "2021",
         "satellite_capture_date": "2021-08-16",
@@ -619,7 +638,9 @@ def test_resume_reacquires_inconsistent_nested_and_identity_hashes(
     with manifest_path.open(newline="", encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
     repaired_row = next(row for row in rows if (int(row["x"]), int(row["y"])) == (x, y))
-    assert repaired_row["satellite_present"] == repaired_row["terrain_present"] == "True"
+    assert (
+        repaired_row["satellite_present"] == repaired_row["terrain_present"] == "True"
+    )
     assert wf.acquisition_provenance_reason(repaired_row) is None
 
 
@@ -1075,7 +1096,8 @@ def test_discovery_request_source_tree_drift_fails_before_network(
 
 
 def test_discover_raw_catalogs_emits_metadata_authorization_and_no_strict_catalog(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from scripts.ingest import plan_active_learning_region as cli
 
@@ -1086,10 +1108,14 @@ def test_discover_raw_catalogs_emits_metadata_authorization_and_no_strict_catalo
     )
     contract, _ = load_source_contract(contract_path)
     spec_path = root / "region spec.json"
-    spec_path.write_text(json.dumps({"regions": [], "included_jurisdictions": ["Connecticut"]}))
+    spec_path.write_text(
+        json.dumps({"regions": [], "included_jurisdictions": ["Connecticut"]})
+    )
     config_path = root / "app regions.json"
     config_path.write_text("{}")
-    monkeypatch.setattr(cli, "parse_and_validate_region_spec", lambda *a, **k: fake_planned_dict())
+    monkeypatch.setattr(
+        cli, "parse_and_validate_region_spec", lambda *a, **k: fake_planned_dict()
+    )
     planning_options = {
         "run_name": "raw_disc",
         "region_spec": str(spec_path),
@@ -1111,7 +1137,9 @@ def test_discover_raw_catalogs_emits_metadata_authorization_and_no_strict_catalo
         image_root=planning_options["image_root"],
         output_root=planning_options["output_root"],
         config_path=planning_options["region_source"],
-        budget=10, pilot_budget=2, max_runtime_minutes=9,
+        budget=10,
+        pilot_budget=2,
+        max_runtime_minutes=9,
     )
     run_dir = Path(result["run_dir"])
     auth_path = Path(result["authorization_path"])
@@ -1149,12 +1177,18 @@ def test_discover_raw_catalogs_emits_metadata_authorization_and_no_strict_catalo
     assert meta_path.is_file()
     metadata_auth = json.loads(meta_path.read_text())
     assert metadata_auth["planning_options"] == planning_options
-    assert wf.authorization_payload_digest(metadata_auth) == res["metadata_authorization_sha256"]
+    assert (
+        wf.authorization_payload_digest(metadata_auth)
+        == res["metadata_authorization_sha256"]
+    )
     monkeypatch.setattr(sys, "argv", shlex.split(metadata_auth["resume_command"])[3:])
     metadata_args = cli.parse_args()
     assert metadata_args.discover_catalog_metadata
     assert metadata_args.metadata_request == str(meta_path)
-    assert metadata_args.expected_metadata_request_sha256 == res["metadata_authorization_sha256"]
+    assert (
+        metadata_args.expected_metadata_request_sha256
+        == res["metadata_authorization_sha256"]
+    )
     for name, value in planning_options.items():
         assert getattr(metadata_args, name) == value
 

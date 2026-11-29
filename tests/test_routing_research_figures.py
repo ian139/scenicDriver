@@ -6,14 +6,13 @@ import hashlib
 import importlib.util
 import io
 import json
-from pathlib import Path
 import re
 import subprocess
-from tempfile import TemporaryDirectory
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from xml.etree import ElementTree
-
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT / "docs/assets/research/routing/figure-data.json"
@@ -55,7 +54,9 @@ class RoutingResearchFigureTests(unittest.TestCase):
     def seconds(root):
         return {
             float(value)
-            for value in re.findall(r"(?<!\w)(\d+(?:\.\d+)?)\s+s\b", " ".join(root.itertext()))
+            for value in re.findall(
+                r"(?<!\w)(\d+(?:\.\d+)?)\s+s\b", " ".join(root.itertext())
+            )
         }
 
     def changed_measurements(self, candidate=40):
@@ -88,7 +89,9 @@ class RoutingResearchFigureTests(unittest.TestCase):
         data["figures"]["profile-bottlenecks"]["observations"][1]["percent"] = 4
         return data
 
-    def test_annotations_follow_samples_threshold_counts_and_profile_shares(self) -> None:
+    def test_annotations_follow_samples_threshold_counts_and_profile_shares(
+        self,
+    ) -> None:
         rendered = self.generate(self.changed_measurements())
         for name in ("autoresearch-loop.svg", "two-worker-execution.svg"):
             root = rendered[name]
@@ -97,7 +100,11 @@ class RoutingResearchFigureTests(unittest.TestCase):
         worker_text = self.text(rendered["two-worker-execution.svg"])
         self.assertRegex(worker_text, r"n=3\s+candidate")
         self.assertRegex(worker_text, r"n=5\s+baseline")
-        for name in ("system-boundary.svg", "autoresearch-loop.svg", "latency-distributions.svg"):
+        for name in (
+            "system-boundary.svg",
+            "autoresearch-loop.svg",
+            "latency-distributions.svg",
+        ):
             root = rendered[name]
             self.assertIn(35, self.seconds(root))
             self.assertNotIn("not met", self.text(root))
@@ -118,11 +125,17 @@ class RoutingResearchFigureTests(unittest.TestCase):
             self.assertRegex(self.text(rendered[name]), r"20%\s+higher")
             self.assertNotRegex(self.text(rendered[name]), r"20%\s+lower")
 
-    def test_target_uses_final_confirmation_and_strict_threshold_not_cache_hit(self) -> None:
+    def test_target_uses_final_confirmation_and_strict_threshold_not_cache_hit(
+        self,
+    ) -> None:
         data = self.changed_measurements()
         data["study"]["target"].update(threshold_seconds=34, met=False)
         rendered = self.generate(data)
-        for name in ("system-boundary.svg", "autoresearch-loop.svg", "latency-distributions.svg"):
+        for name in (
+            "system-boundary.svg",
+            "autoresearch-loop.svg",
+            "latency-distributions.svg",
+        ):
             self.assertIn("not met", self.text(rendered[name]))
         data["study"]["target"]["met"] = True
         with self.assertRaises(ValueError):
@@ -137,35 +150,72 @@ class RoutingResearchFigureTests(unittest.TestCase):
         profile = supplied["profile-bottlenecks"]["observations"]
         production = self.data["production_context"]
         mutations = [
-            (("figures", "latency-distributions", "series", 0, "n"), series[0]["n"] + 1),
+            (
+                ("figures", "latency-distributions", "series", 0, "n"),
+                series[0]["n"] + 1,
+            ),
             (("figures", "latency-distributions", "series", 0, "n"), True),
             (("figures", "latency-distributions", "series", 0, "n"), 3.0),
             (("figures", "latency-distributions", "series", 0, "values"), []),
-            (("figures", "latency-distributions", "series", 0, "values", 0), float("nan")),
-            (("figures", "latency-distributions", "series", 0, "values", 0), float("inf")),
+            (
+                ("figures", "latency-distributions", "series", 0, "values", 0),
+                float("nan"),
+            ),
+            (
+                ("figures", "latency-distributions", "series", 0, "values", 0),
+                float("inf"),
+            ),
             (("figures", "latency-distributions", "series", 0, "values", 0), -1),
             (("figures", "latency-distributions", "series", 0, "values", 0), True),
             (("figures", "latency-distributions", "series", 1, "class"), "uncached"),
-            (("figures", "experiment-outcomes", "experiments", 0, "median_seconds"), experiments[0]["median_seconds"] + 1),
+            (
+                ("figures", "experiment-outcomes", "experiments", 0, "median_seconds"),
+                experiments[0]["median_seconds"] + 1,
+            ),
             (("figures", "experiment-outcomes", "experiments", 1, "median_seconds"), 1),
             (("figures", "experiment-outcomes", "experiments", 2, "status"), "success"),
-            (("figures", "experiment-outcomes", "experiments", 2, "run"), experiments[0]["run"]),
+            (
+                ("figures", "experiment-outcomes", "experiments", 2, "run"),
+                experiments[0]["run"],
+            ),
             (("figures", "autoresearch-loop", "baseline_count"), 2),
-            (("figures", "autoresearch-loop", "candidate_cap"), len(experiments) - loop["baseline_count"] - 1),
-            (("figures", "autoresearch-loop", "acceptance_improvement_percent"), loop["acceptance_improvement_percent"] + 1),
-            (("figures", "two-worker-execution", "isolated_improvement_percent"), workers["isolated_improvement_percent"] + 1),
-            (("figures", "two-worker-execution", "isolated_candidate_median_seconds"), workers["isolated_candidate_median_seconds"] + 1),
+            (
+                ("figures", "autoresearch-loop", "candidate_cap"),
+                len(experiments) - loop["baseline_count"] - 1,
+            ),
+            (
+                ("figures", "autoresearch-loop", "acceptance_improvement_percent"),
+                loop["acceptance_improvement_percent"] + 1,
+            ),
+            (
+                ("figures", "two-worker-execution", "isolated_improvement_percent"),
+                workers["isolated_improvement_percent"] + 1,
+            ),
+            (
+                (
+                    "figures",
+                    "two-worker-execution",
+                    "isolated_candidate_median_seconds",
+                ),
+                workers["isolated_candidate_median_seconds"] + 1,
+            ),
             (("figures", "two-worker-execution", "max_workers"), 3),
             (("figures", "system-boundary", "search_count"), 3),
             (("figures", "profile-bottlenecks", "observations", 0, "percent"), 101),
-            (("figures", "profile-bottlenecks", "observations", 1, "percent"), profile[0]["percent"] + 1),
+            (
+                ("figures", "profile-bottlenecks", "observations", 1, "percent"),
+                profile[0]["percent"] + 1,
+            ),
             (("study", "target", "threshold_seconds"), 0),
             (("study", "target", "met"), not self.data["study"]["target"]["met"]),
             (("study", "request", "deadline_seconds"), float("inf")),
             (("production_context", "cases"), 0),
             (("production_context", "baseline_timeouts"), production["cases"] + 1),
             (("production_context", "candidate_timeouts"), -1),
-            (("production_context", "candidate_p95_ms"), production["candidate_median_ms"] / 2),
+            (
+                ("production_context", "candidate_p95_ms"),
+                production["candidate_median_ms"] / 2,
+            ),
         ]
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -185,13 +235,18 @@ class RoutingResearchFigureTests(unittest.TestCase):
 
     def test_larger_latency_and_threshold_remain_inside_chart(self) -> None:
         data = self.changed_measurements()
-        confirmation = next(item for item in data["figures"]["latency-distributions"]["series"] if item["class"] == "final_confirmation")
+        confirmation = next(
+            item
+            for item in data["figures"]["latency-distributions"]["series"]
+            if item["class"] == "final_confirmation"
+        )
         confirmation["values"] = [160, 180, 200]
         data["study"]["target"].update(threshold_seconds=150, met=False)
         root = self.generate(data)["latency-distributions.svg"]
         self.assertIn(150, self.seconds(root))
         ticks = [
-            float(item.text) for item in root.iter(SVG_NAMESPACE + "text")
+            float(item.text)
+            for item in root.iter(SVG_NAMESPACE + "text")
             if re.fullmatch(r"\d+(?:\.\d+)?", item.text or "")
         ]
         self.assertGreaterEqual(max(ticks), 200)
@@ -206,9 +261,18 @@ class RoutingResearchFigureTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
             first = figures.generate(directory, DATA_PATH)
-            hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in first}
+            hashes = {
+                path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                for path in first
+            }
             second = figures.generate(directory, DATA_PATH)
-            self.assertEqual(hashes, {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in second})
+            self.assertEqual(
+                hashes,
+                {
+                    path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in second
+                },
+            )
             self.assertEqual(set(hashes), set(figures.CANONICAL_FILENAMES))
             for path in second:
                 root = ElementTree.parse(path).getroot()
@@ -216,7 +280,10 @@ class RoutingResearchFigureTests(unittest.TestCase):
                 self.assertEqual(root.attrib["role"], "img")
                 title = root.find(SVG_NAMESPACE + "title")
                 description = root.find(SVG_NAMESPACE + "desc")
-                self.assertEqual(root.attrib["aria-labelledby"].split(), [title.attrib["id"], description.attrib["id"]])
+                self.assertEqual(
+                    root.attrib["aria-labelledby"].split(),
+                    [title.attrib["id"], description.attrib["id"]],
+                )
                 self.assertTrue(title.text.strip())
                 self.assertTrue(description.text.strip())
 
@@ -226,7 +293,9 @@ class MaintenanceMetricTests(unittest.TestCase):
         self.temporary = TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        subprocess.run(["git", "init", "--quiet", str(self.root)], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "init", "--quiet", str(self.root)], check=True, capture_output=True
+        )
         self.patch_root = patch.object(cleanup, "ROOT", self.root)
         self.patch_root.start()
         self.addCleanup(self.patch_root.stop)
@@ -237,7 +306,12 @@ class MaintenanceMetricTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
         if tracked:
-            subprocess.run(["git", "add", "--", name], cwd=self.root, check=True, capture_output=True)
+            subprocess.run(
+                ["git", "add", "--", name],
+                cwd=self.root,
+                check=True,
+                capture_output=True,
+            )
         return path
 
     def metrics(self):
@@ -260,22 +334,29 @@ class MaintenanceMetricTests(unittest.TestCase):
         self.put("tests/test_tracked.py", "value = 1\nother = 2\n")
         self.put("src/blob.bin", "not maintenance text\n")
         result = self.metrics()
-        self.assertEqual(result, {
-            "maintenance_debt": 10011,
-            "ruff_violations": 1,
-            "maintenance_lines": 11,
-            "active_files": 6,
-            "test_lines": 2,
-        })
+        self.assertEqual(
+            result,
+            {
+                "maintenance_debt": 10011,
+                "ruff_violations": 1,
+                "maintenance_lines": 11,
+                "active_files": 6,
+                "test_lines": 2,
+            },
+        )
 
-    def test_untracked_outputs_and_tests_do_not_change_inventory_or_lint_debt(self) -> None:
+    def test_untracked_outputs_and_tests_do_not_change_inventory_or_lint_debt(
+        self,
+    ) -> None:
         tracked = self.put("src/file with spaces.py", "value = 1\n")
         self.put("tests/test_tracked.py", "value = 1\n")
         before = self.metrics()
         self.put("src/untracked.py", "import missing_dependency\n", tracked=False)
         self.put("docs/generated.md", "generated\n" * 100, tracked=False)
         self.put("scripts/generated.sh", "echo generated\n", tracked=False)
-        self.put("tests/test_untracked.py", "import missing_dependency\n", tracked=False)
+        self.put(
+            "tests/test_untracked.py", "import missing_dependency\n", tracked=False
+        )
         self.assertEqual(self.metrics(), before)
         tracked.write_text("value = 1\nother = 2\n", encoding="utf-8")
         after = self.metrics()
@@ -294,7 +375,10 @@ class MaintenanceMetricTests(unittest.TestCase):
         self.assertEqual(result["active_files"], 1)
 
     def test_missing_git_inventory_fails_instead_of_guessing_filesystem(self) -> None:
-        with TemporaryDirectory() as temporary, patch.object(cleanup, "ROOT", Path(temporary)):
+        with (
+            TemporaryDirectory() as temporary,
+            patch.object(cleanup, "ROOT", Path(temporary)),
+        ):
             with self.assertRaises(RuntimeError):
                 cleanup.main()
 

@@ -7,29 +7,33 @@ zero no-data on land validation, outside-land filling, mosaic order precedence, 
 
 from __future__ import annotations
 
-from pathlib import Path
 import tempfile
+from pathlib import Path
+
 import numpy as np
 import pytest
-from PIL import Image
 import rasterio
+from PIL import Image
 from rasterio.transform import from_bounds
 
-from scenicdriver.data_pipeline.web_mercator import TargetGrid
 from scenicdriver.data_pipeline.raster_processing import (
-    RemotePathError,
     NoDataOnLandError,
+    RemotePathError,
     TerrainRGBRangeError,
     VerticalDatumError,
-    validate_local_path,
-    encode_terrain_rgb,
     decode_terrain_rgb,
-    write_atomic_png,
-    rasterize_land_geometry,
-    process_imagery,
+    encode_terrain_rgb,
     process_dem,
+    process_imagery,
+    rasterize_land_geometry,
+    validate_local_path,
+    write_atomic_png,
 )
-from scenicdriver.data_pipeline.tile_inventory import scan_tile_inventory, validate_png_image
+from scenicdriver.data_pipeline.tile_inventory import (
+    scan_tile_inventory,
+    validate_png_image,
+)
+from scenicdriver.data_pipeline.web_mercator import TargetGrid
 
 
 def _create_georeferenced_tif(
@@ -336,7 +340,9 @@ def test_dem_resampling_does_not_bleed_nodata_into_valid_land() -> None:
                 ]
             ],
         }
-        _rgb, dem_out, returned_mask, stats = process_dem([dem_path], grid, land_geojson)
+        _rgb, dem_out, returned_mask, stats = process_dem(
+            [dem_path], grid, land_geojson
+        )
         assert stats["stats"]["elevation_min"] == pytest.approx(100.0)
         assert stats["stats"]["elevation_max"] == pytest.approx(100.0)
         land_mask = rasterize_land_geometry(land_geojson, grid)
@@ -374,22 +380,33 @@ def test_mosaic_order_precedence():
 
 
 def test_raster_coast_mask_carries_land_only_features(tmp_path):
-    from scenicdriver.terrain.features import compute_terrain_features, compute_terrain_valid_mask
+    from scenicdriver.terrain.features import (
+        compute_terrain_features,
+        compute_terrain_valid_mask,
+    )
 
     grid = TargetGrid.from_tile(z=10, x=100, y=200, width=20, height=20)
     land = np.zeros((20, 20), dtype=bool)
     land[:, 10:] = True
-    dem_path = _create_georeferenced_tif(tmp_path / "dem.tif", np.zeros((20, 20)), grid, is_float=True)
+    dem_path = _create_georeferenced_tif(
+        tmp_path / "dem.tif", np.zeros((20, 20)), grid, is_float=True
+    )
     image_path = _create_georeferenced_tif(
-        tmp_path / "satellite.tif", np.full((20, 20, 3), [10, 80, 10], dtype=np.uint8), grid
+        tmp_path / "satellite.tif",
+        np.full((20, 20, 3), [10, 80, 10], dtype=np.uint8),
+        grid,
     )
     terrain, dem, dem_mask, _ = process_dem([dem_path], grid, land)
     satellite, image_mask, _ = process_imagery([image_path], grid, land)
     np.testing.assert_array_equal(dem_mask, land)
     np.testing.assert_array_equal(image_mask, land)
-    np.testing.assert_array_equal(compute_terrain_valid_mask(terrain.transpose(1, 2, 0)), land)
+    np.testing.assert_array_equal(
+        compute_terrain_valid_mask(terrain.transpose(1, 2, 0)), land
+    )
     result = compute_terrain_features(
-        terrain.transpose(1, 2, 0), satellite.transpose(1, 2, 0), valid_mask=dem_mask,
+        terrain.transpose(1, 2, 0),
+        satellite.transpose(1, 2, 0),
+        valid_mask=dem_mask,
         pixel_spacing_m=1.0,
     )
     assert result.relief == result.roughness == result.slope_mean == 0.0
@@ -400,8 +417,12 @@ def test_raster_coast_mask_carries_land_only_features(tmp_path):
 def test_all_sea_rasters_have_empty_masks_and_finite_qc(tmp_path):
     grid = TargetGrid.from_tile(z=10, x=100, y=200, width=4, height=4)
     land = np.zeros((4, 4), dtype=bool)
-    dem_path = _create_georeferenced_tif(tmp_path / "dem.tif", np.zeros((4, 4)), grid, is_float=True)
-    image_path = _create_georeferenced_tif(tmp_path / "satellite.tif", np.zeros((4, 4, 3)), grid)
+    dem_path = _create_georeferenced_tif(
+        tmp_path / "dem.tif", np.zeros((4, 4)), grid, is_float=True
+    )
+    image_path = _create_georeferenced_tif(
+        tmp_path / "satellite.tif", np.zeros((4, 4, 3)), grid
+    )
     terrain, dem, dem_mask, dem_qc = process_dem([dem_path], grid, land)
     satellite, image_mask, image_qc = process_imagery([image_path], grid, land)
     assert not dem_mask.any() and not image_mask.any()
@@ -411,10 +432,13 @@ def test_all_sea_rasters_have_empty_masks_and_finite_qc(tmp_path):
     assert all(np.isfinite(value) for value in image_qc["stats"].values())
 
 
-@pytest.mark.parametrize("mask,error", [
-    (np.ones((4, 4), dtype=np.uint8), TypeError),
-    (np.ones((4, 3), dtype=bool), ValueError),
-])
+@pytest.mark.parametrize(
+    "mask,error",
+    [
+        (np.ones((4, 4), dtype=np.uint8), TypeError),
+        (np.ones((4, 3), dtype=bool), ValueError),
+    ],
+)
 def test_raster_land_mask_rejects_dtype_or_shape_mismatch(mask, error):
     grid = TargetGrid.from_tile(z=10, x=100, y=200, width=4, height=4)
     with pytest.raises(error):
@@ -581,12 +605,20 @@ def _full_read_reprojection_oracle(path, grid, bands_count, resampling, is_float
     return result, valid
 
 
-@pytest.mark.parametrize("resampling", ["nearest", "bilinear", "cubic", "lanczos", "average"])
+@pytest.mark.parametrize(
+    "resampling", ["nearest", "bilinear", "cubic", "lanczos", "average"]
+)
 @pytest.mark.parametrize("scale", [0.65, 2.5])
-@pytest.mark.parametrize("kind", ["dem_nodata", "dem_mask", "imagery_nodata", "imagery_mask", "imagery_alpha"])
-def test_window_reprojection_matches_full_read_oracle(tmp_path, resampling, scale, kind):
-    from scenicdriver.data_pipeline import raster_processing as rp
+@pytest.mark.parametrize(
+    "kind",
+    ["dem_nodata", "dem_mask", "imagery_nodata", "imagery_mask", "imagery_alpha"],
+)
+def test_window_reprojection_matches_full_read_oracle(
+    tmp_path, resampling, scale, kind
+):
     from rasterio.enums import ColorInterp
+
+    from scenicdriver.data_pipeline import raster_processing as rp
 
     grid = TargetGrid.from_tile(z=14, x=4800, y=6000, width=16, height=16)
     transform = (
@@ -598,36 +630,52 @@ def test_window_reprojection_matches_full_read_oracle(tmp_path, resampling, scal
     is_float = kind.startswith("dem")
     bands_count = 1 if is_float else 3
     if is_float:
-        data = (100 + np.sin(col / 3) * 50 + np.cos(row / 4) * 20)[None].astype("float32")
+        data = (100 + np.sin(col / 3) * 50 + np.cos(row / 4) * 20)[None].astype(
+            "float32"
+        )
         nodata = -9999.0
     else:
-        data = np.stack([(row * 7 + col * 11 + b * 41) % 255 + 1 for b in range(3)]).astype("uint8")
+        data = np.stack(
+            [(row * 7 + col * 11 + b * 41) % 255 + 1 for b in range(3)]
+        ).astype("uint8")
         nodata = 0
     top, left = int(19.5 * scale), int(20.25 * scale)
     # Invalid values inside the tile and on both sides of its footprint border
     # exercise mask precedence and kernel support beyond the requested tile.
-    data[0, top + 2:top + 4, left + 2:left + 4] = nodata
+    data[0, top + 2 : top + 4, left + 2 : left + 4] = nodata
     if is_float:
         data[0, top + 5, left + 5] = np.nan
         data[0, top + 6, left + 5] = np.inf
     if kind.endswith("alpha"):
         alpha = np.full((128, 128), 255, dtype="uint8")
-        alpha[top - 1:top + 2, left - 1:left + 5] = 0
+        alpha[top - 1 : top + 2, left - 1 : left + 5] = 0
         data = np.concatenate([data, alpha[None]])
         nodata = None
     path = tmp_path / f"{kind}.tif"
     with rasterio.open(
-        path, "w", driver="GTiff", width=128, height=128,
-        count=data.shape[0], dtype=data.dtype, crs=grid.crs,
-        transform=transform, nodata=nodata,
+        path,
+        "w",
+        driver="GTiff",
+        width=128,
+        height=128,
+        count=data.shape[0],
+        dtype=data.dtype,
+        crs=grid.crs,
+        transform=transform,
+        nodata=nodata,
     ) as dst:
         dst.write(data)
         if kind.endswith("mask"):
             mask = np.full((128, 128), 255, dtype="uint8")
-            mask[top - 1:top + 2, left - 1:left + 5] = 0
+            mask[top - 1 : top + 2, left - 1 : left + 5] = 0
             dst.write_mask(mask)
         if kind.endswith("alpha"):
-            dst.colorinterp = (ColorInterp.red, ColorInterp.green, ColorInterp.blue, ColorInterp.alpha)
+            dst.colorinterp = (
+                ColorInterp.red,
+                ColorInterp.green,
+                ColorInterp.blue,
+                ColorInterp.alpha,
+            )
 
     expected, expected_valid = _full_read_reprojection_oracle(
         path, grid, bands_count, resampling, is_float
@@ -639,15 +687,24 @@ def test_window_reprojection_matches_full_read_oracle(tmp_path, resampling, scal
     np.testing.assert_array_equal(actual, expected)
 
 
-def test_windowed_reads_are_bounded_and_disjoint_sources_are_not_read(tmp_path, monkeypatch):
+def test_windowed_reads_are_bounded_and_disjoint_sources_are_not_read(
+    tmp_path, monkeypatch
+):
     from scenicdriver.data_pipeline import raster_processing as rp
 
     grid = TargetGrid.from_tile(z=14, x=4800, y=6000, width=16, height=16)
     path = tmp_path / "large_dem.tif"
     transform = rasterio.Affine(*grid.affine) * rasterio.Affine.translation(-200, -200)
     with rasterio.open(
-        path, "w", driver="GTiff", width=512, height=512, count=1,
-        dtype="float32", crs=grid.crs, transform=transform,
+        path,
+        "w",
+        driver="GTiff",
+        width=512,
+        height=512,
+        count=1,
+        dtype="float32",
+        crs=grid.crs,
+        transform=transform,
     ) as dst:
         dst.write(np.full((512, 512), 123.0, dtype="float32"), 1)
     original_open = rasterio.open
@@ -674,9 +731,12 @@ def test_windowed_reads_are_bounded_and_disjoint_sources_are_not_read(tmp_path, 
                 assert window.width <= 32 and window.height <= 32
                 calls.append((name, window))
                 return attr(*args, **kwargs)
+
             return tracked
 
-    monkeypatch.setattr(rp.rasterio, "open", lambda *a, **kw: TrackedReader(original_open(*a, **kw)))
+    monkeypatch.setattr(
+        rp.rasterio, "open", lambda *a, **kw: TrackedReader(original_open(*a, **kw))
+    )
     data, valid = rp._load_and_reproject_raster(path, grid, 1, "lanczos", True)
     assert valid.all()
     np.testing.assert_allclose(data, 123.0)
@@ -695,7 +755,9 @@ def test_verified_hashes_bypass_source_rehash(tmp_path, monkeypatch, processor):
 
     grid = TargetGrid.from_tile(z=14, x=4800, y=6000, width=4, height=4)
     is_float = processor is process_dem
-    data = np.full((4, 4) if is_float else (4, 4, 3), 123, dtype="float32" if is_float else "uint8")
+    data = np.full(
+        (4, 4) if is_float else (4, 4, 3), 123, dtype="float32" if is_float else "uint8"
+    )
     path = _create_georeferenced_tif(tmp_path / "source.tif", data, grid, is_float)
     verified = {str(path): rp.compute_file_sha256(path)}
 
@@ -704,11 +766,15 @@ def test_verified_hashes_bypass_source_rehash(tmp_path, monkeypatch, processor):
 
     monkeypatch.setattr(rp, "compute_file_sha256", fail_rehash)
     for _ in range(2):
-        *_, qc = processor([path], grid, np.ones((4, 4), dtype=bool), verified_source_hashes=verified)
+        *_, qc = processor(
+            [path], grid, np.ones((4, 4), dtype=bool), verified_source_hashes=verified
+        )
         assert qc["source_hashes"] == verified
 
 
-@pytest.mark.parametrize("resampling", ["nearest", "bilinear", "cubic", "lanczos", "average"])
+@pytest.mark.parametrize(
+    "resampling", ["nearest", "bilinear", "cubic", "lanczos", "average"]
+)
 @pytest.mark.parametrize("source_crs", ["EPSG:32618", "EPSG:4326"])
 @pytest.mark.parametrize("rotated", [False, True])
 @pytest.mark.parametrize("at_source_edge", [False, True])
@@ -742,10 +808,12 @@ def test_projected_window_and_source_edges_match_oracle(
         )
     row, col = np.indices((128, 128))
     count = 1 if is_float else 3
-    data = np.stack([
-        (100 + np.sin(col / 3) * 40 + np.cos(row / 4) * 20 + b * 20)
-        for b in range(count)
-    ]).astype("float32" if is_float else "uint8")
+    data = np.stack(
+        [
+            (100 + np.sin(col / 3) * 40 + np.cos(row / 4) * 20 + b * 20)
+            for b in range(count)
+        ]
+    ).astype("float32" if is_float else "uint8")
     data[0, 62:66, 62:66] = np.nan if is_float else 0
     mask = np.full((128, 128), 255, dtype="uint8")
     mask[0:2] = 0
@@ -753,8 +821,15 @@ def test_projected_window_and_source_edges_match_oracle(
     mask[68:72, 70:74] = 0
     path = tmp_path / "projected.tif"
     with rasterio.open(
-        path, "w", driver="GTiff", width=128, height=128, count=count,
-        dtype=data.dtype, crs=source_crs, transform=transform,
+        path,
+        "w",
+        driver="GTiff",
+        width=128,
+        height=128,
+        count=count,
+        dtype=data.dtype,
+        crs=source_crs,
+        transform=transform,
         nodata=np.nan if is_float else 0,
     ) as dst:
         dst.write(data)

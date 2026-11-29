@@ -1,13 +1,12 @@
 """Canonical Terrain-RGB decoding and feature extraction."""
 
-from dataclasses import dataclass
 import math
+from dataclasses import dataclass
 from os import PathLike
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
-
 
 _SEAM_ZERO_ELEVATION = 0.0
 _SEAM_ZERO_ATOL = 0.05
@@ -73,21 +72,28 @@ def compute_terrain_features(
     reported in degrees from horizontal, so identical terrain yields identical
     slope features at any zoom or latitude.
     """
-    if isinstance(pixel_spacing_m, bool) or not isinstance(pixel_spacing_m, (int, float, np.number)):
+    if isinstance(pixel_spacing_m, bool) or not isinstance(
+        pixel_spacing_m, (int, float, np.number)
+    ):
         raise TypeError("pixel_spacing_m must be a real number of meters per pixel")
     spacing = float(pixel_spacing_m)
     if not math.isfinite(spacing) or spacing <= 0.0:
-        raise ValueError(f"pixel_spacing_m must be finite and positive, got {pixel_spacing_m}")
+        raise ValueError(
+            f"pixel_spacing_m must be finite and positive, got {pixel_spacing_m}"
+        )
     decoded_elevation = decode_terrain_rgb(terrain_img)
     valid = _validate_mask(valid_mask, decoded_elevation.shape)
     if not np.isfinite(decoded_elevation[valid]).all():
         raise ValueError("Valid terrain elevations must be finite")
     elev = repair_terrain_zero_seam(decoded_elevation, valid_mask=valid)
     values = elev[valid]
-    rise = np.hypot(
-        _masked_gradient(elev, valid, axis=0),
-        _masked_gradient(elev, valid, axis=1),
-    )[valid] / spacing
+    rise = (
+        np.hypot(
+            _masked_gradient(elev, valid, axis=0),
+            _masked_gradient(elev, valid, axis=1),
+        )[valid]
+        / spacing
+    )
     slope = np.degrees(np.arctan(rise))
 
     relief = float(np.ptp(values)) if values.size else 0.0
@@ -96,11 +102,18 @@ def compute_terrain_features(
     slope_variation = float(min(slope.std() / 15.0, 1.0)) if slope.size else 0.0
     terrain_sea_level_fraction = (
         float(np.isclose(values, _SEAM_ZERO_ELEVATION, atol=_SEAM_ZERO_ATOL).mean())
-        if values.size else 0.0
+        if values.size
+        else 0.0
     )
     water_proximity = (
-        float(((values < np.percentile(values, 10)) & (slope < np.percentile(slope, 10))).mean())
-        if values.size else 0.0
+        float(
+            (
+                (values < np.percentile(values, 10))
+                & (slope < np.percentile(slope, 10))
+            ).mean()
+        )
+        if values.size
+        else 0.0
     )
 
     vegetation_density = 0.5 if values.size else 0.0
@@ -166,7 +179,8 @@ def compute_terrain_sea_level_fraction(
     values = repair_terrain_zero_seam(elevation, valid_mask=valid)[valid]
     return (
         float(np.isclose(values, _SEAM_ZERO_ELEVATION, atol=_SEAM_ZERO_ATOL).mean())
-        if values.size else 0.0
+        if values.size
+        else 0.0
     )
 
 
@@ -188,7 +202,9 @@ def _masked_gradient(elev: np.ndarray, valid: np.ndarray, *, axis: int) -> np.nd
     has_forward = np.zeros_like(mask)
     has_backward = np.zeros_like(mask)
     pairs = mask[:-1] & mask[1:]
-    differences = np.subtract(values[1:], values[:-1], where=pairs, out=np.zeros_like(values[:-1]))
+    differences = np.subtract(
+        values[1:], values[:-1], where=pairs, out=np.zeros_like(values[:-1])
+    )
     forward[:-1] = differences
     backward[1:] = differences
     has_forward[:-1] = pairs

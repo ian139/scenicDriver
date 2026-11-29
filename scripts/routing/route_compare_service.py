@@ -1,8 +1,14 @@
-"""
+r"""
 Single-call routing wrapper:
 - loads graph + optional tile score report from run_name
 - computes scenic and baseline routes
 - writes route.geojson and metrics.json
+
+Usage:
+    uv run python scripts/routing/route_compare_service.py \
+        --start <start> \
+        --end <end> \
+        --run-name <run-name>
 """
 
 from __future__ import annotations
@@ -11,20 +17,17 @@ import argparse
 import json
 from pathlib import Path
 
-import sys
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.route_planner.service import RouteRequest, plan_routes  # noqa: E402
+from scenicdriver.route_planner.service import RouteRequest, plan_routes
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Route compare service wrapper")
-    parser.add_argument("--start", nargs=2, type=float, required=True, metavar=("LAT", "LON"))
-    parser.add_argument("--end", nargs=2, type=float, required=True, metavar=("LAT", "LON"))
+    parser.add_argument(
+        "--start", nargs=2, type=float, required=True, metavar=("LAT", "LON")
+    )
+    parser.add_argument(
+        "--end", nargs=2, type=float, required=True, metavar=("LAT", "LON")
+    )
     parser.add_argument("--run-name", type=str, required=True)
     parser.add_argument(
         "--graph-geojson",
@@ -32,8 +35,12 @@ def parse_args() -> argparse.Namespace:
         default=Path("data/processed/road_graphs/pittsfield_core/road_graph.geojson"),
     )
     parser.add_argument("--max-detour-factor", type=float, default=1.8)
-    parser.add_argument("--avoid-highways", action=argparse.BooleanOptionalAction, default=False)
-    parser.add_argument("--include-baseline", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument(
+        "--avoid-highways", action=argparse.BooleanOptionalAction, default=False
+    )
+    parser.add_argument(
+        "--include-baseline", action=argparse.BooleanOptionalAction, default=True
+    )
     return parser.parse_args()
 
 

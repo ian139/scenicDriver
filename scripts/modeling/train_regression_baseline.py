@@ -1,4 +1,4 @@
-"""
+r"""
 Train baseline scenic regression model from exported .npz features.
 
 Expected input comes from scripts/modeling/export_regression_dataset.py together
@@ -12,23 +12,29 @@ passed explicitly to the trainer and persisted as a split artifact; a run
 manifest binds the checkpoint, split artifact, feature NPZ, labels CSV,
 benchmark split CSV, classifier checkpoint and preprocessing identity by
 content digest for admission by evaluate_regression_baseline.py.
+
+Usage:
+    uv run python scripts/modeling/train_regression_baseline.py \
+        --dataset <dataset> \
+        --labels-csv <labels-csv> \
+        --benchmark-split-csv <benchmark-split-csv> \
+        --classifier-checkpoint <classifier-checkpoint>
 """
 
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import sys
 import tempfile
+from pathlib import Path
 
 import numpy as np
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
+from scenicdriver.scenic_scorer.regression import resolve_device, train_regression_model
 
-from scenicdriver.scenic_scorer.regression import resolve_device, train_regression_model  # noqa: E402
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:  # repo root hosts the `scripts` package
+    sys.path.insert(0, str(PROJECT_ROOT))
 from scripts.modeling.regression_split import (  # noqa: E402
     GeographicSplitConfig,
     derive_validation_membership,
@@ -41,7 +47,9 @@ from scripts.modeling.regression_split import (  # noqa: E402
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train scenic regression baseline")
-    parser.add_argument("--dataset", type=Path, required=True, help="Path to exported .npz dataset")
+    parser.add_argument(
+        "--dataset", type=Path, required=True, help="Path to exported .npz dataset"
+    )
     parser.add_argument(
         "--labels-csv",
         type=Path,
@@ -102,7 +110,9 @@ def parse_args() -> argparse.Namespace:
         default=1,
         help="Tiles around every benchmark held-out tile excluded from training (>= 1)",
     )
-    parser.add_argument("--device", choices=["auto", "cpu", "cuda", "mps"], default="auto")
+    parser.add_argument(
+        "--device", choices=["auto", "cpu", "cuda", "mps"], default="auto"
+    )
     parser.add_argument("--weight-decay", type=float, default=1e-4)
     parser.add_argument(
         "--use-sample-weights",

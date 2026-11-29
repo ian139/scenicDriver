@@ -3,13 +3,8 @@
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
-from dataclasses import dataclass
 import fcntl
 import json
-from pathlib import Path
 import re
 import shlex
 import subprocess
@@ -17,12 +12,18 @@ import sys
 import tarfile
 import tempfile
 import time
-
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STATE_DIR = PROJECT_ROOT / ".cmux-vast" / "state"
 ARTIFACTS_DIR = PROJECT_ROOT / ".cmux-vast" / "artifacts"
-DEFAULT_OFFER_QUERY = "gpu_name=RTX_4090 num_gpus>=1 verified=true direct_port_count>=1 rentable=true"
+DEFAULT_OFFER_QUERY = (
+    "gpu_name=RTX_4090 num_gpus>=1 verified=true direct_port_count>=1 rentable=true"
+)
 DEFAULT_IMAGE = "nvidia/cuda:12.4.1-cudnn-devel-ubuntu22.04"
 DEFAULT_BRANCH = "Ian139/RemoteTraining"
 DEFAULT_REMOTE_REPO_DIR = "/workspace/scenic-drive"
@@ -97,7 +98,9 @@ class TaskLockedError(RuntimeError):
     """Another process holds the interprocess claim on a task's state."""
 
 
-_LIFECYCLE_DEADLINE: ContextVar[float | None] = ContextVar("cmux_vast_lifecycle_deadline", default=None)
+_LIFECYCLE_DEADLINE: ContextVar[float | None] = ContextVar(
+    "cmux_vast_lifecycle_deadline", default=None
+)
 
 
 @contextmanager
@@ -128,7 +131,9 @@ def task_lock(task_name: str) -> Iterator[None]:
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise TaskLockedError(f"Task {task_name} is claimed by another cmux_vast_host process") from exc
+            raise TaskLockedError(
+                f"Task {task_name} is claimed by another cmux_vast_host process"
+            ) from exc
         try:
             yield
         finally:
@@ -141,7 +146,9 @@ def utc_now() -> str:
 
 def validate_task_name(task_name: str) -> None:
     if not re.fullmatch(r"[A-Za-z0-9._-]+", task_name or ""):
-        raise SystemExit("task-name may contain only letters, numbers, dot, underscore, and hyphen")
+        raise SystemExit(
+            "task-name may contain only letters, numbers, dot, underscore, and hyphen"
+        )
 
 
 def state_path(task_name: str) -> Path:
@@ -195,22 +202,44 @@ def record_startup_timing(state: dict, key: str, started_at: float) -> None:
 def require_commands(commands: list[str]) -> None:
     missing: list[str] = []
     for command in commands:
-        result = subprocess.run(["/bin/sh", "-c", "command -v \"$1\"", "sh", command], text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        result = subprocess.run(
+            ["/bin/sh", "-c", 'command -v "$1"', "sh", command],
+            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         if result.returncode != 0:
             missing.append(command)
     if missing:
         raise SystemExit("Missing required local command(s): " + ", ".join(missing))
 
 
-def run_command(command: list[str], *, check: bool = True, input_text: str | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def run_command(
+    command: list[str],
+    *,
+    check: bool = True,
+    input_text: str | None = None,
+    cwd: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
     remaining = lifecycle_remaining_seconds()
     timeout = DEFAULT_COMMAND_TIMEOUT_SECONDS if remaining is None else remaining
     if timeout <= 0:
-        raise LifecycleDeadlineExceeded(f"Lifecycle deadline expired before: {shlex.join(command)}")
+        raise LifecycleDeadlineExceeded(
+            f"Lifecycle deadline expired before: {shlex.join(command)}"
+        )
     try:
-        result = subprocess.run(command, input=input_text, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=str(cwd) if cwd else None, timeout=timeout)
+        result = subprocess.run(
+            command,
+            input=input_text,
+            text=True,
+            capture_output=True,
+            cwd=str(cwd) if cwd else None,
+            timeout=timeout,
+        )
     except subprocess.TimeoutExpired as exc:
-        raise LifecycleDeadlineExceeded(f"Command exceeded {timeout:.0f}s deadline: {shlex.join(command)}") from exc
+        raise LifecycleDeadlineExceeded(
+            f"Command exceeded {timeout:.0f}s deadline: {shlex.join(command)}"
+        ) from exc
     if check and result.returncode != 0:
         stderr = result.stderr.strip()
         stdout = result.stdout.strip()
@@ -226,17 +255,21 @@ def parse_json_text(text: str, description: str) -> object:
     try:
         return json.loads(payload)
     except json.JSONDecodeError as exc:
-        raise RuntimeError(f"{description} returned non-JSON output: {payload[:500]}") from exc
+        raise RuntimeError(
+            f"{description} returned non-JSON output: {payload[:500]}"
+        ) from exc
 
 
-def parse_json_output(result: subprocess.CompletedProcess[str], description: str) -> object:
+def parse_json_output(
+    result: subprocess.CompletedProcess[str], description: str
+) -> object:
     return parse_json_text(result.stdout, description)
 
 
-
-
 def select_offer_id_at(query: str, index: int) -> int:
-    result = run_command(["vastai", "search", "offers", query, "-o", "dlperf_usd-", "--raw"])
+    result = run_command(
+        ["vastai", "search", "offers", query, "-o", "dlperf_usd-", "--raw"]
+    )
     offers = parse_json_output(result, "vastai search offers")
     if not isinstance(offers, list) or index >= len(offers):
         raise SystemExit("No Vast offers matched query")
@@ -247,7 +280,21 @@ def select_offer_id_at(query: str, index: int) -> int:
 
 
 def create_instance(offer_id: int, image: str, disk_gb: int) -> int:
-    result = run_command(["vastai", "create", "instance", str(offer_id), "--image", image, "--disk", str(disk_gb), "--ssh", "--direct", "--raw"])
+    result = run_command(
+        [
+            "vastai",
+            "create",
+            "instance",
+            str(offer_id),
+            "--image",
+            image,
+            "--disk",
+            str(disk_gb),
+            "--ssh",
+            "--direct",
+            "--raw",
+        ]
+    )
     payload = parse_json_output(result, "vastai create instance")
     if not isinstance(payload, dict) or payload.get("new_contract") is None:
         raise RuntimeError("vastai create instance did not return new_contract")
@@ -309,7 +356,10 @@ def host_port_from_show(payload: dict) -> tuple[str, int] | None:
 
 
 def instance_is_running(payload: dict) -> bool:
-    values = {str(payload.get("actual_status", "")).lower(), str(payload.get("cur_state", "")).lower()}
+    values = {
+        str(payload.get("actual_status", "")).lower(),
+        str(payload.get("cur_state", "")).lower(),
+    }
     return bool(values & {"running", "loaded", "started"})
 
 
@@ -324,7 +374,9 @@ def instance_is_terminal(payload: dict) -> bool:
     )
 
 
-def wait_for_instance_endpoint(instance_id: int, timeout_seconds: int) -> tuple[str, int]:
+def wait_for_instance_endpoint(
+    instance_id: int, timeout_seconds: int
+) -> tuple[str, int]:
     deadline = time.monotonic() + timeout_seconds
     last_error = ""
     while time.monotonic() < deadline:
@@ -352,7 +404,10 @@ def wait_for_instance_endpoint(instance_id: int, timeout_seconds: int) -> tuple[
     raise RuntimeError(f"Timed out waiting for Vast SSH endpoint: {last_error}")
 
 
-HOST_KEY_FAILURE_MARKERS = ("Host key verification failed", "REMOTE HOST IDENTIFICATION HAS CHANGED")
+HOST_KEY_FAILURE_MARKERS = (
+    "Host key verification failed",
+    "REMOTE HOST IDENTIFICATION HAS CHANGED",
+)
 
 
 class HostKeyUntrustedError(RuntimeError):
@@ -385,14 +440,22 @@ def ssh_security_options(target: SshTarget) -> list[str]:
 
 
 def ssh_base(target: SshTarget) -> list[str]:
-    return ["ssh", *ssh_security_options(target), "-p", str(target.port), f"{target.user}@{target.host}"]
+    return [
+        "ssh",
+        *ssh_security_options(target),
+        "-p",
+        str(target.port),
+        f"{target.user}@{target.host}",
+    ]
 
 
 def scp_base(target: SshTarget) -> list[str]:
     return ["scp", *ssh_security_options(target), "-P", str(target.port)]
 
 
-def ssh(target: SshTarget, remote_command: str, *, check: bool = True) -> subprocess.CompletedProcess[str]:
+def ssh(
+    target: SshTarget, remote_command: str, *, check: bool = True
+) -> subprocess.CompletedProcess[str]:
     return run_command([*ssh_base(target), remote_command], check=check)
 
 
@@ -414,7 +477,12 @@ def wait_for_ssh(target: SshTarget, timeout_seconds: int) -> None:
 
 
 def target_from_state(state: dict) -> SshTarget:
-    return SshTarget(host=str(state["ssh_host"]), port=int(state["ssh_port"]), user=str(state.get("ssh_user", "root")), identity_file=str(state["identity_file"]))
+    return SshTarget(
+        host=str(state["ssh_host"]),
+        port=int(state["ssh_port"]),
+        user=str(state.get("ssh_user", "root")),
+        identity_file=str(state["identity_file"]),
+    )
 
 
 def remote_quote(value: str) -> str:
@@ -429,7 +497,9 @@ def copy_secrets(target: SshTarget, local_path: str, remote_path: str) -> None:
     # This strictly host-authenticated command must succeed before any secret
     # bytes are sent; a failed host key check raises here and nothing is copied.
     ssh(target, f"mkdir -p {remote_quote(remote_parent)} /workspace")
-    run_command([*scp_base(target), str(local), f"{target.user}@{target.host}:{remote_path}"])
+    run_command(
+        [*scp_base(target), str(local), f"{target.user}@{target.host}:{remote_path}"]
+    )
 
 
 def normalized_tar_parts(name: str) -> list[str]:
@@ -470,7 +540,10 @@ def overlay_source_paths(source: Path) -> list[str]:
     Git ignore rules are the credential boundary: ignored files (local env
     files, keys, caches) are never archived even when present on disk.
     """
-    result = run_command(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=source)
+    result = run_command(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        cwd=source,
+    )
     return sorted({path for path in result.stdout.split("\0") if path})
 
 
@@ -490,7 +563,17 @@ def make_repo_tarball(branch: str) -> Path:
     with tempfile.TemporaryDirectory(prefix="scenic-drive-clone-") as temp_dir:
         temp_root = Path(temp_dir)
         clone_dir = temp_root / "scenic-drive"
-        run_command(["git", "clone", "--no-hardlinks", "--branch", branch, str(PROJECT_ROOT), str(clone_dir)])
+        run_command(
+            [
+                "git",
+                "clone",
+                "--no-hardlinks",
+                "--branch",
+                branch,
+                str(PROJECT_ROOT),
+                str(clone_dir),
+            ]
+        )
         overlay = make_overlay_tarball(PROJECT_ROOT)
         try:
             with tarfile.open(overlay, "r:gz") as archive:
@@ -506,17 +589,28 @@ def make_repo_tarball(branch: str) -> Path:
 def upload_repo(target: SshTarget, remote_repo_dir: str, branch: str) -> None:
     tarball = make_repo_tarball(branch)
     try:
-        run_command([*scp_base(target), str(tarball), f"{target.user}@{target.host}:/workspace/scenic-drive-src.tar.gz"])
+        run_command(
+            [
+                *scp_base(target),
+                str(tarball),
+                f"{target.user}@{target.host}:/workspace/scenic-drive-src.tar.gz",
+            ]
+        )
     finally:
         tarball.unlink(missing_ok=True)
     remote_parent = str(Path(remote_repo_dir).parent)
     remote_name = Path(remote_repo_dir).name
-    ssh(target, f"rm -rf {remote_quote(remote_repo_dir)} && mkdir -p {remote_quote(remote_parent)} && tar -xzf /workspace/scenic-drive-src.tar.gz -C {remote_quote(remote_parent)} && test -d {remote_quote(remote_repo_dir)} || mv {remote_quote(remote_parent + '/scenic-drive')} {remote_quote(remote_repo_dir)}")
+    ssh(
+        target,
+        f"rm -rf {remote_quote(remote_repo_dir)} && mkdir -p {remote_quote(remote_parent)} && tar -xzf /workspace/scenic-drive-src.tar.gz -C {remote_quote(remote_parent)} && test -d {remote_quote(remote_repo_dir)} || mv {remote_quote(remote_parent + '/scenic-drive')} {remote_quote(remote_repo_dir)}",
+    )
     if remote_name != "scenic-drive":
         ssh(target, f"test -d {remote_quote(remote_repo_dir)}")
 
 
-def bootstrap_remote(target: SshTarget, remote_repo_dir: str, remote_env_file: str) -> None:
+def bootstrap_remote(
+    target: SshTarget, remote_repo_dir: str, remote_env_file: str
+) -> None:
     dataset_path = (
         f"{remote_repo_dir.rstrip('/')}/data/processed/regression/"
         f"{Path(DEFAULT_VALIDATION_DATASET_KEY).name}"
@@ -558,7 +652,9 @@ uv run python scripts/modeling/train_regression_baseline.py --help >/tmp/scenic_
     ssh(target, "bash -lc " + shlex.quote(script))
 
 
-def run_remote_container_validation(target: SshTarget, remote_repo_dir: str, remote_env_file: str) -> None:
+def run_remote_container_validation(
+    target: SshTarget, remote_repo_dir: str, remote_env_file: str
+) -> None:
     dataset_path = (
         f"{remote_repo_dir.rstrip('/')}/data/processed/regression/"
         f"{Path(DEFAULT_VALIDATION_DATASET_KEY).name}"
@@ -587,14 +683,17 @@ uv run python scripts/remote/vast_train.py validate --device cuda \
 def verify_remote_validation(target: SshTarget) -> None:
     result = ssh(target, "cat /tmp/scenic_container_validation.json")
     payload = json.loads(result.stdout)
-    if not isinstance(payload, dict) or payload.get("ok") is not True or payload.get("device") != "cuda":
+    if (
+        not isinstance(payload, dict)
+        or payload.get("ok") is not True
+        or payload.get("device") != "cuda"
+    ):
         raise RuntimeError("Remote CUDA validation failed: " + result.stdout.strip())
 
 
-
-
-
-def build_initial_state(args: argparse.Namespace, offer_id: int, instance_id: int) -> dict:
+def build_initial_state(
+    args: argparse.Namespace, offer_id: int, instance_id: int
+) -> dict:
     now = utc_now()
     return {
         "task_name": args.task_name,
@@ -619,7 +718,9 @@ def build_initial_state(args: argparse.Namespace, offer_id: int, instance_id: in
         "cmux_workspace_path": None,
         "cmux_workspace_name": None,
         "cmux_agent": None,
-        "workspace_cwd": str(getattr(args, "workspace_cwd", DEFAULT_CMUX_WORKSPACE_CWD)),
+        "workspace_cwd": str(
+            getattr(args, "workspace_cwd", DEFAULT_CMUX_WORKSPACE_CWD)
+        ),
         "completed_phases": [],
         "created_at": now,
         "updated_at": now,
@@ -646,7 +747,9 @@ def completed_phases(state: dict) -> frozenset[str]:
 def lifecycle_seconds_left() -> float:
     remaining = lifecycle_remaining_seconds()
     if remaining is None:
-        raise RuntimeError("lifecycle_seconds_left() requires an active lifecycle_deadline()")
+        raise RuntimeError(
+            "lifecycle_seconds_left() requires an active lifecycle_deadline()"
+        )
     return max(0.0, remaining)
 
 
@@ -654,7 +757,9 @@ def check_up_preconditions(args: argparse.Namespace) -> None:
     validate_task_name(args.task_name)
     existing = maybe_load_state(args.task_name)
     if existing is not None and existing.get("status") != "destroyed":
-        raise SystemExit(f"State exists: {rel_state_path(args.task_name)}; run `python scripts/remote/cmux_vast_host.py down` or choose a new task name")
+        raise SystemExit(
+            f"State exists: {rel_state_path(args.task_name)}; run `python scripts/remote/cmux_vast_host.py down` or choose a new task name"
+        )
     identity_file = str(Path(args.identity_file).expanduser())
     public_key = str(Path(args.ssh_public_key).expanduser())
     require_commands(["vastai", "ssh", "scp", "tar", "git"])
@@ -680,21 +785,31 @@ def do_up(args: argparse.Namespace) -> dict:
             # One deadline bounds the whole allocation attempt, including every
             # Vast/SSH subprocess, rather than granting each wait a fresh budget.
             with lifecycle_deadline(args.timeout_seconds):
-                offer_id = int(args.offer_id) if args.offer_id is not None else select_offer_id_at(args.offer_query, attempt)
+                offer_id = (
+                    int(args.offer_id)
+                    if args.offer_id is not None
+                    else select_offer_id_at(args.offer_query, attempt)
+                )
                 instance_id = create_instance(offer_id, args.image, args.disk_gb)
                 state = build_initial_state(args, offer_id, instance_id)
                 state["allocation_attempt"] = attempt + 1
                 write_state(state)
                 attach_ssh_key(instance_id, public_key)
                 update_status(state, "ssh_wait")
-                host, port = wait_for_instance_endpoint(instance_id, lifecycle_seconds_left())
+                host, port = wait_for_instance_endpoint(
+                    instance_id, lifecycle_seconds_left()
+                )
                 state.update({"ssh_host": host, "ssh_port": port})
                 write_state(state)
                 reboot_instance(instance_id)
-                host, port = wait_for_instance_endpoint(instance_id, lifecycle_seconds_left())
+                host, port = wait_for_instance_endpoint(
+                    instance_id, lifecycle_seconds_left()
+                )
                 state.update({"ssh_host": host, "ssh_port": port})
                 write_state(state)
-                target = SshTarget(host=host, port=port, user="root", identity_file=identity_file)
+                target = SshTarget(
+                    host=host, port=port, user="root", identity_file=identity_file
+                )
                 wait_for_ssh(target, lifecycle_seconds_left())
             record_startup_timing(state, "vast_allocation", allocation_started)
             break
@@ -709,7 +824,9 @@ def do_up(args: argparse.Namespace) -> dict:
                     error = f"{exc}; destroy of instance {instance_id} unconfirmed: {destroy_exc}"
                     if state is not None:
                         update_status(state, "failed_kept", error=error)
-                    raise RuntimeError(f"Not allocating a replacement host: {error}") from exc
+                    raise RuntimeError(
+                        f"Not allocating a replacement host: {error}"
+                    ) from exc
                 if state is not None:
                     update_status(state, "destroyed")
             elif isinstance(exc, LifecycleDeadlineExceeded):
@@ -718,13 +835,18 @@ def do_up(args: argparse.Namespace) -> dict:
             if isinstance(exc, HostKeyUntrustedError) or attempt + 1 >= max_attempts:
                 raise
             if instance_id is None:
-                print(f"Vast allocation attempt {attempt + 1} failed before instance creation; retrying", file=sys.stderr)
+                print(
+                    f"Vast allocation attempt {attempt + 1} failed before instance creation; retrying",
+                    file=sys.stderr,
+                )
             else:
-                print(f"Vast allocation attempt {attempt + 1} failed; confirmed destroy of instance {instance_id}; retrying", file=sys.stderr)
+                print(
+                    f"Vast allocation attempt {attempt + 1} failed; confirmed destroy of instance {instance_id}; retrying",
+                    file=sys.stderr,
+                )
     if state is None or target is None:
         raise RuntimeError("Vast allocation did not produce an SSH-ready host")
     try:
-
         if getattr(args, "bootstrap", "full") == "none":
             update_status(state, "ready", ssh_host=target.host, ssh_port=target.port)
             return state
@@ -748,7 +870,9 @@ def do_up(args: argparse.Namespace) -> dict:
 
             phase_started = time.monotonic()
             try:
-                run_remote_container_validation(target, args.remote_repo_dir, DEFAULT_REMOTE_ENV_FILE)
+                run_remote_container_validation(
+                    target, args.remote_repo_dir, DEFAULT_REMOTE_ENV_FILE
+                )
                 verify_remote_validation(target)
             finally:
                 record_startup_timing(state, "container_validation", phase_started)
@@ -775,8 +899,6 @@ def handle_up(args: argparse.Namespace) -> int:
     return 0
 
 
-
-
 def add_up_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--offer-query", default=DEFAULT_OFFER_QUERY)
     parser.add_argument("--offer-id", type=int)
@@ -790,8 +912,18 @@ def add_up_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--branch", default=DEFAULT_BRANCH)
     parser.add_argument("--workspace-cwd", default=DEFAULT_CMUX_WORKSPACE_CWD)
     parser.add_argument("--timeout-seconds", type=int, default=1200)
-    parser.add_argument("--bootstrap", default="full", choices=("full", "none"), help="full: install dependencies and smoke test; none: stop after SSH ready.")
-    parser.add_argument("--bootstrap-timeout-seconds", type=int, default=DEFAULT_BOOTSTRAP_TIMEOUT_SECONDS, help="Deadline for secrets copy, repo upload, dependency bootstrap, and container validation.")
+    parser.add_argument(
+        "--bootstrap",
+        default="full",
+        choices=("full", "none"),
+        help="full: install dependencies and smoke test; none: stop after SSH ready.",
+    )
+    parser.add_argument(
+        "--bootstrap-timeout-seconds",
+        type=int,
+        default=DEFAULT_BOOTSTRAP_TIMEOUT_SECONDS,
+        help="Deadline for secrets copy, repo upload, dependency bootstrap, and container validation.",
+    )
 
 
 def build_cmux_workspace_command(name: str, cwd: str) -> list[str]:
@@ -896,11 +1028,23 @@ def start_task_locked(args: argparse.Namespace) -> int:
         print(f"State: {rel_state_path(args.task_name)}")
         return 0
     if state.get("status") == "workspace_pending":
-        name = str(state.get("cmux_workspace_name") or getattr(args, "workspace_name", None) or args.task_name)
-        cwd = str(state.get("workspace_cwd") or getattr(args, "workspace_cwd", None) or DEFAULT_CMUX_WORKSPACE_CWD)
+        name = str(
+            state.get("cmux_workspace_name")
+            or getattr(args, "workspace_name", None)
+            or args.task_name
+        )
+        cwd = str(
+            state.get("workspace_cwd")
+            or getattr(args, "workspace_cwd", None)
+            or DEFAULT_CMUX_WORKSPACE_CWD
+        )
     elif state.get("status") == "ready":
         name = str(getattr(args, "workspace_name", None) or args.task_name)
-        cwd = str(state.get("workspace_cwd") or getattr(args, "workspace_cwd", None) or DEFAULT_CMUX_WORKSPACE_CWD)
+        cwd = str(
+            state.get("workspace_cwd")
+            or getattr(args, "workspace_cwd", None)
+            or DEFAULT_CMUX_WORKSPACE_CWD
+        )
         state["cmux_workspace_name"] = name
         state["cmux_workspace_path"] = cwd
         state["cmux_agent"] = getattr(args, "agent", "none")
@@ -912,14 +1056,13 @@ def start_task_locked(args: argparse.Namespace) -> int:
         state.pop("cmux_workspace_observed_ref", None)
         update_status(state, "workspace_pending")
     else:
-        raise SystemExit(f"State {rel_state_path(args.task_name)} has status {state.get('status')}")
-
-    registered = (
-        state.get("cmux_workspace_registered") is True
-        and (
-            _cmux_scalar_identity(state.get("cmux_workspace_ref")) is not None
-            or _cmux_scalar_identity(state.get("cmux_workspace_id")) is not None
+        raise SystemExit(
+            f"State {rel_state_path(args.task_name)} has status {state.get('status')}"
         )
+
+    registered = state.get("cmux_workspace_registered") is True and (
+        _cmux_scalar_identity(state.get("cmux_workspace_ref")) is not None
+        or _cmux_scalar_identity(state.get("cmux_workspace_id")) is not None
     )
     if registered:
         print(
@@ -941,7 +1084,9 @@ def start_task_locked(args: argparse.Namespace) -> int:
         state.pop("cmux_workspace_observed_ref", None)
         command = build_cmux_workspace_command(name, cwd)
         print(f"CMUX workspace command (manual, unregistered): {shlex.join(command)}")
-        print("CMUX workspace creation was left to the operator; no identity was recorded.")
+        print(
+            "CMUX workspace creation was left to the operator; no identity was recorded."
+        )
         print("Watch state with: python scripts/remote/cmux_vast_host.py watch --once")
         return 0
 
@@ -961,7 +1106,10 @@ def start_task_locked(args: argparse.Namespace) -> int:
             error=str(exc),
         )
         state.pop("cmux_workspace_observed_ref", None)
-        print(f"CMUX workspace registration failed; task remains pending: {exc}", file=sys.stderr)
+        print(
+            f"CMUX workspace registration failed; task remains pending: {exc}",
+            file=sys.stderr,
+        )
         return 1
 
     mark_phase_completed(state, PHASE_WORKSPACE_HANDOFF)
@@ -981,7 +1129,10 @@ def start_task_locked(args: argparse.Namespace) -> int:
 
 def prepare_workspace_artifacts(state: dict) -> None:
     remote_root = str(state["remote_repo_dir"]).strip().rstrip("/")
-    ssh(target_from_state(state), f"mkdir -p {remote_quote(remote_root + '/scenic_artifacts')}")
+    ssh(
+        target_from_state(state),
+        f"mkdir -p {remote_quote(remote_root + '/scenic_artifacts')}",
+    )
 
 
 def remote_file_exists(target: SshTarget, remote_path: str) -> bool:
@@ -989,20 +1140,36 @@ def remote_file_exists(target: SshTarget, remote_path: str) -> bool:
     return result.returncode == 0
 
 
-def copy_remote_path(target: SshTarget, remote_path: str, local_path: Path, *, required: bool) -> bool:
+def copy_remote_path(
+    target: SshTarget, remote_path: str, local_path: Path, *, required: bool
+) -> bool:
     if not remote_file_exists(target, remote_path):
         message = f"remote path missing: {remote_path}"
-        print(("Warning: " if not required else "Warning (required): ") + message, file=sys.stderr)
+        print(
+            ("Warning: " if not required else "Warning (required): ") + message,
+            file=sys.stderr,
+        )
         return False
     local_path.parent.mkdir(parents=True, exist_ok=True)
     destination = str(local_path)
     if remote_path.endswith("/"):
         local_path.mkdir(parents=True, exist_ok=True)
         destination = str(local_path)
-    result = run_command([*scp_base(target), "-r", f"{target.user}@{target.host}:{remote_path}", destination], check=False)
+    result = run_command(
+        [
+            *scp_base(target),
+            "-r",
+            f"{target.user}@{target.host}:{remote_path}",
+            destination,
+        ],
+        check=False,
+    )
     if result.returncode != 0:
         message = f"failed to copy remote path: {remote_path}"
-        print(("Warning: " if not required else "Warning (required): ") + message, file=sys.stderr)
+        print(
+            ("Warning: " if not required else "Warning (required): ") + message,
+            file=sys.stderr,
+        )
         return False
     return True
 
@@ -1025,10 +1192,15 @@ def copy_artifacts(state: dict) -> bool:
         or not remote_root.strip().startswith("/")
         or not remote_root.strip().strip("/")
     ):
-        print("Warning: state has no valid remote_repo_dir; cannot copy artifacts", file=sys.stderr)
+        print(
+            "Warning: state has no valid remote_repo_dir; cannot copy artifacts",
+            file=sys.stderr,
+        )
         return not anything_required
     if not state.get("ssh_host") or not state.get("ssh_port"):
-        print("Warning: state has no SSH endpoint; cannot copy artifacts", file=sys.stderr)
+        print(
+            "Warning: state has no SSH endpoint; cannot copy artifacts", file=sys.stderr
+        )
         return not anything_required
     try:
         target = target_from_state(state)
@@ -1041,14 +1213,28 @@ def copy_artifacts(state: dict) -> bool:
     artifact_dir = ARTIFACTS_DIR / task_name
     required_ok = True
     copy_requests = (
-        (f"{remote_root}/data/processed/regression/", artifact_dir / "data" / "processed" / "regression", bootstrap_done),
+        (
+            f"{remote_root}/data/processed/regression/",
+            artifact_dir / "data" / "processed" / "regression",
+            bootstrap_done,
+        ),
         (f"{remote_root}/models/", artifact_dir / "models", False),
-        (f"{remote_root}/scenic_artifacts/", artifact_dir / "scenic_artifacts", handoff_done),
-        ("/tmp/scenic_container_validation.json", artifact_dir / "scenic_container_validation.json", validation_done),
+        (
+            f"{remote_root}/scenic_artifacts/",
+            artifact_dir / "scenic_artifacts",
+            handoff_done,
+        ),
+        (
+            "/tmp/scenic_container_validation.json",
+            artifact_dir / "scenic_container_validation.json",
+            validation_done,
+        ),
     )
     for remote_path, local_path, required in copy_requests:
         try:
-            copied = copy_remote_path(target, remote_path, local_path, required=required)
+            copied = copy_remote_path(
+                target, remote_path, local_path, required=required
+            )
         except Exception as exc:  # noqa: BLE001 - an artifact failure must block teardown.
             print(f"Warning: failed to copy {remote_path}: {exc}", file=sys.stderr)
             copied = False
@@ -1093,7 +1279,8 @@ def workspace_closed(state: dict) -> bool:
         # while an unobserved empty list remains safely pending.
         return (
             state.get("cmux_workspace_observed") is True
-            and _cmux_scalar_identity(state.get("cmux_workspace_observed_ref")) in recorded_values
+            and _cmux_scalar_identity(state.get("cmux_workspace_observed_ref"))
+            in recorded_values
         )
     if any(not isinstance(entry, dict) for entry in entries):
         return False
@@ -1143,6 +1330,7 @@ def workspace_closed(state: dict) -> bool:
         in recorded_values
     )
 
+
 def listed_instance_ids() -> set[int]:
     result = run_command(["vastai", "show", "instances", "--raw"])
     payload = parse_json_output(result, "vastai show instances")
@@ -1175,7 +1363,9 @@ def destroy_instance_confirmed(instance_id: int) -> None:
                 last_error = str(exc)
             remaining = lifecycle_seconds_left()
             if remaining <= DESTROY_CONFIRM_POLL_SECONDS:
-                raise RuntimeError(f"Destroy of Vast instance {instance_id} not confirmed: {last_error}")
+                raise RuntimeError(
+                    f"Destroy of Vast instance {instance_id} not confirmed: {last_error}"
+                )
             time.sleep(DESTROY_CONFIRM_POLL_SECONDS)
 
 
@@ -1206,14 +1396,19 @@ def process_watch_state(state: dict, *, destroy: bool, yes: bool) -> None:
         print(f"Warning: artifact copy failed for {task_name}: {exc}", file=sys.stderr)
         artifacts_ok = False
     if not artifacts_ok:
-        print(f"Required artifact copy incomplete; keeping Vast task: {task_name}", file=sys.stderr)
+        print(
+            f"Required artifact copy incomplete; keeping Vast task: {task_name}",
+            file=sys.stderr,
+        )
         return
     if destroy and yes:
         destroy_instance(state)
         print(f"Vast task destroyed: {task_name}")
     else:
         update_status(state, "done")
-        print(f"Task is closed; destroy with python scripts/remote/cmux_vast_host.py down {task_name} --destroy --yes")
+        print(
+            f"Task is closed; destroy with python scripts/remote/cmux_vast_host.py down {task_name} --destroy --yes"
+        )
 
 
 def task_names_to_watch(task_name: str | None) -> list[str]:
@@ -1243,7 +1438,9 @@ def handle_watch(args: argparse.Namespace) -> int:
                 # State is (re)loaded under the claim so a concurrent
                 # start-task/down cannot race this teardown decision.
                 with task_lock(task_name):
-                    state = load_watchable_state(task_name, explicit=bool(args.task_name))
+                    state = load_watchable_state(
+                        task_name, explicit=bool(args.task_name)
+                    )
                     if state is None:
                         continue
                     with lifecycle_deadline(TEARDOWN_TIMEOUT_SECONDS):
@@ -1283,14 +1480,20 @@ def down_locked(args: argparse.Namespace) -> int:
         try:
             artifacts_ok = copy_artifacts(state)
         except Exception as exc:  # noqa: BLE001 - never destroy after a failed copy.
-            print(f"Warning: artifact copy failed for {args.task_name}: {exc}", file=sys.stderr)
+            print(
+                f"Warning: artifact copy failed for {args.task_name}: {exc}",
+                file=sys.stderr,
+            )
             artifacts_ok = False
     if not destroying:
         print(f"Destroy command: vastai destroy instance {state['instance_id']}")
         print("Not destroying without --destroy --yes")
         return 0
     if not artifacts_ok:
-        print(f"Required artifact copy incomplete; refusing to destroy {args.task_name}", file=sys.stderr)
+        print(
+            f"Required artifact copy incomplete; refusing to destroy {args.task_name}",
+            file=sys.stderr,
+        )
         return 1
     try:
         destroy_instance(state)
@@ -1302,7 +1505,9 @@ def down_locked(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Create, watch, and tear down Scenic Drive Vast.ai hosts with CMUX handoff")
+    parser = argparse.ArgumentParser(
+        description="Create, watch, and tear down Scenic Drive Vast.ai hosts with CMUX handoff"
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     up = subparsers.add_parser("up", help="Create a Vast.ai GPU host")
@@ -1310,7 +1515,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_up_options(up)
     up.set_defaults(func=handle_up)
 
-    start_task = subparsers.add_parser("start-task", help="Create and register a CMUX workspace for a Vast host")
+    start_task = subparsers.add_parser(
+        "start-task", help="Create and register a CMUX workspace for a Vast host"
+    )
     start_task.add_argument("task_name")
     start_task.add_argument("--agent", default="none")
     start_task.add_argument("--workspace-name")
@@ -1323,7 +1530,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_up_options(start_task)
     start_task.set_defaults(func=handle_start_task)
 
-    watch = subparsers.add_parser("watch", help="Watch CMUX workspaces and stop Vast hosts when closed")
+    watch = subparsers.add_parser(
+        "watch", help="Watch CMUX workspaces and stop Vast hosts when closed"
+    )
     watch.add_argument("--task-name")
     watch.add_argument("--once", action="store_true")
     watch.add_argument("--interval-seconds", type=int, default=60)
@@ -1331,7 +1540,9 @@ def build_parser() -> argparse.ArgumentParser:
     watch.add_argument("--yes", action="store_true")
     watch.set_defaults(func=handle_watch)
 
-    down = subparsers.add_parser("down", help="Copy artifacts and optionally destroy a Vast.ai instance")
+    down = subparsers.add_parser(
+        "down", help="Copy artifacts and optionally destroy a Vast.ai instance"
+    )
     down.add_argument("task_name")
     down.add_argument("--destroy", action="store_true")
     down.add_argument("--copy-artifacts", action="store_true")

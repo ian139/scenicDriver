@@ -8,16 +8,16 @@ import struct
 import sys
 from pathlib import Path
 
-import pytest
 import numpy as np
+import pytest
 
 from scenicdriver.route_planner import _edge_projection as edge_projection_module
 from scenicdriver.route_planner._edge_projection import (
-    EdgeProjectionIndex,
     _EPI_HEADER_SIZE,
     _EPI_SECTION_DESCRIPTOR_SIZE,
     _EPI_VERSION,
     _NUM_SECTIONS,
+    EdgeProjectionIndex,
 )
 from scenicdriver.route_planner.graph import Edge, Node, RoadGraph
 
@@ -215,10 +215,7 @@ def test_mutation_invalidates_loaded_sidecar(tmp_path: Path) -> None:
     assert loaded.edge_projection_index_status["state"] == "loaded"
     list(loaded.edges.values())[0].road_type = "motorway"
     assert loaded.edge_projection_index_status["state"] == "invalid"
-    assert (
-        loaded.edge_projection_index_status["invalid_reason"]
-        == "graph_mutated"
-    )
+    assert loaded.edge_projection_index_status["invalid_reason"] == "graph_mutated"
     loaded.find_nearest_edge_positions_with_distance(42.05, -72.0)
     assert loaded.edge_projection_index_status["state"] == "rebuilt"
 
@@ -699,9 +696,7 @@ def test_longitude_bound_prunes_same_latitude_distractors() -> None:
     for index in range(edge_count):
         longitude = -170.0 + 340.0 * index / (edge_count - 1)
         graph.add_node(Node(id=f"a{index}", lat=0.0, lon=longitude))
-        graph.add_node(
-            Node(id=f"b{index}", lat=0.0, lon=longitude + 0.001)
-        )
+        graph.add_node(Node(id=f"b{index}", lat=0.0, lon=longitude + 0.001))
         graph.add_edge(
             Edge(
                 id=f"edge-{index}",
@@ -726,6 +721,8 @@ def test_longitude_bound_prunes_same_latitude_distractors() -> None:
         f"edge-{expected_index}"
     ]
     assert stats["scanned_edges"] < 200
+
+
 def test_load_with_verify_false_bypasses_digest_computation_but_enforces_structure(
     tmp_path: Path,
 ) -> None:
@@ -973,9 +970,7 @@ def test_sidecar_leaf_bounds_excluding_segment_endpoints_are_corrupt(
 
     loaded = RoadGraph.load(path)
     assert loaded.edge_projection_index_status["state"] == "invalid"
-    projections, distance = loaded.find_nearest_edge_positions_with_distance(
-        0.0, 0.0
-    )
+    projections, distance = loaded.find_nearest_edge_positions_with_distance(0.0, 0.0)
     assert [projection.edge.id for projection in projections] == ["near"]
     assert distance == pytest.approx(0.0, abs=1e-9)
     assert loaded.edge_projection_index_status["state"] == "rebuilt"
@@ -991,15 +986,11 @@ def _unit_vector(lat: float, lon: float) -> tuple[float, float, float]:
     )
 
 
-def _central_angle_oracle_km(
-    a: tuple[float, float], b: tuple[float, float]
-) -> float:
+def _central_angle_oracle_km(a: tuple[float, float], b: tuple[float, float]) -> float:
     ua = _unit_vector(*a)
     ub = _unit_vector(*b)
     dot = sum(x * y for x, y in zip(ua, ub))
-    return edge_projection_module._EARTH_RADIUS_KM * math.acos(
-        max(-1.0, min(1.0, dot))
-    )
+    return edge_projection_module._EARTH_RADIUS_KM * math.acos(max(-1.0, min(1.0, dot)))
 
 
 @pytest.mark.parametrize(

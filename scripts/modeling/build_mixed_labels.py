@@ -19,7 +19,6 @@ from typing import Any
 
 import pandas as pd
 
-
 BOOL_TRUE = {"1", "true", "yes", "y", "on", "t"}
 
 
@@ -145,11 +144,17 @@ def _load_geographic_splits(path: Path) -> pd.DataFrame:
     missing = required - set(assignments.columns)
     if missing:
         raise ValueError(f"Geographic splits CSV missing columns: {sorted(missing)}")
-    assignments["image_path"] = assignments["image_path"].fillna("").astype(str).str.strip()
+    assignments["image_path"] = (
+        assignments["image_path"].fillna("").astype(str).str.strip()
+    )
     if assignments["image_path"].eq("").any():
         raise ValueError("Geographic splits CSV has empty image identities")
     assignments["split"] = (
-        assignments["split"].fillna("").astype(str).str.strip().str.lower()
+        assignments["split"]
+        .fillna("")
+        .astype(str)
+        .str.strip()
+        .str.lower()
         .replace("validation", "val")
     )
     if not assignments["split"].isin({"train", "val", "test"}).all():
@@ -166,7 +171,8 @@ def _load_geographic_splits(path: Path) -> pd.DataFrame:
                 "Geographic splits CSV assigns one geographic_block to multiple splits"
             )
     columns = [
-        column for column in ("image_path", "split", "geographic_block", "split_seed")
+        column
+        for column in ("image_path", "split", "geographic_block", "split_seed")
         if column in assignments
     ]
     return assignments[columns].drop_duplicates("image_path", keep="first")
@@ -225,8 +231,11 @@ def main() -> None:
         base.loc[retained, "scenic_score"] = existing_human[retained]
         base.loc[retained, "label_source"] = "human_override"
     audit_columns = [
-        "scenic_human_mean", "scenic_human_median", "scenic_human_std",
-        "human_annotation_count", "human_annotator_count",
+        "scenic_human_mean",
+        "scenic_human_median",
+        "scenic_human_std",
+        "human_annotation_count",
+        "human_annotator_count",
     ]
     base = base.drop(columns=audit_columns, errors="ignore")
     human, excluded_images = _prepare_annotations(

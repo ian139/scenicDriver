@@ -24,7 +24,9 @@ def path_components(name: str) -> set[str]:
 
 
 def git(source: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=source, check=True, capture_output=True, text=True)
+    subprocess.run(
+        ["git", *args], cwd=source, check=True, capture_output=True, text=True
+    )
 
 
 def init_repo(source: Path) -> None:
@@ -61,7 +63,9 @@ def test_make_overlay_tarball_excludes_git_and_generated_paths(tmp_path: Path) -
         assert "__pycache__" not in components
         assert ".pytest_cache" not in components
 
-    assert not any(name.endswith("data/processed/regression/out.json") for name in names)
+    assert not any(
+        name.endswith("data/processed/regression/out.json") for name in names
+    )
     assert not any(name.endswith("models/model.bin") for name in names)
     assert not any(name.endswith("scenic_artifacts/run.txt") for name in names)
     assert not any(name.endswith("cache/item") for name in names)
@@ -72,7 +76,9 @@ def test_make_overlay_tarball_excludes_git_and_generated_paths(tmp_path: Path) -
     assert any(name.endswith("ordinary/project_file.py") for name in names)
 
 
-def test_make_overlay_tarball_excludes_gitignored_credentials_present_on_disk(tmp_path: Path) -> None:
+def test_make_overlay_tarball_excludes_gitignored_credentials_present_on_disk(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "source"
     init_repo(source)
     write_file(source / ".gitignore", "*.env\ncredentials/\n")
@@ -88,7 +94,9 @@ def test_make_overlay_tarball_excludes_gitignored_credentials_present_on_disk(tm
         names = tar_names(tarball)
         with tarfile.open(tarball, "r:gz") as archive:
             payload = b"".join(
-                archive.extractfile(member).read() for member in archive.getmembers() if member.isfile()
+                archive.extractfile(member).read()
+                for member in archive.getmembers()
+                if member.isfile()
             )
     finally:
         tarball.unlink(missing_ok=True)
@@ -101,7 +109,9 @@ def test_make_overlay_tarball_excludes_gitignored_credentials_present_on_disk(tm
     assert "ordinary/untracked.py" in names
 
 
-def test_make_overlay_tarball_refuses_source_without_git_ignore_rules(tmp_path: Path) -> None:
+def test_make_overlay_tarball_refuses_source_without_git_ignore_rules(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "plain"
     write_file(source / "config/aws.env", "AWS_SECRET_ACCESS_KEY=leak")
 
@@ -137,12 +147,16 @@ def test_make_repo_tarball_excludes_clone_git_and_preserves_project_files(
     assert "scenic-drive/ordinary/local.env" not in names
 
 
-def test_record_startup_timing_writes_elapsed_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_record_startup_timing_writes_elapsed_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     writes: list[dict] = []
     state = {"task_name": "timing-smoke"}
 
     monkeypatch.setattr(cmux_vast_host.time, "monotonic", lambda: 12.345)
-    monkeypatch.setattr(cmux_vast_host, "write_state", lambda current: writes.append(dict(current)))
+    monkeypatch.setattr(
+        cmux_vast_host, "write_state", lambda current: writes.append(dict(current))
+    )
 
     cmux_vast_host.record_startup_timing(state, "repo_upload", 10.0)
 

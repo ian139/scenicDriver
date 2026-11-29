@@ -9,7 +9,7 @@ import io
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from http.client import IncompleteRead as HttpIncompleteRead
 from pathlib import Path
@@ -829,7 +829,7 @@ def test_list_without_content_length_retains_reservation_for_datetime_page(
     # no SDK wire observation the transport must not crash serializing it nor
     # claim a fabricated measured size: it retains the reservation, flagged.
     client = FakeS3Client()
-    modified = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    modified = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
     response = resp(
         200,
         Contents=[

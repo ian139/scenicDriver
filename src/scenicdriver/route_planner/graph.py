@@ -1,37 +1,45 @@
+"""Road graph model, artifact loaders, and the compact mmap graph format."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass
-from array import array
-from collections import OrderedDict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from types import MappingProxyType
 import hashlib
 import json
 import math
 import mmap
 import os
-from pathlib import Path
 import re
 import sqlite3
 import tempfile
 import threading
-from typing import Any, Callable, ClassVar, Dict, Generic, List, Optional, Tuple, TypeVar, Union, overload
 import zlib
+from array import array
+from collections import OrderedDict
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from types import MappingProxyType
+from typing import (
+    Any,
+    ClassVar,
+    Generic,
+    TypeVar,
+    overload,
+)
+
+import msgspec
+import numpy as np
 
 from ._edge_projection import (
+    _EPI_VERSION,
     EdgeProjection,
     EdgeProjectionIndex,
-    _EPI_VERSION,
-    _SidecarCorruptError,
     _SidecarCancellation,
+    _SidecarCorruptError,
     _SidecarMissingError,
     _SidecarStaleError,
     _SidecarTruncatedError,
     _SidecarVersionError,
 )
-
-import msgspec
-import numpy as np
 
 _KD_SMALL_SUBTREE_CUTOFF = 32
 _CANCELLATION_CHECK_INTERVAL = 1024
@@ -60,8 +68,8 @@ class _EdgeRow(msgspec.Struct):
 
 
 class _GraphRows(msgspec.Struct):
-    nodes: List[_NodeRow] = msgspec.field(default_factory=list)
-    edges: List[_EdgeRow] = msgspec.field(default_factory=list)
+    nodes: list[_NodeRow] = msgspec.field(default_factory=list)
+    edges: list[_EdgeRow] = msgspec.field(default_factory=list)
 
 
 @dataclass
@@ -81,9 +89,8 @@ class Node:
         if coordinate_was_present:
             Node._coordinate_mutation_epoch += 1
 
-
     @property
-    def coords(self) -> Tuple[float, float]:
+    def coords(self) -> tuple[float, float]:
         return (self.lat, self.lon)
 
 
@@ -94,7 +101,7 @@ class Edge:
     end_node_id: str
     distance_km: float
     scenic_score: float
-    road_name: Optional[str] = None
+    road_name: str | None = None
     road_type: str = "secondary"
     speed_limit_kmh: float = 50
     one_way: bool = False
@@ -125,7 +132,6 @@ class Edge:
         return (self.distance_km / speed) * 60.0
 
 
-
 class _ReverseEdgeView:
     """Allocation-free reverse traversal view over one canonical edge."""
 
@@ -137,6 +143,7 @@ class _ReverseEdgeView:
     @property
     def id(self) -> str:
         return f"{self._edge.id}::rev"
+
     @property
     def canonical_edge_id(self) -> str:
         return str(self._edge.id)
@@ -166,7 +173,7 @@ class _ReverseEdgeView:
         return self._edge.scenic_score
 
     @property
-    def road_name(self) -> Optional[str]:
+    def road_name(self) -> str | None:
         return self._edge.road_name
 
     @property
@@ -226,7 +233,7 @@ class _GraphOwnedMapping(dict[str, _V], Generic[_V]):
         for key, value in values.items():
             self[key] = value
 
-    def setdefault(self, key: str, default: Optional[_V] = None) -> _V:
+    def setdefault(self, key: str, default: _V | None = None) -> _V:
         if key in self:
             return self[key]
         self[key] = default  # type: ignore[assignment]
@@ -239,7 +246,7 @@ class _GraphOwnedMapping(dict[str, _V], Generic[_V]):
         self._discard(key)
         return value
 
-    def popitem(self) -> Tuple[str, _V]:
+    def popitem(self) -> tuple[str, _V]:
         if not self:
             raise KeyError("popitem(): dictionary is empty")
         key = next(reversed(self))
@@ -251,7 +258,7 @@ class _GraphOwnedMapping(dict[str, _V], Generic[_V]):
         if self:
             self._clear()
 
-    def __ior__(self, other: Any) -> "_GraphOwnedMapping[_V]":
+    def __ior__(self, other: Any) -> _GraphOwnedMapping[_V]:
         self.update(other)
         return self
 
@@ -324,23 +331,23 @@ class _EdgeMapping(_GraphOwnedMapping[Edge]):
 class RoadGraph:
     def __init__(self) -> None:
         self._heuristic_structure_epoch = 0
-        self.nodes: Dict[str, Node] = _NodeMapping(self)
-        self.edges: Dict[str, Edge] = _EdgeMapping(self)
-        self._reverse_edge_views: Dict[str, _ReverseEdgeView] = {}
+        self.nodes: dict[str, Node] = _NodeMapping(self)
+        self.edges: dict[str, Edge] = _EdgeMapping(self)
+        self._reverse_edge_views: dict[str, _ReverseEdgeView] = {}
         # node_id -> list[(edge_id, is_reverse_view)]
-        self.adjacency: Dict[str, List[Tuple[str, bool]]] = {}
+        self.adjacency: dict[str, list[tuple[str, bool]]] = {}
         # Built on the first nearest-node query and discarded whenever the
         # node mapping changes or any Node coordinate is mutated.  The arrays
         # hold only primitive index data; node objects and their IDs remain
         # owned by ``self.nodes``.  The leading epoch is a class-wide
         # coordinate-mutation snapshot used to detect stale coordinates.
-        self._nearest_spatial_index: Optional[
-            Tuple[int, Tuple[str, ...], array, array, array, array, array, array]
-        ] = None
+        self._nearest_spatial_index: (
+            tuple[int, tuple[str, ...], array, array, array, array, array, array] | None
+        ) = None
         self._nearest_edge_projection_index: EdgeProjectionIndex | None = None
         self._edge_projection_index_status: str = "missing"
         self._edge_projection_index_invalid_reason: str | None = None
-        self._edge_projection_index_stamp: Tuple[int, int, int] | None = None
+        self._edge_projection_index_stamp: tuple[int, int, int] | None = None
         self._edge_projection_index_path: str | None = None
         self._edge_projection_index_payload_size: int | None = None
         self.artifact_metadata: dict[str, Any] = {}
@@ -350,15 +357,14 @@ class RoadGraph:
         self._reverse_edge_views.clear()
         self._invalidate_nearest_edge_projection_index()
 
-
-    def _heuristic_cache_stamp(self) -> Tuple[int, int, int]:
+    def _heuristic_cache_stamp(self) -> tuple[int, int, int]:
         return (
             self._heuristic_structure_epoch,
             Node._coordinate_mutation_epoch,
             Edge._mutation_epoch,
         )
 
-    def _edge_projection_stamp(self) -> Tuple[int, int, int]:
+    def _edge_projection_stamp(self) -> tuple[int, int, int]:
         return (
             self._heuristic_structure_epoch,
             Node._coordinate_mutation_epoch,
@@ -385,6 +391,7 @@ class RoadGraph:
                     pass
         self._nearest_edge_projection_index = None
         self._edge_projection_index_stamp = None
+
     def close(self) -> None:
         """Close backing resources, if any."""
         epi = getattr(self, "_nearest_edge_projection_index", None)
@@ -396,13 +403,11 @@ class RoadGraph:
                     pass
             self._nearest_edge_projection_index = None
 
-    def __enter__(self) -> "RoadGraph":
+    def __enter__(self) -> RoadGraph:
         return self
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
-
-
 
     def _build_nearest_edge_projection_index(
         self,
@@ -423,7 +428,7 @@ class RoadGraph:
         end_longitudes: np.ndarray,
         start: int,
         stop: int,
-    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Project a query point onto a finite segment chunk."""
         return EdgeProjectionIndex._project_edge_chunk(
             query_lat,
@@ -451,8 +456,10 @@ class RoadGraph:
             self._nearest_edge_projection_index is None
             or self._edge_projection_index_stamp != stamp
         ):
-            self._nearest_edge_projection_index = self._build_nearest_edge_projection_index(
-                check_cancelled=check_cancelled,
+            self._nearest_edge_projection_index = (
+                self._build_nearest_edge_projection_index(
+                    check_cancelled=check_cancelled,
+                )
             )
             self._edge_projection_index_stamp = stamp
         EdgeProjectionIndex.write(
@@ -519,9 +526,7 @@ class RoadGraph:
             self._edge_projection_index_invalid_reason = "corrupt"
         except ValueError as exc:
             self._edge_projection_index_status = "corrupt"
-            self._edge_projection_index_invalid_reason = (
-                f"attachment_error: {exc}"
-            )
+            self._edge_projection_index_invalid_reason = f"attachment_error: {exc}"
         except OSError as exc:
             self._edge_projection_index_status = "corrupt"
             self._edge_projection_index_invalid_reason = f"os_error: {exc}"
@@ -545,8 +550,7 @@ class RoadGraph:
         """Machine-readable sidecar status: state, path, version, algorithm, and health."""
         if (
             self._nearest_edge_projection_index is not None
-            and self._edge_projection_index_stamp
-            != self._edge_projection_stamp()
+            and self._edge_projection_index_stamp != self._edge_projection_stamp()
         ):
             self._invalidate_nearest_edge_projection_index()
         internal_state = self._edge_projection_index_status
@@ -574,9 +578,7 @@ class RoadGraph:
                 "path": path,
                 "format_version": _EPI_VERSION if index is not None else None,
                 "algorithm": "bvh-spherical-lb" if index is not None else None,
-                "mmap_read_only": (
-                    index is not None and index._mmap is not None
-                ),
+                "mmap_read_only": (index is not None and index._mmap is not None),
                 "edge_count": index.edge_count if index is not None else 0,
                 "payload_size_bytes": payload_size,
                 "invalid_reason": self._edge_projection_index_invalid_reason,
@@ -587,7 +589,7 @@ class RoadGraph:
         self,
         *,
         check_cancelled: Callable[[], None] | None = None,
-    ) -> Tuple[int, Tuple[str, ...], array, array, array, array, array, array]:
+    ) -> tuple[int, tuple[str, ...], array, array, array, array, array, array]:
         """Build a compact balanced 2-D kd-tree over the current nodes.
 
         ``order`` is temporary compact construction storage.  The retained
@@ -647,9 +649,10 @@ class RoadGraph:
 
         def build(lo: int, hi: int, depth: int) -> int:
             nonlocal build_calls
-            if check_cancelled is not None and build_calls & (
-                _CANCELLATION_CHECK_INTERVAL - 1
-            ) == 0:
+            if (
+                check_cancelled is not None
+                and build_calls & (_CANCELLATION_CHECK_INTERVAL - 1) == 0
+            ):
                 check_cancelled()
             build_calls += 1
             if lo >= hi:
@@ -688,7 +691,6 @@ class RoadGraph:
             right_children,
             subtree_min_ranks,
         )
-
 
     def add_edge(self, edge: Edge) -> None:
         if edge.id in self.edges:
@@ -804,8 +806,8 @@ class RoadGraph:
     def get_node(self, node_id: str) -> Node:
         return self.nodes[node_id]
 
-    def get_edges(self, node_id: str) -> List[Edge]:
-        out: List[Edge] = []
+    def get_edges(self, node_id: str) -> list[Edge]:
+        out: list[Edge] = []
         for edge_id, reverse in self.adjacency.get(node_id, []):
             edge = self.edges[edge_id]
             if not reverse:
@@ -825,6 +827,7 @@ class RoadGraph:
                 )
             )
         return out
+
     def iter_edges(self, node_id: str):
         """Yield outgoing traversals without allocating a result list."""
         for edge_id, reverse in self.adjacency.get(node_id, ()):
@@ -837,7 +840,6 @@ class RoadGraph:
                 reverse_view = _ReverseEdgeView(edge)
                 self._reverse_edge_views[edge_id] = reverse_view
             yield reverse_view
-
 
     def find_nearest_node(
         self,
@@ -894,7 +896,7 @@ class RoadGraph:
         best_rank = len(node_ids)
         best_dist = float("inf")
         best_found = False
-        stack: List[Tuple[int, int]] = [(0, 0)]
+        stack: list[tuple[int, int]] = [(0, 0)]
         search_steps = 0
         while stack:
             if (
@@ -929,10 +931,7 @@ class RoadGraph:
             plane_distance = delta**2
             if far >= 0 and (
                 plane_distance < best_dist
-                or (
-                    plane_distance == best_dist
-                    and subtree_min_ranks[far] < best_rank
-                )
+                or (plane_distance == best_dist and subtree_min_ranks[far] < best_rank)
             ):
                 stack.append((far, depth + 1))
             if near >= 0:
@@ -1013,8 +1012,7 @@ class RoadGraph:
 
         data = {
             "nodes": [
-                {"id": n.id, "lat": n.lat, "lon": n.lon}
-                for n in self.nodes.values()
+                {"id": n.id, "lat": n.lat, "lon": n.lon} for n in self.nodes.values()
             ],
             "edges": [
                 {
@@ -1040,7 +1038,7 @@ class RoadGraph:
         path: Path,
         *,
         check_cancelled: Callable[[], None] | None = None,
-    ) -> "RoadGraph":
+    ) -> RoadGraph:
         if check_cancelled is not None:
             check_cancelled()
         path = Path(path)
@@ -1078,13 +1076,14 @@ class RoadGraph:
         if check_cancelled is not None:
             check_cancelled()
         return graph
+
     @classmethod
     def from_geojson(
         cls,
         path: Path,
         *,
         check_cancelled: Callable[[], None] | None = None,
-    ) -> "RoadGraph":
+    ) -> RoadGraph:
         if check_cancelled is not None:
             check_cancelled()
         raw = path.read_text(encoding="utf-8")
@@ -1097,7 +1096,7 @@ class RoadGraph:
             raise ValueError("GeoJSON must be a FeatureCollection")
 
         graph = cls()
-        node_index: Dict[Tuple[float, float], str] = {}
+        node_index: dict[tuple[float, float], str] = {}
         edge_counter = 0
 
         def node_id(lat: float, lon: float) -> str:
@@ -1108,6 +1107,7 @@ class RoadGraph:
             node_index[key] = nid
             graph.add_node(Node(id=nid, lat=float(lat), lon=float(lon)))
             return nid
+
         for feature_index, feat in enumerate(data.get("features", [])):
             if (
                 check_cancelled is not None
@@ -1148,7 +1148,9 @@ class RoadGraph:
                 start = node_id(lat1, lon1)
                 end = node_id(lat2, lon2)
                 dist_km = _haversine_km(lat1, lon1, lat2, lon2)
-                edge_id = f"{base_edge_id}_{idx}" if base_edge_id else f"e{edge_counter}"
+                edge_id = (
+                    f"{base_edge_id}_{idx}" if base_edge_id else f"e{edge_counter}"
+                )
                 edge_counter += 1
                 graph.add_edge(
                     Edge(
@@ -1171,7 +1173,7 @@ class RoadGraph:
 
 
 _T = TypeVar("_T")
-_TraversalRef = Tuple[str, bool]
+_TraversalRef = tuple[str, bool]
 
 
 class _StructuralOverlayMapping(Mapping[str, _T], Generic[_T]):
@@ -1179,7 +1181,7 @@ class _StructuralOverlayMapping(Mapping[str, _T], Generic[_T]):
 
     __slots__ = ("_base", "_local")
 
-    def __init__(self, base: Mapping[str, _T], local: Dict[str, _T]) -> None:
+    def __init__(self, base: Mapping[str, _T], local: dict[str, _T]) -> None:
         self._base = base
         self._local = local
 
@@ -1196,9 +1198,7 @@ class _StructuralOverlayMapping(Mapping[str, _T], Generic[_T]):
                 yield key
 
     def __len__(self) -> int:
-        return len(self._base) + sum(
-            1 for key in self._local if key not in self._base
-        )
+        return len(self._base) + sum(1 for key in self._local if key not in self._base)
 
 
 class _TraversalSequence(Sequence[_TraversalRef]):
@@ -1250,8 +1250,8 @@ class _StructuralAdjacencyMapping(Mapping[str, _TraversalSequence]):
 
     def __init__(
         self,
-        base: Mapping[str, List[_TraversalRef]],
-        local: Dict[str, List[_TraversalRef]],
+        base: Mapping[str, list[_TraversalRef]],
+        local: dict[str, list[_TraversalRef]],
     ) -> None:
         self._base = base
         self._local = local
@@ -1271,9 +1271,7 @@ class _StructuralAdjacencyMapping(Mapping[str, _TraversalSequence]):
                 yield key
 
     def __len__(self) -> int:
-        return len(self._base) + sum(
-            1 for key in self._local if key not in self._base
-        )
+        return len(self._base) + sum(1 for key in self._local if key not in self._base)
 
 
 class EndpointRoadGraph(RoadGraph):
@@ -1281,13 +1279,13 @@ class EndpointRoadGraph(RoadGraph):
 
     def __init__(self, base: RoadGraph) -> None:
         self.base_graph = base
-        self._local_nodes: Dict[str, Node] = {}
-        self._local_edges: Dict[str, Edge] = {}
-        self._local_adjacency: Dict[str, List[_TraversalRef]] = {}
-        self._local_predecessors: Dict[str, List[_TraversalRef]] = {}
+        self._local_nodes: dict[str, Node] = {}
+        self._local_edges: dict[str, Edge] = {}
+        self._local_adjacency: dict[str, list[_TraversalRef]] = {}
+        self._local_predecessors: dict[str, list[_TraversalRef]] = {}
         self._local_structure_epoch = 0
         self._frozen = False
-        self._route_endpoint_node_ids: Tuple[str, str] | None = None
+        self._route_endpoint_node_ids: tuple[str, str] | None = None
         self.nodes = _StructuralOverlayMapping(  # type: ignore[assignment]
             base.nodes, self._local_nodes
         )
@@ -1297,7 +1295,7 @@ class EndpointRoadGraph(RoadGraph):
         self.adjacency = _StructuralAdjacencyMapping(  # type: ignore[assignment]
             base.adjacency, self._local_adjacency
         )
-        self._reverse_edge_views: Dict[str, _ReverseEdgeView] = {}
+        self._reverse_edge_views: dict[str, _ReverseEdgeView] = {}
         self._nearest_spatial_index = None
         self._nearest_edge_projection_index = None
         self._edge_projection_index_status = "missing"
@@ -1316,7 +1314,7 @@ class EndpointRoadGraph(RoadGraph):
         self._reverse_edge_views.clear()
         self._invalidate_nearest_edge_projection_index()
 
-    def _heuristic_cache_stamp(self) -> Tuple[int, int, int]:
+    def _heuristic_cache_stamp(self) -> tuple[int, int, int]:
         base_structure, node_epoch, edge_epoch = (
             self.base_graph._heuristic_cache_stamp()
         )
@@ -1326,7 +1324,7 @@ class EndpointRoadGraph(RoadGraph):
             edge_epoch,
         )
 
-    def _edge_projection_stamp(self) -> Tuple[int, int, int]:
+    def _edge_projection_stamp(self) -> tuple[int, int, int]:
         base_stamp = self.base_graph._edge_projection_stamp()
         return (
             base_stamp[0] + self._local_structure_epoch,
@@ -1359,21 +1357,18 @@ class EndpointRoadGraph(RoadGraph):
                 (edge.id, True)
             )
         target_id = edge.end_node_id
-        self._local_predecessors.setdefault(target_id, []).append(
-            (edge.id, False)
-        )
+        self._local_predecessors.setdefault(target_id, []).append((edge.id, False))
         if not edge.one_way:
             self._local_predecessors.setdefault(edge.start_node_id, []).append(
                 (edge.id, True)
             )
         self._advance_heuristic_epoch()
+
     def iter_local_edges(self, node_id: str) -> Iterator[_TraversalRef]:
         """Yield request-local outgoing refs without exposing mutable lists."""
         return iter(self._local_adjacency.get(node_id, ()))
 
-    def iter_local_predecessors(
-        self, node_id: str
-    ) -> Iterator[_TraversalRef]:
+    def iter_local_predecessors(self, node_id: str) -> Iterator[_TraversalRef]:
         """Yield request-local incoming refs without exposing mutable lists."""
         return iter(self._local_predecessors.get(node_id, ()))
 
@@ -1395,7 +1390,8 @@ def _haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     c = 2 * math.asin(math.sqrt(a))
     return r * c
 
-def _parse_osmnx_length_km(raw_length: Any) -> Optional[float]:
+
+def _parse_osmnx_length_km(raw_length: Any) -> float | None:
     """Return a positive finite OSMnx edge length converted from metres."""
     if isinstance(raw_length, bool):
         return None
@@ -1406,6 +1402,8 @@ def _parse_osmnx_length_km(raw_length: Any) -> Optional[float]:
     if not math.isfinite(length_m) or length_m <= 0.0:
         return None
     return length_m / 1000.0
+
+
 def _stable_osm_sort_key(value: Any) -> tuple[int, object, str]:
     """Sort OSM identifiers deterministically without assuming one ID type."""
     if isinstance(value, bool):
@@ -1453,9 +1451,7 @@ def _osm_geometry_coords(geometry: Any) -> list[tuple[float, float]]:
     except (AttributeError, NotImplementedError, TypeError):
         raw_coords = geometry if isinstance(geometry, (list, tuple)) else []
     return [
-        (float(point[0]), float(point[1]))
-        for point in raw_coords
-        if len(point) >= 2
+        (float(point[0]), float(point[1])) for point in raw_coords if len(point) >= 2
     ]
 
 
@@ -1572,21 +1568,17 @@ def _convert_osmnx_edge(
             segment_end.lat,
             segment_end.lon,
         )
-        for segment_start, segment_end in zip(
-            coordinate_nodes, coordinate_nodes[1:]
-        )
+        for segment_start, segment_end in zip(coordinate_nodes, coordinate_nodes[1:])
     ]
     chord_total_km = math.fsum(chord_distances_km)
     if total_length_km is not None:
         if math.isfinite(chord_total_km) and chord_total_km > 0.0:
             segment_distances_km = [
-                total_length_km * chord / chord_total_km
-                for chord in chord_distances_km
+                total_length_km * chord / chord_total_km for chord in chord_distances_km
             ]
         else:
             segment_distances_km = [
-                total_length_km / len(chord_distances_km)
-                for _ in chord_distances_km
+                total_length_km / len(chord_distances_km) for _ in chord_distances_km
             ]
     else:
         segment_distances_km = chord_distances_km
@@ -1819,17 +1811,18 @@ def _sqlite_metadata(
         try:
             metadata[key] = json.loads(value)
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
-            raise ValueError(f"Invalid SQLite graph metadata value for {key!r}") from exc
+            raise ValueError(
+                f"Invalid SQLite graph metadata value for {key!r}"
+            ) from exc
     if metadata.get("graph_format") != _SQLITE_GRAPH_FORMAT:
         raise ValueError(
             f"Unsupported SQLite graph format: {metadata.get('graph_format')!r}"
         )
     schema_version = metadata.get("schema_version")
     if isinstance(schema_version, bool) or schema_version != _SQLITE_SCHEMA_VERSION:
-        raise ValueError(
-            f"Unsupported SQLite graph schema version: {schema_version!r}"
-        )
+        raise ValueError(f"Unsupported SQLite graph schema version: {schema_version!r}")
     return metadata
+
 
 def _iter_sqlite_nodes(
     connection: sqlite3.Connection,
@@ -1995,7 +1988,7 @@ def _load_sqlite_graph(
         connection.close()
 
 
-def _graph_from_osmnx(G: Any, scenic_scores: Dict[str, float]) -> RoadGraph:
+def _graph_from_osmnx(G: Any, scenic_scores: dict[str, float]) -> RoadGraph:
     graph = RoadGraph()
     for kind, row in _iter_osmnx_graph_rows(G, scenic_scores):
         if kind == "node":
@@ -2041,7 +2034,7 @@ def _compact_highway_road_types() -> frozenset:
     return frozenset(HIGHWAY_ROAD_TYPES)
 
 
-_COMPACT_SECTION_SPECS: Tuple[Tuple[str, str], ...] = (
+_COMPACT_SECTION_SPECS: tuple[tuple[str, str], ...] = (
     ("node_lat", "f8"),
     ("node_lon", "f8"),
     ("node_id_strings", "raw"),
@@ -2102,7 +2095,9 @@ def _compact_id_hash(key_bytes: bytes) -> int:
     return (zlib.crc32(key_bytes) & 0xFFFFFFFF) + 1
 
 
-def _sha256_file(path: Path, check_cancelled: Callable[[], None] | None = None) -> bytes:
+def _sha256_file(
+    path: Path, check_cancelled: Callable[[], None] | None = None
+) -> bytes:
     digest = hashlib.sha256()
     with open(path, "rb") as stream:
         while True:
@@ -2179,7 +2174,9 @@ def _publish_compact_generation(
                 writer.flush()
                 os.fsync(writer.fileno())
             if digest.hexdigest() != expected_digest:
-                raise ValueError(f"Compact dependency changed during publication: {source}")
+                raise ValueError(
+                    f"Compact dependency changed during publication: {source}"
+                )
         _fsync_parent(stage / "dependency")
         if check_cancelled is not None:
             check_cancelled()
@@ -2191,9 +2188,12 @@ def _publish_compact_generation(
             # An identical conversion may already have published this content.
             # Never replace it: old readers can still depend on its inodes.
             for name, (_source, expected_digest) in dependencies.items():
-                if _sha256_file(
-                    generation_path / name, check_cancelled=check_cancelled
-                ).hex() != expected_digest:
+                if (
+                    _sha256_file(
+                        generation_path / name, check_cancelled=check_cancelled
+                    ).hex()
+                    != expected_digest
+                ):
                     raise ValueError(f"Corrupt compact generation: {generation_path}")
         _fsync_parent(generation_path)
     return generation_path
@@ -2300,9 +2300,13 @@ def write_compact_graph(
         if check_cancelled is not None:
             check_cancelled()
         node_total = connection.execute("SELECT COUNT(*) FROM nodes").fetchone()[0]
-        node_max_rowid = connection.execute("SELECT MAX(rowid) FROM nodes").fetchone()[0]
+        node_max_rowid = connection.execute("SELECT MAX(rowid) FROM nodes").fetchone()[
+            0
+        ]
         edge_total = connection.execute("SELECT COUNT(*) FROM edges").fetchone()[0]
-        edge_max_rowid = connection.execute("SELECT MAX(rowid) FROM edges").fetchone()[0]
+        edge_max_rowid = connection.execute("SELECT MAX(rowid) FROM edges").fetchone()[
+            0
+        ]
         if int(node_max_rowid) != int(node_total):
             raise ValueError(
                 "Compact conversion requires gapless node rowids "
@@ -2345,9 +2349,7 @@ def write_compact_graph(
                 lat_value = float(lat)
                 lon_value = float(lon)
                 if not (math.isfinite(lat_value) and math.isfinite(lon_value)):
-                    raise ValueError(
-                        f"Node {node_id!r} has non-finite coordinates"
-                    )
+                    raise ValueError(f"Node {node_id!r} has non-finite coordinates")
                 node_lat.append(lat_value)
                 node_lon.append(lon_value)
                 encoded = str(node_id).encode("utf-8")
@@ -2370,8 +2372,8 @@ def write_compact_graph(
         # --- Edge traversal counting ---------------------------------------
         forward_counts = array("q", [0]) * (node_total + 1)
         reverse_counts = array("q", [0]) * (node_total + 1)
-        road_type_index: Dict[str, int] = {}
-        road_type_names: List[str] = []
+        road_type_index: dict[str, int] = {}
+        road_type_names: list[str] = []
         edge_id_data = bytearray()
         edge_id_offsets = array("q", [0])
         edge_hash_size = _compact_hash_slots(edge_total)
@@ -2413,9 +2415,7 @@ def write_compact_graph(
             end_rank = int(end_rank)
             edge_rank = int(edge_rank)
             if edge_rank != edge_index:
-                raise ValueError(
-                    f"Edge rowid order mismatch at rank {edge_rank}"
-                )
+                raise ValueError(f"Edge rowid order mismatch at rank {edge_rank}")
             distance_value = float(distance)
             scenic_value = float(scenic)
             if not math.isfinite(distance_value) or distance_value < 0.0:
@@ -2539,9 +2539,7 @@ def write_compact_graph(
             end_rank = int(end_rank)
             edge_rank = int(edge_rank)
             if edge_rank != edge_index:
-                raise ValueError(
-                    f"Edge rowid order mismatch at rank {edge_rank}"
-                )
+                raise ValueError(f"Edge rowid order mismatch at rank {edge_rank}")
             one_way_value = _parse_one_way(one_way, default=True)
             road_type_value = str(road_type)
             distance_value = float(distance)
@@ -2618,7 +2616,7 @@ def write_compact_graph(
                 return b""
             return np.frombuffer(values, dtype="<" + dtype, count=len(values)).tobytes()
 
-        section_payloads: Dict[str, bytes] = {
+        section_payloads: dict[str, bytes] = {
             "node_lat": array_bytes(node_lat, "f8"),
             "node_lon": array_bytes(node_lon, "f8"),
             "node_id_strings": bytes(node_id_data),
@@ -2648,14 +2646,10 @@ def write_compact_graph(
             "trav_edge_rank": array_bytes(trav_edge_rank, "i4"),
             "trav_reverse": array_bytes(trav_reverse, "u1"),
             "trav_distance_km": array_bytes(trav_distance_km, "f8"),
-            "trav_travel_time_minutes": array_bytes(
-                trav_travel_time_minutes, "f8"
-            ),
+            "trav_travel_time_minutes": array_bytes(trav_travel_time_minutes, "f8"),
             "trav_scenic_score": array_bytes(trav_scenic_score, "f8"),
             "trav_highway_mask": array_bytes(trav_highway_mask, "u1"),
-            "trav_scenic_byway_mask": array_bytes(
-                trav_scenic_byway_mask, "u1"
-            ),
+            "trav_scenic_byway_mask": array_bytes(trav_scenic_byway_mask, "u1"),
         }
         for name, _dtype in _COMPACT_SECTION_SPECS:
             if name not in section_payloads:
@@ -2663,12 +2657,9 @@ def write_compact_graph(
 
         if check_cancelled is not None:
             check_cancelled()
-        source_sha256 = _sha256_file(
-            resolved_source, check_cancelled=check_cancelled
-        )
-        if (
-            _path_identity(resolved_source) != source_identity
-            or (wal_path.is_file() and wal_path.stat().st_size)
+        source_sha256 = _sha256_file(resolved_source, check_cancelled=check_cancelled)
+        if _path_identity(resolved_source) != source_identity or (
+            wal_path.is_file() and wal_path.stat().st_size
         ):
             raise ValueError("SQLite source changed during compact conversion")
         if check_cancelled is not None:
@@ -2678,7 +2669,7 @@ def write_compact_graph(
         bin_path = manifest_path.with_name(
             manifest_path.name[: -len(_COMPACT_MANIFEST_SUFFIX)] + _COMPACT_BIN_SUFFIX
         )
-        section_descriptors: Dict[str, Dict[str, Any]] = {}
+        section_descriptors: dict[str, dict[str, Any]] = {}
         bin_offset = 0
         bin_digest = hashlib.sha256()
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -2738,14 +2729,14 @@ def write_compact_graph(
             raise ValueError("Compact source and binary filenames must differ")
         if "sha256" in projection_info:
             dependencies[projection_path.name] = (
-                projection_path, projection_info["sha256"]
+                projection_path,
+                projection_info["sha256"],
             )
         generation_path = _publish_compact_generation(
             manifest_path, dependencies, check_cancelled=check_cancelled
         )
-        if (
-            _path_identity(resolved_source) != source_identity
-            or (wal_path.is_file() and wal_path.stat().st_size)
+        if _path_identity(resolved_source) != source_identity or (
+            wal_path.is_file() and wal_path.stat().st_size
         ):
             raise ValueError("SQLite source changed during compact conversion")
         bin_path = generation_path / bin_path.name
@@ -2771,7 +2762,9 @@ def write_compact_graph(
                 "edge_count": int(edge_total),
                 "traversal_count": int(traversal_total),
                 "geodesic_bound_speed": {
-                    "all": float(geodesic_max_speed_all) if geodesic_valid_all else None,
+                    "all": float(geodesic_max_speed_all)
+                    if geodesic_valid_all
+                    else None,
                     "avoid_highways": (
                         float(geodesic_max_speed_avoid_highways)
                         if geodesic_valid_avoid_highways
@@ -2834,10 +2827,10 @@ class _CompactCSRArrays:
     reverse_indptr: np.ndarray
     reverse_indices: np.ndarray
     reverse_positions: np.ndarray
-    edge_refs: Sequence[Tuple[str, bool]]
+    edge_refs: Sequence[tuple[str, bool]]
     distance_km: np.ndarray
     travel_time_minutes: np.ndarray
-    _scenic_score: Union[np.ndarray, Callable[[], np.ndarray]]
+    _scenic_score: np.ndarray | Callable[[], np.ndarray]
     highway_mask: np.ndarray
     scenic_byway_mask: np.ndarray
 
@@ -2882,8 +2875,8 @@ class _ScoreSidecar:
     manifest: Mapping[str, Any]
     values: np.ndarray
     admitted_identity: tuple[int, int, int, int, int] = (0, 0, 0, 0, 0)
-    _mmap: Optional[mmap.mmap] = None
-    _file: Optional[Any] = None
+    _mmap: mmap.mmap | None = None
+    _file: Any | None = None
 
     def is_admitted(self) -> bool:
         """True while the mapped payload still has its admitted identity."""
@@ -2919,21 +2912,22 @@ class _ScoreSidecar:
                 pass
             object.__setattr__(self, "_file", None)
 
-    def __enter__(self) -> "_ScoreSidecar":
+    def __enter__(self) -> _ScoreSidecar:
         return self
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
+
 
 class _CompactRankStringSequence(Sequence[str]):
     """Lazy rank->id decoding from a compact string table."""
 
     __slots__ = ("_graph", "_kind", "_cache", "_capacity")
 
-    def __init__(self, graph: "CompactRoadGraph", kind: str) -> None:
+    def __init__(self, graph: CompactRoadGraph, kind: str) -> None:
         self._graph = graph
         self._kind = kind
-        self._cache: "OrderedDict[int, str]" = OrderedDict()
+        self._cache: OrderedDict[int, str] = OrderedDict()
         self._capacity = _COMPACT_ID_CACHE_CAPACITY
 
     def __len__(self) -> int:
@@ -2960,20 +2954,20 @@ class _CompactRankStringSequence(Sequence[str]):
             yield self[index]
 
 
-class _CompactTraversalSequence(Sequence[Tuple[str, bool]]):
+class _CompactTraversalSequence(Sequence[tuple[str, bool]]):
     """Lazy traversal-position -> (edge id, reverse) decoding."""
 
     __slots__ = ("_graph", "_cache", "_capacity")
 
-    def __init__(self, graph: "CompactRoadGraph") -> None:
+    def __init__(self, graph: CompactRoadGraph) -> None:
         self._graph = graph
-        self._cache: "OrderedDict[int, Tuple[str, bool]]" = OrderedDict()
+        self._cache: OrderedDict[int, tuple[str, bool]] = OrderedDict()
         self._capacity = _COMPACT_ID_CACHE_CAPACITY
 
     def __len__(self) -> int:
         return self._graph.traversal_count
 
-    def __getitem__(self, position: int) -> Tuple[str, bool]:
+    def __getitem__(self, position: int) -> tuple[str, bool]:
         cached = self._cache.get(position)
         if cached is not None:
             return cached
@@ -2983,7 +2977,7 @@ class _CompactTraversalSequence(Sequence[Tuple[str, bool]]):
         self._cache[position] = value
         return value
 
-    def __iter__(self) -> Iterator[Tuple[str, bool]]:
+    def __iter__(self) -> Iterator[tuple[str, bool]]:
         for position in range(len(self)):
             yield self[position]
 
@@ -2993,7 +2987,7 @@ class _CompactHashLookup(Mapping[str, int]):
 
     __slots__ = ("_graph", "_kind")
 
-    def __init__(self, graph: "CompactRoadGraph", kind: str) -> None:
+    def __init__(self, graph: CompactRoadGraph, kind: str) -> None:
         self._graph = graph
         self._kind = kind
 
@@ -3029,7 +3023,7 @@ class _CompactEdgeKeySequence(Sequence[str]):
 
     __slots__ = ("_graph",)
 
-    def __init__(self, graph: "CompactRoadGraph") -> None:
+    def __init__(self, graph: CompactRoadGraph) -> None:
         self._graph = graph
 
     def __len__(self) -> int:
@@ -3059,7 +3053,7 @@ class _RankProjectionIndex(EdgeProjectionIndex):
 class _CompactNodeMapping(Mapping[str, Node]):
     __slots__ = ("_graph",)
 
-    def __init__(self, graph: "CompactRoadGraph") -> None:
+    def __init__(self, graph: CompactRoadGraph) -> None:
         self._graph = graph
 
     def __len__(self) -> int:
@@ -3087,7 +3081,7 @@ class _CompactNodeMapping(Mapping[str, Node]):
 class _CompactEdgeMapping(Mapping[str, Edge]):
     __slots__ = ("_graph",)
 
-    def __init__(self, graph: "CompactRoadGraph") -> None:
+    def __init__(self, graph: CompactRoadGraph) -> None:
         self._graph = graph
 
     def __len__(self) -> int:
@@ -3112,12 +3106,12 @@ class _CompactEdgeMapping(Mapping[str, Edge]):
         return self._graph._edge_at_rank(rank) if rank is not None else default
 
 
-class _CompactAdjacencyMapping(Mapping[str, List[Tuple[str, bool]]]):
+class _CompactAdjacencyMapping(Mapping[str, list[tuple[str, bool]]]):
     """Lazy per-node traversal references in canonical edge order."""
 
     __slots__ = ("_graph",)
 
-    def __init__(self, graph: "CompactRoadGraph") -> None:
+    def __init__(self, graph: CompactRoadGraph) -> None:
         self._graph = graph
 
     def __len__(self) -> int:
@@ -3126,19 +3120,19 @@ class _CompactAdjacencyMapping(Mapping[str, List[Tuple[str, bool]]]):
     def __contains__(self, key: object) -> bool:
         return self._graph._rank_for_id(str(key), "node") is not None
 
-    def _row(self, key: str) -> List[Tuple[str, bool]]:
+    def _row(self, key: str) -> list[tuple[str, bool]]:
         graph = self._graph
         rank = graph._rank_for_id(str(key), "node")
         if rank is None:
             raise KeyError(key)
         row_start = int(graph._sections["forward_indptr"][rank])
         row_end = int(graph._sections["forward_indptr"][rank + 1])
-        refs: List[Tuple[str, bool]] = []
+        refs: list[tuple[str, bool]] = []
         for position in range(row_start, row_end):
             refs.append(graph._traversal_ref(position))
         return refs
 
-    def __getitem__(self, key: str) -> List[Tuple[str, bool]]:
+    def __getitem__(self, key: str) -> list[tuple[str, bool]]:
         return self._row(key)
 
     def __iter__(self) -> Iterator[str]:
@@ -3173,12 +3167,12 @@ class CompactRoadGraph(RoadGraph):
         source_path: Path,
     ) -> None:
         self._heuristic_structure_epoch = 0
-        self._reverse_edge_views: Dict[str, _ReverseEdgeView] = {}
-        self._nearest_spatial_index: Optional[Tuple[object, ...]] = None
-        self._nearest_edge_projection_index: Optional[EdgeProjectionIndex] = None
+        self._reverse_edge_views: dict[str, _ReverseEdgeView] = {}
+        self._nearest_spatial_index: tuple[object, ...] | None = None
+        self._nearest_edge_projection_index: EdgeProjectionIndex | None = None
         self._edge_projection_index_status: str = "missing"
         self._edge_projection_index_invalid_reason: str | None = None
-        self._edge_projection_index_stamp: Tuple[int, int, int] | None = None
+        self._edge_projection_index_stamp: tuple[int, int, int] | None = None
         self._edge_projection_index_path: str | None = None
         self._edge_projection_index_payload_size: int | None = None
         self.artifact_metadata: dict[str, Any] = dict(manifest)
@@ -3188,11 +3182,13 @@ class CompactRoadGraph(RoadGraph):
         self._bin_mmap = bin_mmap
         self._bin_file = bin_file
         self._sections = sections
-        self._geodesic_bound_speed = manifest.get("geodesic_bound_speed") or manifest.get("graph", {}).get("geodesic_bound_speed")
-        self._active_score_sidecar: Optional[_ScoreSidecar] = None
-        self._csr_arrays_cache: Optional[_CompactCSRArrays] = None
+        self._geodesic_bound_speed = manifest.get(
+            "geodesic_bound_speed"
+        ) or manifest.get("graph", {}).get("geodesic_bound_speed")
+        self._active_score_sidecar: _ScoreSidecar | None = None
+        self._csr_arrays_cache: _CompactCSRArrays | None = None
         self._csr_arrays_cache_stamp: object = None
-        self._edge_highway_mask_cache: Optional[np.ndarray] = None
+        self._edge_highway_mask_cache: np.ndarray | None = None
         self.nodes = _CompactNodeMapping(self)  # type: ignore[assignment]
         self.edges = _CompactEdgeMapping(self)  # type: ignore[assignment]
         self.adjacency = _CompactAdjacencyMapping(self)  # type: ignore[assignment]
@@ -3241,11 +3237,16 @@ class CompactRoadGraph(RoadGraph):
                 raise ValueError(f"Invalid compact section invariant: {name}")
 
         counts = {
-            "node_lat": n, "node_lon": n,
-            "node_id_offsets": n + 1, "edge_id_offsets": e + 1,
+            "node_lat": n,
+            "node_lon": n,
+            "node_id_offsets": n + 1,
+            "edge_id_offsets": e + 1,
             "edge_road_name_offsets": e + 1,
-            "forward_indptr": n + 1, "reverse_indptr": n + 1,
-            "forward_indices": t, "reverse_indices": t, "reverse_positions": t,
+            "forward_indptr": n + 1,
+            "reverse_indptr": n + 1,
+            "forward_indices": t,
+            "reverse_indices": t,
+            "reverse_positions": t,
         }
         for kind, count in (("node", n), ("edge", e)):
             counts[f"{kind}_hash_keys"] = _compact_hash_slots(count)
@@ -3263,7 +3264,8 @@ class CompactRoadGraph(RoadGraph):
             strings = sections[prefix + "_strings"]
             require(len(offsets) > 0, prefix + " offsets")
             require(
-                int(offsets[0]) == 0 and int(offsets[-1]) == len(strings)
+                int(offsets[0]) == 0
+                and int(offsets[-1]) == len(strings)
                 and bool(np.all(offsets[1:] >= offsets[:-1])),
                 prefix + " string bounds",
             )
@@ -3276,14 +3278,21 @@ class CompactRoadGraph(RoadGraph):
                 if prefix == "road_type":
                     road_types.append(value.lower())
         for kind, count in (("node", n), ("edge", e)):
-            keys, values = sections[kind + "_hash_keys"], sections[kind + "_hash_values"]
+            keys, values = (
+                sections[kind + "_hash_keys"],
+                sections[kind + "_hash_values"],
+            )
             occupied = keys != 0
             require(int(np.count_nonzero(occupied)) == count, kind + " hash occupancy")
             require(bool(np.all(values[~occupied] == -1)), kind + " empty hash ranks")
-            require(bool(np.all((values[occupied] >= 0) & (values[occupied] < count))),
-                    kind + " hash ranks")
+            require(
+                bool(np.all((values[occupied] >= 0) & (values[occupied] < count))),
+                kind + " hash ranks",
+            )
             seen = np.zeros(count, dtype=np.bool_)
-            resolver = self._node_id_at_rank if kind == "node" else self._edge_id_at_rank
+            resolver = (
+                self._node_id_at_rank if kind == "node" else self._edge_id_at_rank
+            )
             for slot in range(len(keys)):
                 check(slot)
                 if int(keys[slot]) == 0:
@@ -3292,39 +3301,68 @@ class CompactRoadGraph(RoadGraph):
                 require(not bool(seen[rank]), kind + " duplicate hash rank")
                 seen[rank] = True
                 value = resolver(rank)
-                require(int(keys[slot]) == _compact_id_hash(value.encode("utf-8")),
-                        kind + " hash key")
-                require(self._rank_for_id(value, kind) == rank,
-                        kind + " unreachable or duplicate id")
-        for name in ("node_lat", "node_lon", "edge_distance_km", "edge_scenic_score",
-                     "edge_speed_limit_kmh", "trav_distance_km",
-                     "trav_travel_time_minutes", "trav_scenic_score"):
+                require(
+                    int(keys[slot]) == _compact_id_hash(value.encode("utf-8")),
+                    kind + " hash key",
+                )
+                require(
+                    self._rank_for_id(value, kind) == rank,
+                    kind + " unreachable or duplicate id",
+                )
+        for name in (
+            "node_lat",
+            "node_lon",
+            "edge_distance_km",
+            "edge_scenic_score",
+            "edge_speed_limit_kmh",
+            "trav_distance_km",
+            "trav_travel_time_minutes",
+            "trav_scenic_score",
+        ):
             check()
             require(bool(np.all(np.isfinite(sections[name]))), name + " finite values")
-        for name in ("edge_distance_km", "trav_distance_km", "trav_travel_time_minutes"):
+        for name in (
+            "edge_distance_km",
+            "trav_distance_km",
+            "trav_travel_time_minutes",
+        ):
             require(bool(np.all(sections[name] >= 0)), name + " nonnegative values")
         require(bool(np.all(sections["edge_speed_limit_kmh"] > 0)), "positive speeds")
-        for name in ("edge_one_way", "trav_reverse", "trav_highway_mask",
-                     "trav_scenic_byway_mask"):
+        for name in (
+            "edge_one_way",
+            "trav_reverse",
+            "trav_highway_mask",
+            "trav_scenic_byway_mask",
+        ):
             require(bool(np.all(sections[name] <= 1)), name + " boolean values")
-        for name, bound in (("edge_start_rank", n), ("edge_end_rank", n),
-                            ("forward_indices", n), ("reverse_indices", n),
-                            ("trav_edge_rank", e), ("reverse_positions", t),
-                            ("edge_road_type_codes", len(road_types))):
+        for name, bound in (
+            ("edge_start_rank", n),
+            ("edge_end_rank", n),
+            ("forward_indices", n),
+            ("reverse_indices", n),
+            ("trav_edge_rank", e),
+            ("reverse_positions", t),
+            ("edge_road_type_codes", len(road_types)),
+        ):
             values = sections[name]
             require(bool(np.all((values >= 0) & (values < bound))), name + " ranks")
         for direction in ("forward", "reverse"):
             indptr = sections[direction + "_indptr"]
-            require(int(indptr[0]) == 0 and int(indptr[-1]) == t
-                    and bool(np.all(indptr[1:] >= indptr[:-1])),
-                    direction + " CSR bounds")
+            require(
+                int(indptr[0]) == 0
+                and int(indptr[-1]) == t
+                and bool(np.all(indptr[1:] >= indptr[:-1])),
+                direction + " CSR bounds",
+            )
         seen_traversals = np.zeros(e, dtype=np.uint8)
         seen_reverse = np.zeros(t, dtype=np.bool_)
         highway_types = _compact_highway_road_types()
         for source in range(n):
             check(source)
-            for pos in range(int(sections["forward_indptr"][source]),
-                             int(sections["forward_indptr"][source + 1])):
+            for pos in range(
+                int(sections["forward_indptr"][source]),
+                int(sections["forward_indptr"][source + 1]),
+            ):
                 check(pos)
                 rank = int(sections["trav_edge_rank"][pos])
                 reverse = bool(sections["trav_reverse"][pos])
@@ -3333,32 +3371,52 @@ class CompactRoadGraph(RoadGraph):
                 bit = 2 if reverse else 1
                 require(not int(seen_traversals[rank]) & bit, "duplicate traversal")
                 seen_traversals[rank] |= bit
-                require(source == (end if reverse else start)
-                        and int(sections["forward_indices"][pos]) == (start if reverse else end)
-                        and not (reverse and sections["edge_one_way"][rank]),
-                        "traversal endpoints")
+                require(
+                    source == (end if reverse else start)
+                    and int(sections["forward_indices"][pos])
+                    == (start if reverse else end)
+                    and not (reverse and sections["edge_one_way"][rank]),
+                    "traversal endpoints",
+                )
                 road_type = road_types[int(sections["edge_road_type_codes"][rank])]
-                require(bool(sections["trav_highway_mask"][pos]) == (road_type in highway_types)
-                        and bool(sections["trav_scenic_byway_mask"][pos])
-                        == (road_type == _COMPACT_SCENIC_BYWAY_ROAD_TYPE), "road masks")
+                require(
+                    bool(sections["trav_highway_mask"][pos])
+                    == (road_type in highway_types)
+                    and bool(sections["trav_scenic_byway_mask"][pos])
+                    == (road_type == _COMPACT_SCENIC_BYWAY_ROAD_TYPE),
+                    "road masks",
+                )
                 distance = float(sections["edge_distance_km"][rank])
                 duration = distance / float(sections["edge_speed_limit_kmh"][rank]) * 60
-                require(float(sections["trav_distance_km"][pos]) == distance
-                        and float(sections["trav_travel_time_minutes"][pos]) == duration
-                        and float(sections["trav_scenic_score"][pos])
-                        == float(sections["edge_scenic_score"][rank]), "traversal weights")
-            for pos in range(int(sections["reverse_indptr"][source]),
-                             int(sections["reverse_indptr"][source + 1])):
+                require(
+                    float(sections["trav_distance_km"][pos]) == distance
+                    and float(sections["trav_travel_time_minutes"][pos]) == duration
+                    and float(sections["trav_scenic_score"][pos])
+                    == float(sections["edge_scenic_score"][rank]),
+                    "traversal weights",
+                )
+            for pos in range(
+                int(sections["reverse_indptr"][source]),
+                int(sections["reverse_indptr"][source + 1]),
+            ):
                 check(pos)
                 forward_pos = int(sections["reverse_positions"][pos])
                 origin = int(sections["reverse_indices"][pos])
-                require(not bool(seen_reverse[forward_pos]), "duplicate reverse position")
+                require(
+                    not bool(seen_reverse[forward_pos]), "duplicate reverse position"
+                )
                 seen_reverse[forward_pos] = True
-                require(int(sections["forward_indices"][forward_pos]) == source
-                        and int(sections["forward_indptr"][origin]) <= forward_pos
-                        < int(sections["forward_indptr"][origin + 1]), "reverse CSR linkage")
-        require(bool(np.all(seen_traversals == np.where(sections["edge_one_way"], 1, 3))),
-                "missing traversal")
+                require(
+                    int(sections["forward_indices"][forward_pos]) == source
+                    and int(sections["forward_indptr"][origin])
+                    <= forward_pos
+                    < int(sections["forward_indptr"][origin + 1]),
+                    "reverse CSR linkage",
+                )
+        require(
+            bool(np.all(seen_traversals == np.where(sections["edge_one_way"], 1, 3))),
+            "missing traversal",
+        )
         check()
 
     def _section(self, name: str) -> np.ndarray | memoryview:
@@ -3388,7 +3446,7 @@ class CompactRoadGraph(RoadGraph):
             rank,
         )
 
-    def _road_name_at_rank(self, rank: int) -> Optional[str]:
+    def _road_name_at_rank(self, rank: int) -> str | None:
         start = int(self._sections["edge_road_name_offsets"][rank])
         stop = int(self._sections["edge_road_name_offsets"][rank + 1])
         if start == stop:
@@ -3405,16 +3463,14 @@ class CompactRoadGraph(RoadGraph):
             code,
         )
 
-    def _rank_for_id(self, key: str, kind: str) -> Optional[int]:
+    def _rank_for_id(self, key: str, kind: str) -> int | None:
         table_keys = self._sections[f"{kind}_hash_keys"]
         table_values = self._sections[f"{kind}_hash_values"]
         key_bytes = key.encode("utf-8")
         hash_value = _compact_id_hash(key_bytes)
         mask = len(table_keys) - 1
         slot = (hash_value - 1) & mask
-        resolver = (
-            self._node_id_at_rank if kind == "node" else self._edge_id_at_rank
-        )
+        resolver = self._node_id_at_rank if kind == "node" else self._edge_id_at_rank
         while True:
             stored = int(table_keys[slot])
             if stored == 0:
@@ -3457,14 +3513,14 @@ class CompactRoadGraph(RoadGraph):
             one_way=bool(self._sections["edge_one_way"][rank]),
         )
 
-    def _traversal_ref(self, position: int) -> Tuple[str, bool]:
+    def _traversal_ref(self, position: int) -> tuple[str, bool]:
         rank = int(self._sections["trav_edge_rank"][position])
         return (
             self._edge_id_at_rank(rank),
             bool(self._sections["trav_reverse"][position]),
         )
 
-    def _edge_projection_stamp(self) -> Tuple[int, int, int]:
+    def _edge_projection_stamp(self) -> tuple[int, int, int]:
         # Compact graphs are structurally immutable and score sidecars never
         # alter geometry, so the projection index stays valid for the graph
         # lifetime.  The CSR heuristic stamp still changes with score
@@ -3481,10 +3537,13 @@ class CompactRoadGraph(RoadGraph):
 
     def _bulk_load(self, nodes: Any, edges: Any, **kwargs: Any) -> Any:
         raise RuntimeError("compact road graphs are immutable")
+
     def close(self) -> None:
         """Close backing mmap, file handles, and sidecar projection index."""
         super().close()
-        if getattr(self, "_sections", None) is not None and hasattr(self._sections, "clear"):
+        if getattr(self, "_sections", None) is not None and hasattr(
+            self._sections, "clear"
+        ):
             self._sections.clear()
         self._sections = {}
         self._csr_arrays_cache = None
@@ -3513,7 +3572,6 @@ class CompactRoadGraph(RoadGraph):
                 pass
             self._bin_file = None
 
-
     # -- compact planner arrays ----------------------------------------------
 
     def _edge_highway_mask(self) -> np.ndarray:
@@ -3537,9 +3595,11 @@ class CompactRoadGraph(RoadGraph):
         self._edge_highway_mask_cache = mask
         return mask
 
-    def endpoint_geodesic_bound_speed(self, avoid_highways: bool) -> Optional[float]:
+    def endpoint_geodesic_bound_speed(self, avoid_highways: bool) -> float | None:
         """Vectorized equivalent of the planner's graph-wide speed bound."""
-        if hasattr(self, "_geodesic_bound_speed") and isinstance(self._geodesic_bound_speed, dict):
+        if hasattr(self, "_geodesic_bound_speed") and isinstance(
+            self._geodesic_bound_speed, dict
+        ):
             key = "avoid_highways" if avoid_highways else "all"
             if key in self._geodesic_bound_speed:
                 val = self._geodesic_bound_speed[key]
@@ -3557,13 +3617,17 @@ class CompactRoadGraph(RoadGraph):
         dlat = np.radians(end_lat - start_lat)
         dlon = np.radians(end_lon - start_lon)
         a = np.sin(dlat / 2.0) ** 2
-        a += np.cos(np.radians(start_lat)) * np.cos(np.radians(end_lat)) * np.sin(
-            dlon / 2.0
-        ) ** 2
+        a += (
+            np.cos(np.radians(start_lat))
+            * np.cos(np.radians(end_lat))
+            * np.sin(dlon / 2.0) ** 2
+        )
         np.clip(a, 0.0, 1.0, out=a)
         endpoint_km = 2.0 * 6371.0 * np.arcsin(np.sqrt(a))
         eligible = (
-            ~self._edge_highway_mask() if avoid_highways else np.ones(len(distances), dtype=np.bool_)
+            ~self._edge_highway_mask()
+            if avoid_highways
+            else np.ones(len(distances), dtype=np.bool_)
         )
         valid_edges = eligible & (
             np.isfinite(distances)
@@ -3588,7 +3652,10 @@ class CompactRoadGraph(RoadGraph):
         trav_edge_rank = self._sections["trav_edge_rank"]
         sidecar = self._active_score_sidecar
         if sidecar is not None:
-            scenic_score = lambda: np.take(sidecar.values, trav_edge_rank)
+
+            def scenic_score() -> np.ndarray:
+                return np.take(sidecar.values, trav_edge_rank)
+
         else:
             scenic_score = self._sections["trav_scenic_score"]
         arrays = _CompactCSRArrays(
@@ -3675,9 +3742,7 @@ class CompactRoadGraph(RoadGraph):
             self._edge_projection_index_invalid_reason = "corrupt"
         except ValueError as exc:
             self._edge_projection_index_status = "corrupt"
-            self._edge_projection_index_invalid_reason = (
-                f"attachment_error: {exc}"
-            )
+            self._edge_projection_index_invalid_reason = f"attachment_error: {exc}"
         except OSError as exc:
             self._edge_projection_index_status = "corrupt"
             self._edge_projection_index_invalid_reason = f"os_error: {exc}"
@@ -3839,7 +3904,7 @@ class CompactRoadGraph(RoadGraph):
         *,
         check_cancelled: Callable[[], None] | None = None,
         verify: bool = True,
-    ) -> "CompactRoadGraph":
+    ) -> CompactRoadGraph:
         """Load and structurally validate a compact manifest + binary payload."""
         if check_cancelled is not None:
             check_cancelled()
@@ -3855,7 +3920,10 @@ class CompactRoadGraph(RoadGraph):
                 f"Unsupported compact graph format: {manifest.get('format')!r}"
             )
         schema_version = manifest.get("schema_version")
-        if isinstance(schema_version, bool) or schema_version != _COMPACT_SCHEMA_VERSION:
+        if (
+            isinstance(schema_version, bool)
+            or schema_version != _COMPACT_SCHEMA_VERSION
+        ):
             raise ValueError(
                 f"Unsupported compact graph schema version: {schema_version!r}"
             )
@@ -3869,8 +3937,11 @@ class CompactRoadGraph(RoadGraph):
         edge_count = int(graph_counts.get("edge_count", -1))
         traversal_count = int(graph_counts.get("traversal_count", -1))
         if (
-            node_count < 0 or edge_count < 0 or traversal_count < 0
-            or node_count >= 2**31 or edge_count >= 2**31
+            node_count < 0
+            or edge_count < 0
+            or traversal_count < 0
+            or node_count >= 2**31
+            or edge_count >= 2**31
         ):
             raise ValueError("Compact manifest has invalid graph counts")
         source = manifest.get("source")
@@ -3886,10 +3957,7 @@ class CompactRoadGraph(RoadGraph):
                 f"{_COMPACT_BOOTSTRAP_HINT}"
             )
         source_schema = source.get("schema_version")
-        if (
-            isinstance(source_schema, bool)
-            or source_schema != _SQLITE_SCHEMA_VERSION
-        ):
+        if isinstance(source_schema, bool) or source_schema != _SQLITE_SCHEMA_VERSION:
             raise ValueError(
                 f"Unsupported compact source schema version: {source_schema!r}"
             )
@@ -3931,9 +3999,7 @@ class CompactRoadGraph(RoadGraph):
         expected_sections = dict(manifest.get("sections") or {})
         missing = _COMPACT_SECTION_NAMES.difference(expected_sections)
         if missing:
-            raise ValueError(
-                f"Compact manifest is missing sections: {sorted(missing)}"
-            )
+            raise ValueError(f"Compact manifest is missing sections: {sorted(missing)}")
         for name, descriptor in expected_sections.items():
             if name not in _COMPACT_SECTION_NAMES:
                 raise ValueError(f"Compact manifest has unknown section: {name}")
@@ -3942,8 +4008,10 @@ class CompactRoadGraph(RoadGraph):
             dtype = descriptor.get("dtype")
             if dtype != dict(_COMPACT_SECTION_SPECS)[name]:
                 raise ValueError(f"Compact section {name} has incorrect dtype")
-            if any(type(descriptor.get(field)) is not int
-                   for field in ("offset", "length", "count")):
+            if any(
+                type(descriptor.get(field)) is not int
+                for field in ("offset", "length", "count")
+            ):
                 raise ValueError(f"Compact section {name} has invalid bounds")
             offset = int(descriptor.get("offset", -1))
             length = int(descriptor.get("length", -1))
@@ -3964,9 +4032,7 @@ class CompactRoadGraph(RoadGraph):
             descriptor = expected_sections[name]
             offset = int(descriptor["offset"])
             if offset != previous_end:
-                raise ValueError(
-                    f"Compact section {name} offset is not contiguous"
-                )
+                raise ValueError(f"Compact section {name} offset is not contiguous")
             previous_end = offset + int(descriptor["length"])
         if previous_end != int(manifest.get("bin_size_bytes", -1)):
             raise ValueError("Compact section payload has trailing bytes")
@@ -3997,7 +4063,7 @@ class CompactRoadGraph(RoadGraph):
 
         graph: CompactRoadGraph | None = None
         try:
-            sections: Dict[str, np.ndarray | memoryview] = {}
+            sections: dict[str, np.ndarray | memoryview] = {}
             for name, dtype in _COMPACT_SECTION_SPECS:
                 descriptor = expected_sections[name]
                 offset = int(descriptor["offset"])
@@ -4123,9 +4189,7 @@ def _validate_compact_score_manifest(
     if int(manifest.get("zoom", -1)) != int(zoom):
         raise ValueError("Score sidecar zoom mismatch")
     expected_fallback = manifest.get("fallback")
-    if (
-        expected_fallback is None and fallback is not None
-    ) or (
+    if (expected_fallback is None and fallback is not None) or (
         expected_fallback is not None
         and (fallback is None or float(expected_fallback) != float(fallback))
     ):
@@ -4209,9 +4273,7 @@ def _ensure_compact_score_sidecar(
     n = 1 << int(zoom)
     tile_x = ((mid_lon + 180.0) / 360.0 * n).astype(np.int64)
     tile_y = (
-        (1.0 - np.arcsinh(np.tan(np.radians(clamped_lat))) / np.pi)
-        / 2.0
-        * n
+        (1.0 - np.arcsinh(np.tan(np.radians(clamped_lat))) / np.pi) / 2.0 * n
     ).astype(np.int64)
     tile_x = np.clip(tile_x, 0, n - 1)
     tile_y = np.clip(tile_y, 0, n - 1)
@@ -4266,8 +4328,6 @@ def _ensure_compact_score_sidecar(
         json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8"),
     )
     return manifest
-
-
 
 
 _ROAD_TYPE_SPEED_KMH = {
@@ -4357,9 +4417,7 @@ def _validate_speed_limit_kmh(raw: Any) -> float:
     raise ValueError(f"Invalid speed limit: {raw!r}")
 
 
-def _persisted_speed_limit_kmh(
-    raw: Any, road_type: str, *, legacy_text: bool
-) -> float:
+def _persisted_speed_limit_kmh(raw: Any, road_type: str, *, legacy_text: bool) -> float:
     """Resolve a stored edge speed, defaulting only when it was omitted.
 
     ``legacy_text`` admits historical non-numeric strings (``"35 mph"``) via

@@ -4,6 +4,9 @@ The Git index defines file membership; current working-tree contents define line
 counts. Untracked outputs do not affect the objective. Tests remain a separate
 reported metric, not maintenance lines. Native and shell sources count alongside
 Python, app, configuration and documentation text in the existing roots.
+
+Usage:
+    uv run python scripts/reports/autoresearch_cleanup_metric.py
 """
 
 from __future__ import annotations
@@ -11,7 +14,6 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[2]
 RUFF_TARGETS = ("src", "scripts", "tests", "notebooks")
@@ -63,7 +65,8 @@ EXCLUDED_PARTS = {"__marimo__", "__pycache__"}
 
 def _ruff_violation_count(tracked: list[Path]) -> int:
     targets = [
-        path.relative_to(ROOT).as_posix() for path in tracked
+        path.relative_to(ROOT).as_posix()
+        for path in tracked
         if path.suffix in {".py", ".pyi", ".ipynb"}
         and any(path.relative_to(ROOT).is_relative_to(root) for root in RUFF_TARGETS)
     ]
@@ -94,11 +97,13 @@ def _tracked_files() -> list[Path]:
     )
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or "git tracked-file inventory failed")
-    return sorted({
-        ROOT / name
-        for name in result.stdout.split("\0")
-        if name and (ROOT / name).is_file()
-    })
+    return sorted(
+        {
+            ROOT / name
+            for name in result.stdout.split("\0")
+            if name and (ROOT / name).is_file()
+        }
+    )
 
 
 def _text_files(tracked: list[Path]) -> list[Path]:
@@ -111,7 +116,9 @@ def _text_files(tracked: list[Path]) -> list[Path]:
             path.suffix in TEXT_SUFFIXES
             and (
                 any(relative.is_relative_to(root) for root in MAINTENANCE_ROOTS)
-                or (len(relative.parts) == 1 and path.suffix in {".sh", ".bash", ".zsh"})
+                or (
+                    len(relative.parts) == 1 and path.suffix in {".sh", ".bash", ".zsh"}
+                )
             )
         ):
             files.append(path)
@@ -127,7 +134,8 @@ def main() -> None:
     files = _text_files(tracked)
     maintenance_lines = _line_count(files)
     test_files = [
-        path for path in tracked
+        path
+        for path in tracked
         if path.parent == ROOT / "tests" and path.name.startswith("test_")
     ]
     test_lines = _line_count(test_files)

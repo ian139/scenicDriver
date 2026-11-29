@@ -1,23 +1,25 @@
-"""State-backed Vast.ai training lifecycle command for Scenic regression runs."""
+"""State-backed Vast.ai training lifecycle command for Scenic regression runs.
+
+Usage:
+    uv run python scripts/remote/vast_train.py {run,status,cleanup,validate} --help
+"""
 
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 import hashlib
 import json
 import math
 import os
-from pathlib import Path, PurePosixPath
 import shlex
 import sys
 import time
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
+if str(PROJECT_ROOT) not in sys.path:  # repo root hosts the `scripts` package
+    sys.path.insert(0, str(PROJECT_ROOT))
 from scripts.remote.cmux_vast_host import (  # noqa: E402
     ARTIFACTS_DIR,
     SshTarget,
@@ -27,20 +29,20 @@ from scripts.remote.cmux_vast_host import (  # noqa: E402
     create_instance,
     instance_is_running,
     load_state,
+    reboot_instance,
     rel_state_path,
     require_commands,
-    reboot_instance,
     run_command,
     select_offer_id_at,
     show_instance,
     ssh,
     state_path,
+    update_status,
     utc_now,
     validate_task_name,
     wait_for_instance_endpoint,
     wait_for_ssh,
     write_state,
-    update_status,
 )
 
 # High-performance Vast filter: >250 DLPerf, >200 TFLOPS, >100 DLPerf/$/hr,
@@ -66,7 +68,9 @@ DEFAULT_REMOTE_MODELS_ROOT = "/workspace/models"
 REMOTE_BENCHMARK_SPLIT_CSV = "/workspace/data/benchmark/benchmark_split.csv"
 REMOTE_LABELS_CSV = "/workspace/data/processed/regression/training_labels.csv"
 REMOTE_CLASSIFIER_CHECKPOINT = "/workspace/models/export_classifier.pt"
-DEFAULT_VALIDATION_CHECKPOINT_KEY = "models/scenic_regression_baseline_masswhites_z14_mixed5000_v6_vast_weighted_h4.pt"
+DEFAULT_VALIDATION_CHECKPOINT_KEY = (
+    "models/scenic_regression_baseline_masswhites_z14_mixed5000_v6_vast_weighted_h4.pt"
+)
 
 REUSABLE_STATUSES = {"destroyed", "failed_destroyed"}
 
@@ -124,8 +128,11 @@ def _remote_lifecycle_dir(run_id: str) -> str:
 def _remote_train_output(run_id: str) -> str:
     return f"{_remote_output_root(run_id)}/scenic_regression_baseline.pt"
 
+
 def _remote_prefix_download_path(key: str, prefix: str, remote_root: str) -> str:
-    relative = key[len(prefix) :].lstrip("/") if key.startswith(prefix) else Path(key).name
+    relative = (
+        key[len(prefix) :].lstrip("/") if key.startswith(prefix) else Path(key).name
+    )
     return str(PurePosixPath(remote_root) / relative)
 
 
@@ -157,7 +164,11 @@ def runtime_identity(image: str) -> dict:
         root = PROJECT_ROOT / name
         paths = sorted(root.rglob("*")) if root.is_dir() else [root]
         for path in paths:
-            if not path.is_file() or "__pycache__" in path.parts or path.suffix in {".pyc", ".so"}:
+            if (
+                not path.is_file()
+                or "__pycache__" in path.parts
+                or path.suffix in {".pyc", ".so"}
+            ):
                 continue
             relative = path.relative_to(PROJECT_ROOT).as_posix().encode()
             content = path.read_bytes()
@@ -178,7 +189,9 @@ def build_remote_training_script(config: VastTrainConfig) -> str:
     remote_output_root = _remote_output_root(config.run_id)
     remote_lifecycle_dir = _remote_lifecycle_dir(config.run_id)
     train_output = _remote_train_output(config.run_id)
-    validation_dataset = _remote_prefix_download_path(config.train_dataset_key, config.s3_data_prefix, DEFAULT_REMOTE_DATA_ROOT)
+    validation_dataset = _remote_prefix_download_path(
+        config.train_dataset_key, config.s3_data_prefix, DEFAULT_REMOTE_DATA_ROOT
+    )
     validation_checkpoint = _remote_prefix_download_path(
         config.validation_checkpoint_key,
         config.s3_models_prefix,
@@ -518,10 +531,14 @@ PY"""
     result = ssh(target, remote_command, check=False)
     if result.returncode != 0:
         return "unreachable"
-    return result.stdout.strip().splitlines()[-1] if result.stdout.strip() else "unknown"
+    return (
+        result.stdout.strip().splitlines()[-1] if result.stdout.strip() else "unknown"
+    )
 
 
-def poll_remote_training(target: SshTarget, state: dict, *, poll_seconds: int, timeout_seconds: int) -> str:
+def poll_remote_training(
+    target: SshTarget, state: dict, *, poll_seconds: int, timeout_seconds: int
+) -> str:
     deadline = time.monotonic() + timeout_seconds
     last_status = "unknown"
     while time.monotonic() < deadline:
@@ -529,7 +546,9 @@ def poll_remote_training(target: SshTarget, state: dict, *, poll_seconds: int, t
         if last_status in {"done", "failed"}:
             return last_status
         time.sleep(max(1, poll_seconds))
-    raise RuntimeError(f"Timed out waiting for remote training status; last status: {last_status}")
+    raise RuntimeError(
+        f"Timed out waiting for remote training status; last status: {last_status}"
+    )
 
 
 def copy_training_artifacts(state: dict, *, required: bool) -> None:
@@ -545,11 +564,18 @@ def copy_training_artifacts(state: dict, *, required: bool) -> None:
     run_id = str(state["run_id"])
     local_dir = ARTIFACTS_DIR / task_name / "scenic_artifacts" / "vast" / run_id
     remote_path = str(state["remote_output_root"]).rstrip("/") + "/"
-    if not copy_remote_path(target, remote_path, local_dir, required=required) and required:
-        raise RuntimeError(f"required training artifacts were not recovered from {remote_path}")
+    if (
+        not copy_remote_path(target, remote_path, local_dir, required=required)
+        and required
+    ):
+        raise RuntimeError(
+            f"required training artifacts were not recovered from {remote_path}"
+        )
     identity_path = local_dir / "runtime_identity.json"
     if identity_path.is_file():
-        state["runtime_identity"] = json.loads(identity_path.read_text(encoding="utf-8"))
+        state["runtime_identity"] = json.loads(
+            identity_path.read_text(encoding="utf-8")
+        )
         write_state(state)
 
 
@@ -557,7 +583,9 @@ def destroy_recorded_instance(state: dict) -> bool:
     instance_id = state.get("instance_id")
     if instance_id is None:
         return False
-    result = run_command(["vastai", "destroy", "instance", str(instance_id), "--yes"], check=False)
+    result = run_command(
+        ["vastai", "destroy", "instance", str(instance_id), "--yes"], check=False
+    )
     return result.returncode == 0
 
 
@@ -606,14 +634,21 @@ def _check_run_preconditions(config: VastTrainConfig) -> None:
         with path.open(encoding="utf-8") as handle:
             existing = json.load(handle)
         if existing.get("status") not in REUSABLE_STATUSES:
-            raise SystemExit(f"State exists: {rel_state_path(config.task_name)}; run cleanup or choose a new task name")
+            raise SystemExit(
+                f"State exists: {rel_state_path(config.task_name)}; run cleanup or choose a new task name"
+            )
     require_commands(["vastai", "ssh", "scp"])
     _readable_file(config.identity_file, "identity file")
     _readable_file(config.ssh_public_key, "ssh public key")
     _readable_file(config.local_secrets_env_file, "local secrets env file")
     image_name = config.image.rsplit("/", 1)[-1]
-    if not config.image.strip() or ("@" not in image_name and (":" not in image_name or image_name.endswith(":latest"))):
-        raise SystemExit("--image must specify a version tag or digest, not implicit or explicit latest")
+    if not config.image.strip() or (
+        "@" not in image_name
+        and (":" not in image_name or image_name.endswith(":latest"))
+    ):
+        raise SystemExit(
+            "--image must specify a version tag or digest, not implicit or explicit latest"
+        )
     if config.timeout_seconds < 1:
         raise SystemExit("--timeout-seconds must be positive")
     if not config.s3_bucket.strip():
@@ -651,14 +686,22 @@ def _close_failed_run(config: VastTrainConfig, state: dict, error: str) -> None:
         update_status(state, "destroying")
         if destroy_recorded_instance(state):
             update_status(state, "failed_destroyed")
-            print(f"Training failed ({error}); Vast instance destroyed: {config.task_name}", file=sys.stderr)
+            print(
+                f"Training failed ({error}); Vast instance destroyed: {config.task_name}",
+                file=sys.stderr,
+            )
             return
     update_status(state, "failed_kept")
-    print(f"Training failed ({error}); instance kept for {config.task_name}", file=sys.stderr)
+    print(
+        f"Training failed ({error}); instance kept for {config.task_name}",
+        file=sys.stderr,
+    )
     print(f"Cleanup: {_cleanup_command(config.task_name)}", file=sys.stderr)
 
 
-def _handle_training_result(config: VastTrainConfig, state: dict, remote_status: str) -> int:
+def _handle_training_result(
+    config: VastTrainConfig, state: dict, remote_status: str
+) -> int:
     update_status(state, "copying_artifacts", remote_training_status=remote_status)
     if remote_status != "done":
         _close_failed_run(config, state, f"remote training {remote_status}")
@@ -667,8 +710,15 @@ def _handle_training_result(config: VastTrainConfig, state: dict, remote_status:
         copy_training_artifacts(state, required=True)
     except Exception as exc:  # noqa: BLE001 - any recovery failure must retain the sole copy of outputs.
         # Never destroy the only host holding unrecovered outputs.
-        update_status(state, "failed_kept", error=f"required training artifact recovery failed: {exc}")
-        print(f"Training completed but artifact recovery failed; instance kept for {config.task_name}: {exc}", file=sys.stderr)
+        update_status(
+            state,
+            "failed_kept",
+            error=f"required training artifact recovery failed: {exc}",
+        )
+        print(
+            f"Training completed but artifact recovery failed; instance kept for {config.task_name}: {exc}",
+            file=sys.stderr,
+        )
         print(f"Cleanup: {_cleanup_command(config.task_name)}", file=sys.stderr)
         return 1
     if not config.destroy:
@@ -681,8 +731,13 @@ def _handle_training_result(config: VastTrainConfig, state: dict, remote_status:
         update_status(state, "destroyed")
         print(f"Training completed and Vast instance destroyed: {config.task_name}")
         return 0
-    update_status(state, "failed_kept", error="destroy failed after successful training")
-    print(f"Training completed but destroy failed; cleanup required for {config.task_name}", file=sys.stderr)
+    update_status(
+        state, "failed_kept", error="destroy failed after successful training"
+    )
+    print(
+        f"Training completed but destroy failed; cleanup required for {config.task_name}",
+        file=sys.stderr,
+    )
     return 1
 
 
@@ -705,21 +760,33 @@ def _mark_launch_outcome_unknown(state: dict, error: str) -> None:
     )
 
 
-def _abandon_unlaunched_allocation(state: dict | None, instance_id: int | None, error: str, *, retain: bool) -> None:
+def _abandon_unlaunched_allocation(
+    state: dict | None, instance_id: int | None, error: str, *, retain: bool
+) -> None:
     """Close an allocation confirmed to have never launched training; only a recorded instance may be retained."""
     if state is not None:
         state["error"] = error
         write_state(state)
         if retain:
             update_status(state, "failed_kept")
-            print(f"Provisioning failed ({error}); instance kept for {state['task_name']}", file=sys.stderr)
-            print(f"Cleanup: {_cleanup_command(str(state['task_name']))}", file=sys.stderr)
+            print(
+                f"Provisioning failed ({error}); instance kept for {state['task_name']}",
+                file=sys.stderr,
+            )
+            print(
+                f"Cleanup: {_cleanup_command(str(state['task_name']))}", file=sys.stderr
+            )
             return
-        update_status(state, "failed_destroyed" if destroy_recorded_instance(state) else "failed_kept")
+        update_status(
+            state,
+            "failed_destroyed" if destroy_recorded_instance(state) else "failed_kept",
+        )
         return
     if instance_id is None:
         return
-    result = run_command(["vastai", "destroy", "instance", str(instance_id), "--yes"], check=False)
+    result = run_command(
+        ["vastai", "destroy", "instance", str(instance_id), "--yes"], check=False
+    )
     if result.returncode != 0:
         print(
             f"Warning: failed to destroy unrecorded Vast instance {instance_id}; run: vastai destroy instance {instance_id} --yes",
@@ -727,11 +794,17 @@ def _abandon_unlaunched_allocation(state: dict | None, instance_id: int | None, 
         )
 
 
-def _provision_and_launch(config: VastTrainConfig, attempt: int) -> tuple[dict, SshTarget]:
+def _provision_and_launch(
+    config: VastTrainConfig, attempt: int
+) -> tuple[dict, SshTarget]:
     state: dict | None = None
     instance_id: int | None = None
     try:
-        offer_id = int(config.offer_id) if config.offer_id is not None else select_offer_id_at(config.offer_query, attempt)
+        offer_id = (
+            int(config.offer_id)
+            if config.offer_id is not None
+            else select_offer_id_at(config.offer_query, attempt)
+        )
         instance_id = create_instance(offer_id, config.image, config.disk_gb)
         state = initial_state(config, offer_id, instance_id)
         state["allocation_attempt"] = attempt + 1
@@ -745,7 +818,9 @@ def _provision_and_launch(config: VastTrainConfig, attempt: int) -> tuple[dict, 
         host, port = wait_for_instance_endpoint(instance_id, config.timeout_seconds)
         state.update({"ssh_host": host, "ssh_port": port})
         write_state(state)
-        target = SshTarget(host=host, port=port, user="root", identity_file=config.identity_file)
+        target = SshTarget(
+            host=host, port=port, user="root", identity_file=config.identity_file
+        )
         wait_for_ssh(target, config.timeout_seconds)
         update_status(state, "provisioning")
         copy_secrets(target, config.local_secrets_env_file, config.remote_env_file)
@@ -807,7 +882,10 @@ def handle_run(args: argparse.Namespace) -> int:
             if attempt >= config.allocation_attempts:
                 print(str(exc), file=sys.stderr)
                 return 1
-            print(f"Vast allocation attempt {attempt} failed; retrying: {exc}", file=sys.stderr)
+            print(
+                f"Vast allocation attempt {attempt} failed; retrying: {exc}",
+                file=sys.stderr,
+            )
 
     try:
         update_status(state, "training_running")
@@ -852,7 +930,10 @@ def handle_cleanup(args: argparse.Namespace) -> int:
         try:
             copy_training_artifacts(state, required=True)
         except RuntimeError as exc:
-            print(f"Artifact recovery failed for {args.task_name}; not destroying: {exc}", file=sys.stderr)
+            print(
+                f"Artifact recovery failed for {args.task_name}; not destroying: {exc}",
+                file=sys.stderr,
+            )
             return 1
     if not (args.destroy and args.yes):
         print(f"Destroy command: vastai destroy instance {state['instance_id']} --yes")
@@ -868,9 +949,13 @@ def handle_cleanup(args: argparse.Namespace) -> int:
         error = "destroy failed during cleanup" if not destroyed else ""
     if error:
         update_status(state, "failed_kept", error=error)
-        print(f"Destroy failed for Vast training task: {args.task_name}", file=sys.stderr)
+        print(
+            f"Destroy failed for Vast training task: {args.task_name}", file=sys.stderr
+        )
         return 1
-    final_status = "failed_destroyed" if previous_status.startswith("failed") else "destroyed"
+    final_status = (
+        "failed_destroyed" if previous_status.startswith("failed") else "destroyed"
+    )
     update_status(state, final_status)
     print(f"Vast training instance destroyed: {args.task_name}")
     return 0
@@ -880,7 +965,11 @@ def handle_validate(args: argparse.Namespace) -> int:
     import numpy as np
     import torch
 
-    from scenicdriver.scenic_scorer.regression import ScenicRegressionModel, ScenicScoreDataset
+    from scenicdriver.scenic_scorer.regression import (
+        ScenicRegressionModel,
+        ScenicScoreDataset,
+    )
+
     if args.device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA validation requested but CUDA is unavailable")
     checkpoint = Path(args.checkpoint)
@@ -900,7 +989,12 @@ def handle_validate(args: argparse.Namespace) -> int:
         raise ValueError(f"corrupt or unreadable checkpoint: {checkpoint}") from exc
     if not isinstance(checkpoint_payload, dict):
         raise ValueError(f"checkpoint must contain a mapping: {checkpoint}")
-    required_checkpoint_keys = {"model_state_dict", "vit_dim", "terrain_dim", "num_classes"}
+    required_checkpoint_keys = {
+        "model_state_dict",
+        "vit_dim",
+        "terrain_dim",
+        "num_classes",
+    }
     missing_keys = sorted(required_checkpoint_keys - set(checkpoint_payload))
     if missing_keys:
         raise ValueError(f"checkpoint missing required keys: {missing_keys}")
@@ -908,11 +1002,19 @@ def handle_validate(args: argparse.Namespace) -> int:
     dimensions: dict[str, int] = {}
     for name in ("vit_dim", "terrain_dim", "num_classes"):
         value = checkpoint_payload[name]
-        if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 1:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, np.integer))
+            or value < 1
+        ):
             raise ValueError(f"checkpoint {name} must be a positive integer")
         dimensions[name] = int(value)
     hidden_value = checkpoint_payload.get("hidden_dim", 256)
-    if isinstance(hidden_value, bool) or not isinstance(hidden_value, (int, np.integer)) or hidden_value < 2:
+    if (
+        isinstance(hidden_value, bool)
+        or not isinstance(hidden_value, (int, np.integer))
+        or hidden_value < 2
+    ):
         raise ValueError("checkpoint hidden_dim must be an integer >= 2")
     dimensions["hidden_dim"] = int(hidden_value)
 
@@ -920,7 +1022,9 @@ def handle_validate(args: argparse.Namespace) -> int:
         model = ScenicRegressionModel(**dimensions).to(args.device)
         model.load_state_dict(checkpoint_payload["model_state_dict"], strict=True)
     except (RuntimeError, TypeError, ValueError, KeyError) as exc:
-        raise ValueError("checkpoint model state is incompatible with ScenicRegressionModel") from exc
+        raise ValueError(
+            "checkpoint model state is incompatible with ScenicRegressionModel"
+        ) from exc
     model.eval()
 
     try:
@@ -939,8 +1043,7 @@ def handle_validate(args: argparse.Namespace) -> int:
             raise ValueError(f"dataset contains non-finite values: {dataset_path}")
     vit_embedding, terrain_features, class_logits, _, _ = feature_dataset[0]
     if any(
-        values.ndim != 1
-        for values in (vit_embedding, terrain_features, class_logits)
+        values.ndim != 1 for values in (vit_embedding, terrain_features, class_logits)
     ):
         raise ValueError(f"dataset feature arrays must be rank-2: {dataset_path}")
     actual_dimensions = {
@@ -981,16 +1084,23 @@ def handle_validate(args: argparse.Namespace) -> int:
     if args.output:
         output = Path(args.output)
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        output.write_text(
+            json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     print(json.dumps(payload, sort_keys=True))
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Run and clean up S3-backed Scenic training on a temporary Vast.ai GPU instance")
+    parser = argparse.ArgumentParser(
+        description="Run and clean up S3-backed Scenic training on a temporary Vast.ai GPU instance"
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    run = subparsers.add_parser("run", help="Start a Vast instance, train, copy artifacts, and destroy by default")
+    run = subparsers.add_parser(
+        "run",
+        help="Start a Vast instance, train, copy artifacts, and destroy by default",
+    )
     run.add_argument("task_name")
     run.add_argument("--train-dataset-key", required=True)
     run.add_argument(
@@ -998,19 +1108,35 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="Exact S3 key of the benchmark split CSV whose val/test identities are excluded from training",
     )
-    run.add_argument("--labels-key", required=True, help="Exact S3 key of the labels CSV used for feature export")
-    run.add_argument("--classifier-checkpoint-key", required=True, help="Exact S3 key of the classifier used for feature export")
     run.add_argument(
-        "--use-resisc45-stats", action=argparse.BooleanOptionalAction, default=True,
+        "--labels-key",
+        required=True,
+        help="Exact S3 key of the labels CSV used for feature export",
+    )
+    run.add_argument(
+        "--classifier-checkpoint-key",
+        required=True,
+        help="Exact S3 key of the classifier used for feature export",
+    )
+    run.add_argument(
+        "--use-resisc45-stats",
+        action=argparse.BooleanOptionalAction,
+        default=True,
         help="Assert classifier checkpoint normalization (false asserts ImageNet); never override its contract",
     )
     run.add_argument("--s3-bucket")
     run.add_argument("--s3-data-prefix", default=DEFAULT_S3_DATA_PREFIX)
     run.add_argument("--s3-models-prefix", default=DEFAULT_S3_MODELS_PREFIX)
-    run.add_argument("--validation-checkpoint-key", default=DEFAULT_VALIDATION_CHECKPOINT_KEY)
+    run.add_argument(
+        "--validation-checkpoint-key", default=DEFAULT_VALIDATION_CHECKPOINT_KEY
+    )
     run.add_argument("--s3-output-prefix")
     run.add_argument("--run-id")
-    run.add_argument("--image", default=DEFAULT_IMAGE, help="Publish-once version tag or registry digest")
+    run.add_argument(
+        "--image",
+        default=DEFAULT_IMAGE,
+        help="Publish-once version tag or registry digest",
+    )
     offer = run.add_mutually_exclusive_group()
     offer.add_argument("--offer-query", default=DEFAULT_OFFER_QUERY)
     offer.add_argument("--offer-id", type=int)
@@ -1021,7 +1147,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--local-secrets-env-file", default=".secrets/aws.env")
     run.add_argument("--remote-env-file", default=DEFAULT_REMOTE_ENV_FILE)
     run.add_argument(
-        "--timeout-seconds", type=int, default=1800,
+        "--timeout-seconds",
+        type=int,
+        default=1800,
         help="Remote training/upload deadline and local provisioning/poll timeout (seconds)",
     )
     run.add_argument("--poll-seconds", type=int, default=30)
@@ -1034,18 +1162,25 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--keep-on-failure", action="store_true")
     run.set_defaults(func=handle_run)
 
-    status = subparsers.add_parser("status", help="Print local state plus remote training sentinel status")
+    status = subparsers.add_parser(
+        "status", help="Print local state plus remote training sentinel status"
+    )
     status.add_argument("task_name")
     status.set_defaults(func=handle_status)
 
-    cleanup = subparsers.add_parser("cleanup", help="Recover artifacts and optionally destroy a recorded Vast training instance")
+    cleanup = subparsers.add_parser(
+        "cleanup",
+        help="Recover artifacts and optionally destroy a recorded Vast training instance",
+    )
     cleanup.add_argument("task_name")
 
     cleanup.add_argument("--copy-artifacts", action="store_true")
     cleanup.add_argument("--destroy", action="store_true")
     cleanup.add_argument("--yes", action="store_true")
     cleanup.set_defaults(func=handle_cleanup)
-    validate = subparsers.add_parser("validate", help="Validate a CUDA runtime and checkpoint/dataset pair")
+    validate = subparsers.add_parser(
+        "validate", help="Validate a CUDA runtime and checkpoint/dataset pair"
+    )
     validate.add_argument("--device", choices=("cpu", "cuda"), default="cuda")
     validate.add_argument("--checkpoint", required=True)
     validate.add_argument("--dataset", required=True)

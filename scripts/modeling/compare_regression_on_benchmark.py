@@ -1,4 +1,4 @@
-"""
+r"""
 Compare two regression checkpoints on the deterministic human benchmark split.
 
 Writes a single summary JSON with per-model metrics and deltas on the test split.
@@ -6,6 +6,14 @@ Feature selection uses the NPZ's unique exported image_paths, not label row orde
 Every fixed test identity must be covered exactly once and have an explicit
 scenic_human_mean or scenic_human target in [0, 10]; weak scenic_score is never
 an evaluation target. Both checkpoints receive the same ordered population.
+
+Usage:
+    uv run python scripts/modeling/compare_regression_on_benchmark.py \
+        --dataset <dataset> \
+        --labels-csv <labels-csv> \
+        --benchmark-split-csv <benchmark-split-csv> \
+        --candidate-checkpoint <candidate-checkpoint> \
+        --baseline-checkpoint <baseline-checkpoint>
 """
 
 from __future__ import annotations
@@ -18,18 +26,17 @@ import numpy as np
 import pandas as pd
 import torch
 
-import sys
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.scenic_scorer.regression import ScenicRegressionModel, ScenicScoreDataset, resolve_device  # noqa: E402
+from scenicdriver.scenic_scorer.regression import (
+    ScenicRegressionModel,
+    ScenicScoreDataset,
+    resolve_device,
+)
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Compare regression checkpoints on benchmark split")
+    parser = argparse.ArgumentParser(
+        description="Compare regression checkpoints on benchmark split"
+    )
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--labels-csv", type=Path, required=True)
     parser.add_argument("--benchmark-split-csv", type=Path, required=True)
@@ -40,7 +47,9 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=Path("data/processed/regression/benchmark_comparison.json"),
     )
-    parser.add_argument("--device", choices=["auto", "cpu", "cuda", "mps"], default="auto")
+    parser.add_argument(
+        "--device", choices=["auto", "cpu", "cuda", "mps"], default="auto"
+    )
     return parser.parse_args()
 
 
@@ -48,9 +57,17 @@ def load_benchmark_split(path: Path) -> pd.DataFrame:
     """Read unique exact image identities and their fixed split assignments."""
     frame = pd.read_csv(path)
     if not {"image_path", "split"}.issubset(frame.columns):
-        raise ValueError("benchmark split CSV must contain image_path and split columns")
+        raise ValueError(
+            "benchmark split CSV must contain image_path and split columns"
+        )
     _validate_image_paths(frame["image_path"].to_numpy(), "benchmark split CSV")
-    splits = frame["split"].astype(str).str.strip().str.lower().replace({"validation": "val"})
+    splits = (
+        frame["split"]
+        .astype(str)
+        .str.strip()
+        .str.lower()
+        .replace({"validation": "val"})
+    )
     if not splits.isin(["train", "val", "test"]).all():
         raise ValueError("benchmark split CSV has invalid split assignments")
     frame["split"] = splits
@@ -94,9 +111,19 @@ def benchmark_dataset(
             if embedded.ndim != 1 or len(embedded) != len(paths):
                 raise ValueError("dataset splits must align with image_paths")
             for path, assignment in zip(paths, embedded, strict=True):
-                assignment = assignment.decode("utf-8") if isinstance(assignment, bytes) else str(assignment)
-                if path in split.index and assignment.strip().lower().replace("validation", "val") != split.at[path, "split"]:
-                    raise ValueError(f"benchmark split conflicts with dataset split for {path}")
+                assignment = (
+                    assignment.decode("utf-8")
+                    if isinstance(assignment, bytes)
+                    else str(assignment)
+                )
+                if (
+                    path in split.index
+                    and assignment.strip().lower().replace("validation", "val")
+                    != split.at[path, "split"]
+                ):
+                    raise ValueError(
+                        f"benchmark split conflicts with dataset split for {path}"
+                    )
     positions = {path: i for i, path in enumerate(paths)}
     missing = set(test.index) - set(positions)
     if missing:
@@ -119,10 +146,14 @@ def benchmark_dataset(
             if target is not None:
                 break
         if target is None or not np.isfinite(target) or not 0 <= target <= 10:
-            raise ValueError(f"Benchmark target for {path} must be finite human score in [0, 10]")
+            raise ValueError(
+                f"Benchmark target for {path} must be finite human score in [0, 10]"
+            )
         indices.append(positions[path])
         targets.append(target)
-    dataset.scenic_scores[indices] = torch.tensor(targets, dtype=torch.float32).unsqueeze(-1)
+    dataset.scenic_scores[indices] = torch.tensor(
+        targets, dtype=torch.float32
+    ).unsqueeze(-1)
     return torch.utils.data.Subset(dataset, indices)
 
 
@@ -145,7 +176,9 @@ def _load_model(ckpt_path: Path, device: str) -> ScenicRegressionModel:
     return model
 
 
-def _evaluate(model: ScenicRegressionModel, loader: torch.utils.data.DataLoader, device: str) -> dict:
+def _evaluate(
+    model: ScenicRegressionModel, loader: torch.utils.data.DataLoader, device: str
+) -> dict:
     preds = []
     targets = []
     with torch.no_grad():
@@ -179,7 +212,9 @@ def main() -> None:
     device = resolve_device(args.device)
 
     test_ds = benchmark_dataset(args.dataset, args.labels_csv, args.benchmark_split_csv)
-    test_loader = torch.utils.data.DataLoader(test_ds, batch_size=256, shuffle=False, num_workers=0)
+    test_loader = torch.utils.data.DataLoader(
+        test_ds, batch_size=256, shuffle=False, num_workers=0
+    )
 
     baseline_model = _load_model(args.baseline_checkpoint, device)
     candidate_model = _load_model(args.candidate_checkpoint, device)

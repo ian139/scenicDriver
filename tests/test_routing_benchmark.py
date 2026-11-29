@@ -1,30 +1,33 @@
 from __future__ import annotations
 
-
-from copy import deepcopy
 import json
 import math
 import os
+import shutil
 import signal
-import time
-from pathlib import Path
+import subprocess
 import sys
-import pytest
+import time
+from copy import deepcopy
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-import shutil
-import subprocess
+
+import pytest
 
 import scripts.routing.benchmark_scenic_routing as synthetic_benchmark
 import scripts.routing.northeast_expanded_autoresearch_benchmark as autoresearch_benchmark
-from scenicdriver.route_planner.graph import Edge, Node, RoadGraph, write_compact_graph
-from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
-
 import scripts.routing.production_benchmark as production_benchmark
+from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
+from scenicdriver.route_planner.graph import Edge, Node, RoadGraph, write_compact_graph
+from scripts.routing.benchmark_scenic_routing import (
+    _run_case,
+    build_benchmark_cases,
+)
 from scripts.routing.production_benchmark import (
-    CaseSpec,
     KAPPA_VALUES,
     Q_VALUES,
+    CaseSpec,
     _case_specs,
     _classify_pairs,
     _invariant_summary,
@@ -32,10 +35,7 @@ from scripts.routing.production_benchmark import (
     parse_args,
     recompute_feature_metrics,
 )
-from scripts.routing.benchmark_scenic_routing import (
-    _run_case,
-    build_benchmark_cases,
-)
+
 
 def _feature(
     kind: str,
@@ -76,7 +76,9 @@ def _feature(
         "raw_scenic_score": score,
         "normalized_scenic_score": score / 10.0,
         "estimated_duration_minutes": duration,
-        "highway_count": sum(road_type in {"highway", "motorway", "trunk"} for road_type in road_types),
+        "highway_count": sum(
+            road_type in {"highway", "motorway", "trunk"} for road_type in road_types
+        ),
         "exactness_status": "exact",
         "optimality_gap": 0.0,
         "certified_upper_bound": None,
@@ -92,13 +94,18 @@ def _feature(
         "properties": properties,
         "geometry": {
             "type": "LineString",
-            "coordinates": [[-72.0, 42.0 + index * 0.01] for index in range(len(segments) + 1)],
+            "coordinates": [
+                [-72.0, 42.0 + index * 0.01] for index in range(len(segments) + 1)
+            ],
         },
     }
 
 
 def _response(
-    *, q: float = 0.5, kappa: float = 1.8, avoid: bool = False,
+    *,
+    q: float = 0.5,
+    kappa: float = 1.8,
+    avoid: bool = False,
     scenic_priority: bool = False,
 ) -> dict[str, object]:
     # Scalarized planner fixtures use q; fixed service fixtures have no q setting.
@@ -143,7 +150,11 @@ def _response(
         }
     )
     return {
-        **({} if scenic_priority else {"planner_parameters": {"q": q, "scenic_priority": False}}),
+        **(
+            {}
+            if scenic_priority
+            else {"planner_parameters": {"q": q, "scenic_priority": False}}
+        ),
         "request": {
             "max_detour_factor": kappa,
             "avoid_highways": avoid,
@@ -163,7 +174,8 @@ def _response(
             "highway_avoidance_cost": 0.0,
             "hard_highway_count": 0,
             "optimization_mode": (
-                "scenic_score_under_duration_cap" if scenic_priority
+                "scenic_score_under_duration_cap"
+                if scenic_priority
                 else "scalarized_under_duration_cap"
             ),
             "detour_reference_duration_minutes": 10.0,
@@ -241,7 +253,6 @@ def test_recompute_feature_metrics_includes_requested_endpoints() -> None:
 
     assert metrics["edge_metric_consistency"]["geometry_sequence"] is True
     assert metrics["edge_metric_consistency"]["requested_endpoints"] is False
-
 
 
 @pytest.mark.parametrize(
@@ -368,11 +379,8 @@ def test_evaluate_service_response_validates_zero_edge_geometry(
         assert "edge_metric_recomputation" in evaluation["failed_invariants"]
 
 
-
 def test_evaluate_service_response_accepts_zero_edge_distinct_endpoints() -> None:
-    response = _zero_edge_response(
-        [[-72.0, 42.0], [-72.0, 42.0]]
-    )
+    response = _zero_edge_response([[-72.0, 42.0], [-72.0, 42.0]])
     features = response["geojson"]["features"]
     assert isinstance(features, list)
     for feature in features:
@@ -392,6 +400,7 @@ def test_evaluate_service_response_accepts_zero_edge_distinct_endpoints() -> Non
 
     assert evaluation["status"] == "ok"
     assert evaluation["failed_invariants"] == []
+
 
 def test_recompute_feature_metrics_uses_canonical_edge_duration() -> None:
     feature = _feature(
@@ -523,6 +532,7 @@ def test_recompute_feature_metrics_uses_trusted_partial_edge_metrics() -> None:
     assert invalid["edge_metric_consistency"]["segments"] is False
     assert invalid["edge_metric_consistency"]["geometry_sequence"] is False
 
+
 def test_zero_distance_partial_edge_accepts_full_source_fraction() -> None:
     feature = _feature(
         "scenic",
@@ -574,7 +584,6 @@ def test_zero_distance_partial_edge_accepts_full_source_fraction() -> None:
     )
 
     assert all(metrics["edge_metric_consistency"].values())
-
 
 
 def test_partial_rows_cannot_join_at_unconnected_edge_intersections() -> None:
@@ -686,13 +695,9 @@ def test_recompute_feature_metrics_keeps_full_edges_strict() -> None:
     assert metrics["edge_metric_consistency"]["distance"] is False
 
 
-
-
 def test_evaluate_service_response_rejects_missing_scenic_feature() -> None:
     response = _response()
-    response["geojson"]["features"] = [
-        response["geojson"]["features"][1]
-    ]
+    response["geojson"]["features"] = [response["geojson"]["features"][1]]
 
     with pytest.raises(ValueError, match="did not contain a scenic feature"):
         evaluate_service_response(
@@ -702,8 +707,11 @@ def test_evaluate_service_response_rejects_missing_scenic_feature() -> None:
             avoid_highways=False,
         )
 
+
 def test_evaluate_service_response_recomputes_objective_and_cap() -> None:
-    evaluation = evaluate_service_response(_response(), q=0.5, kappa=1.8, avoid_highways=False)
+    evaluation = evaluate_service_response(
+        _response(), q=0.5, kappa=1.8, avoid_highways=False
+    )
     assert evaluation["status"] == "ok", evaluation["failed_invariants"]
     assert evaluation["distance_km"] == pytest.approx(4.0)
     assert evaluation["duration_ratio"] == pytest.approx(1.2)
@@ -792,9 +800,9 @@ def test_evaluate_service_response_flags_prohibited_highway_and_q0_violation() -
 
 def test_evaluate_service_response_has_fixed_priority_without_q() -> None:
     response = _response(kappa=3.0, scenic_priority=True)
-    response["geojson"]["features"][0]["properties"][
-        "estimated_duration_minutes"
-    ] = 12.0
+    response["geojson"]["features"][0]["properties"]["estimated_duration_minutes"] = (
+        12.0
+    )
     response["geojson"]["features"][0]["properties"]["objective_value"] = 0.8
     evaluation = evaluate_service_response(
         response,
@@ -815,7 +823,11 @@ def test_fixed_service_evaluation_rejects_planner_parameter_claim() -> None:
     response = _response(scenic_priority=True)
     response["planner_parameters"] = {"q": 0.5, "scenic_priority": False}
     evaluation = evaluate_service_response(
-        response, q=None, kappa=1.8, avoid_highways=False, scenic_priority=True,
+        response,
+        q=None,
+        kappa=1.8,
+        avoid_highways=False,
+        scenic_priority=True,
     )
     assert evaluation["status"] == "invalid"
     assert "settings_consistency" in evaluation["failed_invariants"]
@@ -823,7 +835,9 @@ def test_fixed_service_evaluation_rejects_planner_parameter_claim() -> None:
 
 
 def test_invariant_summary_records_cache_boundary() -> None:
-    evaluation = evaluate_service_response(_response(), q=0.5, kappa=1.8, avoid_highways=False)
+    evaluation = evaluate_service_response(
+        _response(), q=0.5, kappa=1.8, avoid_highways=False
+    )
     rows = [
         {
             "pair_id": "p",
@@ -898,7 +912,9 @@ def test_latency_sla_uses_configured_timeout_for_every_case() -> None:
 def test_categories_are_empirical_and_screenshot_is_not_fabricated() -> None:
     pair = {"id": "p", "start": [44.0, -72.0], "end": [44.01, -72.0]}
     corpus = {"pairs": [pair], "historical_screenshot_coordinates": None}
-    response = evaluate_service_response(_response(), q=0.5, kappa=1.8, avoid_highways=False)
+    response = evaluate_service_response(
+        _response(), q=0.5, kappa=1.8, avoid_highways=False
+    )
     rows = [
         {
             "pair_id": "p",
@@ -1022,9 +1038,7 @@ def test_no_highway_free_category_accepts_successful_fallback() -> None:
             "diagnostics_consistency",
         ),
         (
-            lambda response: response["diagnostics"].update(
-                {"hard_highway_count": 1}
-            ),
+            lambda response: response["diagnostics"].update({"hard_highway_count": 1}),
             "diagnostics_consistency",
         ),
         (
@@ -1096,17 +1110,22 @@ def test_evaluator_distinguishes_universal_ceiling_from_search_certificate(
         response["routes"][0]["metrics"],
         response["diagnostics"],
     ):
-        container.update({
-            "exactness_status": "approximate-universal-ceiling",
-            "certified_upper_bound": upper_bound,
-            "optimality_gap": upper_bound - objective,
-            "search_diagnostics": {
-                "upper_bound_kind": "universal-ceiling",
-                "candidate_multipliers": [0.0, 0.25, 0.75, 1.5],
-            },
-        })
+        container.update(
+            {
+                "exactness_status": "approximate-universal-ceiling",
+                "certified_upper_bound": upper_bound,
+                "optimality_gap": upper_bound - objective,
+                "search_diagnostics": {
+                    "upper_bound_kind": "universal-ceiling",
+                    "candidate_multipliers": [0.0, 0.25, 0.75, 1.5],
+                },
+            }
+        )
     evaluation = evaluate_service_response(
-        response, q=0.5, kappa=1.8, avoid_highways=False,
+        response,
+        q=0.5,
+        kappa=1.8,
+        avoid_highways=False,
     )
     assert evaluation["upper_bound_kind"] == "universal-ceiling"
     assert evaluation["request_specific_optimality_certification"] is False
@@ -1123,13 +1142,19 @@ def test_evaluator_rejects_universal_ceiling_mislabeled_as_request_specific() ->
         response["routes"][0]["metrics"],
         response["diagnostics"],
     ):
-        container.update({
-            "exactness_status": "approximate-universal-ceiling",
-            "certified_upper_bound": 1.0, "optimality_gap": 1.0 - objective,
-            "search_diagnostics": {"upper_bound_kind": "request-specific"},
-        })
+        container.update(
+            {
+                "exactness_status": "approximate-universal-ceiling",
+                "certified_upper_bound": 1.0,
+                "optimality_gap": 1.0 - objective,
+                "search_diagnostics": {"upper_bound_kind": "request-specific"},
+            }
+        )
     evaluation = evaluate_service_response(
-        response, q=0.5, kappa=1.8, avoid_highways=False,
+        response,
+        q=0.5,
+        kappa=1.8,
+        avoid_highways=False,
     )
     assert evaluation["status"] == "invalid"
     assert "universal_ceiling_semantics" in evaluation["failed_invariants"]
@@ -1138,7 +1163,8 @@ def test_evaluator_rejects_universal_ceiling_mislabeled_as_request_specific() ->
 def test_universal_ceiling_zero_gap_is_not_counted_as_search_certification() -> None:
     route = {
         "exactness_status": "approximate-universal-ceiling",
-        "certified_upper_bound": 1.0, "optimality_gap": 0.0,
+        "certified_upper_bound": 1.0,
+        "optimality_gap": 0.0,
     }
     assert production_benchmark._certification_consistent(route, 1.0)
     assert not production_benchmark._has_request_specific_certificate(route)
@@ -1148,7 +1174,8 @@ def test_universal_ceiling_zero_gap_is_not_counted_as_search_certification() -> 
 def generated_quality_report() -> dict[str, Any]:
     planner = production_benchmark.ScenicRoutePlanner
     thresholds = (
-        planner._EXACT_ORACLE_MAX_NODES, planner._COMPILED_SCENIC_MIN_NODES,
+        planner._EXACT_ORACLE_MAX_NODES,
+        planner._COMPILED_SCENIC_MIN_NODES,
         planner._LARGE_GRAPH_EDGE_THRESHOLD,
         planner._ENDPOINT_OVERLAY_MAX_NODES,
     )
@@ -1168,9 +1195,13 @@ def generated_quality_report() -> dict[str, Any]:
         patch.setattr(planner, "_enumerate_simple_optimum", count_oracle)
         patch.setattr(planner, "_compact_lagrangian_scenic_search", count_compiled)
         report = production_benchmark._run_generated_oracle_corpus()
-    assert counts == {"oracle": report["case_count"], "compiled": 2 * report["case_count"]}
+    assert counts == {
+        "oracle": report["case_count"],
+        "compiled": 2 * report["case_count"],
+    }
     assert thresholds == (
-        planner._EXACT_ORACLE_MAX_NODES, planner._COMPILED_SCENIC_MIN_NODES,
+        planner._EXACT_ORACLE_MAX_NODES,
+        planner._COMPILED_SCENIC_MIN_NODES,
         planner._LARGE_GRAPH_EDGE_THRESHOLD,
         planner._ENDPOINT_OVERLAY_MAX_NODES,
     )
@@ -1181,18 +1212,31 @@ def test_generated_oracle_fixture_inputs_are_deterministic() -> None:
     def inputs():
         return [
             (
-                fixture.name, fixture.size, fixture.start, fixture.end, fixture.policy,
+                fixture.name,
+                fixture.size,
+                fixture.start,
+                fixture.end,
+                fixture.policy,
                 tuple(
-                    (node.id, node.lat, node.lon) for node in fixture.graph.nodes.values()
+                    (node.id, node.lat, node.lon)
+                    for node in fixture.graph.nodes.values()
                 ),
                 tuple(
-                    (edge.id, edge.start_node_id, edge.end_node_id, edge.distance_km,
-                     edge.scenic_score, edge.speed_limit_kmh, edge.road_type)
+                    (
+                        edge.id,
+                        edge.start_node_id,
+                        edge.end_node_id,
+                        edge.distance_km,
+                        edge.scenic_score,
+                        edge.speed_limit_kmh,
+                        edge.road_type,
+                    )
                     for edge in fixture.graph.edges.values()
                 ),
             )
             for fixture in production_benchmark._generated_oracle_fixtures()
         ]
+
     assert inputs() == inputs()
 
 
@@ -1210,8 +1254,14 @@ def test_generated_oracle_labels_and_gap_distribution(generated_quality_report) 
     report = generated_quality_report
     assert report["scope"] == "generated_small_medium_fixtures"
     assert report["production_request_corpus_exact_oracle"] is False
-    assert report["deadline_scope"] == "unbounded_generated_fixtures_no_live_deadline_guarantee"
-    assert report["oracle"] == "exhaustive_feasible_simple_paths_same_endpoint_graph_cap_policy"
+    assert (
+        report["deadline_scope"]
+        == "unbounded_generated_fixtures_no_live_deadline_guarantee"
+    )
+    assert (
+        report["oracle"]
+        == "exhaustive_feasible_simple_paths_same_endpoint_graph_cap_policy"
+    )
     assert report["candidate_generator"] == "production_compiled_lagrangian"
     assert report["gap_metric"] == "exact_oracle_objective_minus_candidate_objective"
     assert report["optimality_gap_semantics"] == (
@@ -1229,7 +1279,9 @@ def test_generated_oracle_labels_and_gap_distribution(generated_quality_report) 
             assert distribution["count"] == len(cases)
             assert distribution["min"] <= distribution["median"] <= distribution["p95"]
             assert distribution["p95"] <= distribution["max"]
-            assert distribution["zero_count"] + distribution["positive_count"] == len(cases)
+            assert distribution["zero_count"] + distribution["positive_count"] == len(
+                cases
+            )
 
 
 def test_generated_exact_corpus_compiled_candidates_do_not_regress(
@@ -1254,19 +1306,24 @@ def test_generated_exact_corpus_compiled_candidates_do_not_regress(
             assert candidate["upper_bound_kind"] == "universal-ceiling"
             assert candidate["certified_upper_bound"] == 1.0
             assert candidate["request_specific_optimality_certification"] is False
-            assert candidate["optimality_gap"] == pytest.approx(1.0 - candidate["objective"])
+            assert candidate["optimality_gap"] == pytest.approx(
+                1.0 - candidate["objective"]
+            )
             assert candidate["measured_oracle_gap"] == pytest.approx(
-                case["oracle_objective"] - candidate["objective"], abs=1e-9,
+                case["oracle_objective"] - candidate["objective"],
+                abs=1e-9,
             )
             assert candidate["duration_minutes"] <= case["duration_cap_minutes"] + 1e-9
 
 
 @pytest.mark.parametrize("size", ["small", "medium"])
 def test_request_scaled_multipliers_close_measured_unlock_gap(
-    generated_quality_report, size: str,
+    generated_quality_report,
+    size: str,
 ) -> None:
     case = next(
-        case for case in generated_quality_report["cases"]
+        case
+        for case in generated_quality_report["cases"]
         if case["case_id"] == f"{size}_multiplier_unlock"
     )
     assert case["oracle_objective"] == pytest.approx(0.975)
@@ -1277,7 +1334,8 @@ def test_request_scaled_multipliers_close_measured_unlock_gap(
     assert case["adaptive"]["optimality_gap"] == pytest.approx(0.025)
     assert case["corridor_bound"]["objective_upper_bound"] == pytest.approx(0.975)
     assert any(
-        value == pytest.approx(0.1) for value in case["adaptive"]["candidate_multipliers"]
+        value == pytest.approx(0.1)
+        for value in case["adaptive"]["candidate_multipliers"]
     )
     if size == "medium":
         assert case["graph_node_count"] > 12
@@ -1287,7 +1345,8 @@ def test_medium_corridor_measures_residual_gap_and_independent_ceiling(
     generated_quality_report,
 ) -> None:
     case = next(
-        case for case in generated_quality_report["cases"]
+        case
+        for case in generated_quality_report["cases"]
         if case["case_id"] == "medium_bounded_corridor"
     )
     assert case["size"] == "medium" and case["graph_node_count"] == 26
@@ -1305,7 +1364,6 @@ def test_medium_corridor_measures_residual_gap_and_independent_ceiling(
         assert candidate["measured_oracle_gap"] <= (
             bound["objective_upper_bound"] - candidate["objective"] + 1e-9
         )
-
 
 
 def test_cache_invariant_requires_both_signatures() -> None:
@@ -1349,14 +1407,16 @@ def test_kappa_one_and_zero_duration_objective_boundaries() -> None:
     assert zero_result["actual_duration_ratio"] == 1.0
 
 
-
 @pytest.mark.parametrize("strict_service_full", [False, True])
 def test_production_matrix_q_changes_planner_choice_not_service_priority(
-    monkeypatch, strict_service_full: bool,
+    monkeypatch,
+    strict_service_full: bool,
 ) -> None:
     graph = RoadGraph()
     for node_id, latitude, longitude in (
-        ("S", 42.0, -72.0), ("A", 42.01, -72.01), ("G", 42.02, -72.0),
+        ("S", 42.0, -72.0),
+        ("A", 42.01, -72.01),
+        ("G", 42.02, -72.0),
     ):
         graph.add_node(Node(node_id, latitude, longitude))
     for edge_id, start, end, distance, score in (
@@ -1364,27 +1424,44 @@ def test_production_matrix_q_changes_planner_choice_not_service_priority(
         ("scenic-west", "S", "A", 6.0, 9.0),
         ("scenic-east", "A", "G", 6.0, 9.0),
     ):
-        graph.add_edge(Edge(
-            edge_id, start, end, distance_km=distance, scenic_score=score,
-            road_type="secondary", speed_limit_kmh=60, one_way=True,
-        ))
+        graph.add_edge(
+            Edge(
+                edge_id,
+                start,
+                end,
+                distance_km=distance,
+                scenic_score=score,
+                road_type="secondary",
+                speed_limit_kmh=60,
+                one_way=True,
+            )
+        )
     planner = production_benchmark.ScenicRoutePlanner(graph=graph)
     score_mapping = {"graph_signature": "graph-a", "report_signature": "report-a"}
     request = production_benchmark.RouteRequest(
-        graph_geojson="g", start=(42.0, -72.0), end=(42.02, -72.0),
-        max_detour_factor=1.8, include_baseline=True,
+        graph_geojson="g",
+        start=(42.0, -72.0),
+        end=(42.02, -72.0),
+        max_detour_factor=1.8,
+        include_baseline=True,
     )
     # q=1 has the same pure-scenic objective as the fixed service policy.
     # The service fixture deliberately exposes no planner parameter metadata.
     service_response = production_benchmark._direct_planner_response(
-        planner, request, q=1.0, score_mapping=score_mapping,
+        planner,
+        request,
+        q=1.0,
+        score_mapping=score_mapping,
     )
     service_response.pop("planner_parameters")
-    service_response["diagnostics"].update({
-        "optimization_mode": "scenic_score_under_duration_cap",
-        "graph_cache_hit": True, "tile_score_cache_hit": True,
-        "scored_graph_cache_hit": True,
-    })
+    service_response["diagnostics"].update(
+        {
+            "optimization_mode": "scenic_score_under_duration_cap",
+            "graph_cache_hit": True,
+            "tile_score_cache_hit": True,
+            "scored_graph_cache_hit": True,
+        }
+    )
     service_response["geojson"]["features"][0]["properties"]["optimization_mode"] = (
         "scenic_score_under_duration_cap"
     )
@@ -1400,9 +1477,17 @@ def test_production_matrix_q_changes_planner_choice_not_service_priority(
     rows = [
         production_benchmark._execute_case(
             spec=CaseSpec("q-choice", request.start, request.end, q, 1.8, False),
-            index=index, graph_path=Path("g"), report_path=Path("r"),
-            case_timeout_seconds=0.0, strict_service_full=strict_service_full,
-            context=({"score_mapping": score_mapping}, planner, graph.edges, graph.nodes),
+            index=index,
+            graph_path=Path("g"),
+            report_path=Path("r"),
+            case_timeout_seconds=0.0,
+            strict_service_full=strict_service_full,
+            context=(
+                {"score_mapping": score_mapping},
+                planner,
+                graph.edges,
+                graph.nodes,
+            ),
             route_error_cache={},
         )
         for index, q in enumerate((0.0, 1.0))
@@ -1412,11 +1497,17 @@ def test_production_matrix_q_changes_planner_choice_not_service_priority(
         assert row["execution_mode"] == "direct_planner"
         assert row["parameter_scope"] == "planner_scalarized"
         assert row["evaluation"]["objective_mode"] == "planner_scalarized"
-        assert row["evaluation"]["diagnostics"]["optimization_mode"] == "scalarized_under_duration_cap"
+        assert (
+            row["evaluation"]["diagnostics"]["optimization_mode"]
+            == "scalarized_under_duration_cap"
+        )
     fastest, scenic = (row["evaluation"] for row in rows)
     assert fastest["duration_minutes"] == pytest.approx(10.0)
     assert scenic["duration_minutes"] == pytest.approx(12.0)
-    assert fastest["routes"]["scenic"]["canonical_edge_ids"] != scenic["routes"]["scenic"]["canonical_edge_ids"]
+    assert (
+        fastest["routes"]["scenic"]["canonical_edge_ids"]
+        != scenic["routes"]["scenic"]["canonical_edge_ids"]
+    )
     assert fastest["objective"]["recomputed"] == pytest.approx(1.0)
     assert scenic["objective"]["recomputed"] == pytest.approx(0.9)
     assert scenic["normalized_scenic_score"] > fastest["normalized_scenic_score"]
@@ -1482,7 +1573,9 @@ def _checkpoint_row(index: int, spec: CaseSpec) -> dict[str, object]:
 
 def _patch_checkpoint_runtime(monkeypatch: pytest.MonkeyPatch) -> list[CaseSpec]:
     specs = _checkpoint_specs()
-    monkeypatch.setattr(production_benchmark, "_load_corpus", lambda path: {"pairs": []})
+    monkeypatch.setattr(
+        production_benchmark, "_load_corpus", lambda path: {"pairs": []}
+    )
     monkeypatch.setattr(production_benchmark, "_case_specs", lambda corpus: specs)
     monkeypatch.setattr(
         production_benchmark,
@@ -1496,11 +1589,17 @@ def _patch_checkpoint_runtime(monkeypatch: pytest.MonkeyPatch) -> list[CaseSpec]
             {"prewarmed": True},
         ),
     )
-    monkeypatch.setattr(production_benchmark, "_classify_pairs", lambda corpus, rows: ({}, {}))
+    monkeypatch.setattr(
+        production_benchmark, "_classify_pairs", lambda corpus, rows: ({}, {})
+    )
     monkeypatch.setattr(production_benchmark, "_invariant_summary", lambda rows: {})
     monkeypatch.setattr(
-        production_benchmark, "_run_generated_oracle_corpus",
-        lambda: {"scope": "generated_small_medium_fixtures", "acceptance": {"status": "pass"}},
+        production_benchmark,
+        "_run_generated_oracle_corpus",
+        lambda: {
+            "scope": "generated_small_medium_fixtures",
+            "acceptance": {"status": "pass"},
+        },
     )
     return specs
 
@@ -1549,7 +1648,9 @@ def test_benchmark_resume_skips_stable_case_keys_and_orders_results(
 
 @pytest.mark.parametrize("gate_status", ["pass", "fail"])
 def test_benchmark_integrates_generated_oracle_once_and_gates_invariants(
-    tmp_path, monkeypatch, gate_status: str,
+    tmp_path,
+    monkeypatch,
+    gate_status: str,
 ) -> None:
     _patch_checkpoint_runtime(monkeypatch)
     monkeypatch.setattr(production_benchmark, "_HAS_POSIX_FORK", False)
@@ -1557,11 +1658,14 @@ def test_benchmark_integrates_generated_oracle_once_and_gates_invariants(
     def execute(**kwargs):
         row = _checkpoint_row(kwargs["index"], kwargs["spec"])
         if kwargs["index"] == 0:
-            row["evaluation"].update({
-                "exactness_status": "approximate-universal-ceiling",
-                "optimality_gap": 0.2, "certified_upper_bound": 1.0,
-                "objective": {"recomputed": 0.8},
-            })
+            row["evaluation"].update(
+                {
+                    "exactness_status": "approximate-universal-ceiling",
+                    "optimality_gap": 0.2,
+                    "certified_upper_bound": 1.0,
+                    "objective": {"recomputed": 0.8},
+                }
+            )
         return row
 
     monkeypatch.setattr(production_benchmark, "_execute_case", execute)
@@ -1580,8 +1684,10 @@ def test_benchmark_integrates_generated_oracle_once_and_gates_invariants(
     monkeypatch.setattr(production_benchmark, "_run_generated_oracle_corpus", generated)
     output = tmp_path / "benchmark.json"
     report = production_benchmark.run_benchmark(
-        corpus_path=tmp_path / "corpus.json", graph_path=tmp_path / "graph",
-        report_path=tmp_path / "report", output_path=output,
+        corpus_path=tmp_path / "corpus.json",
+        graph_path=tmp_path / "graph",
+        report_path=tmp_path / "report",
+        output_path=output,
     )
     assert calls == [True]
     assert report["generated_fixture_quality"] == quality
@@ -1589,7 +1695,6 @@ def test_benchmark_integrates_generated_oracle_once_and_gates_invariants(
     assert json.loads(output.read_text())["generated_fixture_quality"] == quality
     assert report["exactness"]["universal_ceiling_count"] == 1
     assert report["exactness"]["request_specific_certificate_count"] == 2
-
 
 
 def test_benchmark_interruption_preserves_checkpoint_and_final_json(
@@ -1766,6 +1871,7 @@ def test_benchmark_cli_rejects_invalid_bounds(args, attribute, monkeypatch) -> N
     with pytest.raises(SystemExit):
         parse_args()
 
+
 def test_case_deadline_alarms_classify_as_timeout() -> None:
     if not hasattr(signal, "SIGALRM"):
         pytest.skip("SIGALRM unavailable")
@@ -1777,12 +1883,18 @@ def test_case_deadline_alarms_classify_as_timeout() -> None:
             time.sleep(0.5)
     error = production_benchmark.CaseTimeout("alarm test")
     assert production_benchmark._error_reason(error) == "timeout"
-    assert production_benchmark._error_reason(
-        production_benchmark.RoutingTimeout("routing test")
-    ) == "timeout"
-    assert production_benchmark._error_reason(
-        production_benchmark.RoutingCancelled("cancel test")
-    ) == "cancelled"
+    assert (
+        production_benchmark._error_reason(
+            production_benchmark.RoutingTimeout("routing test")
+        )
+        == "timeout"
+    )
+    assert (
+        production_benchmark._error_reason(
+            production_benchmark.RoutingCancelled("cancel test")
+        )
+        == "cancelled"
+    )
 
 
 def test_direct_planner_response_forwards_one_deadline_identity(monkeypatch) -> None:
@@ -1869,9 +1981,7 @@ def test_direct_planner_response_forwards_one_deadline_identity(monkeypatch) -> 
     diagnostics = response["diagnostics"]
     assert diagnostics["baseline_avoid_highways_applied"] is False
     assert diagnostics["scenic_fastest_duration_ratio"] == pytest.approx(1.0)
-    assert diagnostics["detour_reference_duration_minutes"] == pytest.approx(
-        10.0
-    )
+    assert diagnostics["detour_reference_duration_minutes"] == pytest.approx(10.0)
     assert diagnostics["duration_cap_minutes"] == pytest.approx(18.0)
     assert diagnostics["duration_cap_satisfied"] is True
 
@@ -2058,18 +2168,26 @@ def test_run_benchmark_hard_timeout_wall_ms_is_nonzero(tmp_path, monkeypatch) ->
         return _checkpoint_row(index, kwargs["spec"])
 
     monkeypatch.setattr(production_benchmark, "_SUPERVISOR_GRACE_SECONDS", 0.1)
-    monkeypatch.setattr(production_benchmark, "_load_corpus", lambda path: {"pairs": []})
+    monkeypatch.setattr(
+        production_benchmark, "_load_corpus", lambda path: {"pairs": []}
+    )
     monkeypatch.setattr(production_benchmark, "_case_specs", lambda corpus: [spec])
     monkeypatch.setattr(
         production_benchmark,
         "_prepare_benchmark_context",
         lambda graph, report: ({}, 0.0, SimpleNamespace(), {}, {}, {}),
     )
-    monkeypatch.setattr(production_benchmark, "_classify_pairs", lambda corpus, rows: ({}, {}))
+    monkeypatch.setattr(
+        production_benchmark, "_classify_pairs", lambda corpus, rows: ({}, {})
+    )
     monkeypatch.setattr(production_benchmark, "_invariant_summary", lambda rows: {})
     monkeypatch.setattr(
-        production_benchmark, "_run_generated_oracle_corpus",
-        lambda: {"scope": "generated_small_medium_fixtures", "acceptance": {"status": "pass"}},
+        production_benchmark,
+        "_run_generated_oracle_corpus",
+        lambda: {
+            "scope": "generated_small_medium_fixtures",
+            "acceptance": {"status": "pass"},
+        },
     )
     monkeypatch.setattr(production_benchmark, "_execute_case", fake_execute)
     output = tmp_path / "benchmark.json"
@@ -2102,10 +2220,18 @@ def _highway_budget_graph() -> RoadGraph:
         ("scenic-west", "S", "A", 6.0, 9.0, "secondary"),
         ("scenic-east", "A", "G", 6.0, 9.0, "secondary"),
     ):
-        graph.add_edge(Edge(
-            edge_id, start, end, distance_km=distance, scenic_score=score,
-            road_type=road_type, speed_limit_kmh=60, one_way=True,
-        ))
+        graph.add_edge(
+            Edge(
+                edge_id,
+                start,
+                end,
+                distance_km=distance,
+                scenic_score=score,
+                road_type=road_type,
+                speed_limit_kmh=60,
+                one_way=True,
+            )
+        )
     return graph
 
 
@@ -2124,28 +2250,46 @@ def test_synthetic_avoidance_uses_unrestricted_cap_and_restricted_uplift() -> No
     assert ratio == pytest.approx(2.0)
 
 
-def test_synthetic_rejects_detour_outside_unrestricted_highway_budget(monkeypatch) -> None:
+def test_synthetic_rejects_detour_outside_unrestricted_highway_budget(
+    monkeypatch,
+) -> None:
     graph = _highway_budget_graph()
     graph.add_node(Node("B", 42.01, -71.99))
     for edge_id, start, end in (("over-west", "S", "B"), ("over-east", "B", "G")):
-        graph.add_edge(Edge(
-            edge_id, start, end, distance_km=9.0, scenic_score=10.0,
-            road_type="secondary", speed_limit_kmh=60, one_way=True,
-        ))
+        graph.add_edge(
+            Edge(
+                edge_id,
+                start,
+                end,
+                distance_km=9.0,
+                scenic_score=10.0,
+                road_type="secondary",
+                speed_limit_kmh=60,
+                one_way=True,
+            )
+        )
     case = synthetic_benchmark.BenchmarkCase(
-        name="outside-unrestricted-budget", graph=graph,
-        start=(42.0, -72.0), end=(42.02, -72.0),
-        max_detour_factor=2.0, avoid_highways=True,
+        name="outside-unrestricted-budget",
+        graph=graph,
+        start=(42.0, -72.0),
+        end=(42.02, -72.0),
+        max_detour_factor=2.0,
+        avoid_highways=True,
     )
     # A genuine highway-free route fits the restricted 18-minute reference
     # budget but exceeds the public contract's unrestricted 12-minute cap.
     route = synthetic_benchmark.ScenicRoutePlanner(graph=graph).find_scenic_route(
-        case.start, case.end, scenic_weight=1.0, avoid_highways=True,
-        max_detour_factor=3.0, scenic_priority=True,
+        case.start,
+        case.end,
+        scenic_weight=1.0,
+        avoid_highways=True,
+        max_detour_factor=3.0,
+        scenic_priority=True,
     )
     assert route.estimated_duration_minutes == pytest.approx(18.0)
     monkeypatch.setattr(
-        synthetic_benchmark.ScenicRoutePlanner, "find_scenic_route",
+        synthetic_benchmark.ScenicRoutePlanner,
+        "find_scenic_route",
         lambda *args, **kwargs: route,
     )
     with pytest.raises(ValueError, match="scenic route exceeds its duration cap"):
@@ -2169,14 +2313,18 @@ def _autoresearch_artifacts(tmp_path, monkeypatch):
     monkeypatch.setattr(autoresearch_benchmark, "GRAPH_PATH", manifest_path)
     monkeypatch.setattr(autoresearch_benchmark, "REPORT_PATH", report)
     monkeypatch.setattr(
-        autoresearch_benchmark, "EXPECTED_GRAPH_SHA256",
+        autoresearch_benchmark,
+        "EXPECTED_GRAPH_SHA256",
         autoresearch_benchmark._sha256_file(manifest_path),
     )
     monkeypatch.setattr(
-        autoresearch_benchmark, "EXPECTED_REPORT_SHA256",
+        autoresearch_benchmark,
+        "EXPECTED_REPORT_SHA256",
         autoresearch_benchmark._sha256_file(report),
     )
-    monkeypatch.setattr(autoresearch_benchmark, "ORACLE_PATH", tmp_path / "absent-oracle.json")
+    monkeypatch.setattr(
+        autoresearch_benchmark, "ORACLE_PATH", tmp_path / "absent-oracle.json"
+    )
     return manifest_path, report
 
 
@@ -2197,7 +2345,8 @@ def test_autoresearch_rejects_corrupt_payload_before_timing(
         data.extend(b"trailing")
     path.write_bytes(data)
     monkeypatch.setattr(
-        autoresearch_benchmark, "_run_preload_worker",
+        autoresearch_benchmark,
+        "_run_preload_worker",
         lambda: pytest.fail("timing started with corrupt artifacts"),
     )
     with pytest.raises(ValueError, match="SHA-256|size mismatch"):
@@ -2211,7 +2360,8 @@ def test_autoresearch_rejects_wrong_declared_source_size(tmp_path, monkeypatch) 
     manifest["source"]["size_bytes"] += 1
     manifest_path.write_text(json.dumps(manifest))
     monkeypatch.setattr(
-        autoresearch_benchmark, "EXPECTED_GRAPH_SHA256",
+        autoresearch_benchmark,
+        "EXPECTED_GRAPH_SHA256",
         autoresearch_benchmark._sha256_file(manifest_path),
     )
     with pytest.raises(ValueError, match="size mismatch"):
@@ -2224,7 +2374,8 @@ def test_autoresearch_missing_oracle_never_seeds_or_starts_timing(
     _autoresearch_artifacts(tmp_path, monkeypatch)
     monkeypatch.setattr(autoresearch_benchmark, "LATEST_PATH", tmp_path / "latest.json")
     monkeypatch.setattr(
-        autoresearch_benchmark, "_run_preload_worker",
+        autoresearch_benchmark,
+        "_run_preload_worker",
         lambda: pytest.fail("timing started without the immutable oracle"),
     )
     with pytest.raises(FileNotFoundError, match="must not be self-seeded"):
@@ -2233,7 +2384,9 @@ def test_autoresearch_missing_oracle_never_seeds_or_starts_timing(
     assert not autoresearch_benchmark.LATEST_PATH.exists()
 
 
-def test_autoresearch_parent_and_preload_worker_ignore_cwd(tmp_path, monkeypatch) -> None:
+def test_autoresearch_parent_and_preload_worker_ignore_cwd(
+    tmp_path, monkeypatch
+) -> None:
     root = tmp_path / "project"
     script = root / "scripts/routing/northeast_expanded_autoresearch_benchmark.py"
     script.parent.mkdir(parents=True)
@@ -2265,17 +2418,30 @@ def test_autoresearch_parent_and_preload_worker_ignore_cwd(tmp_path, monkeypatch
     for mode, cwd in (("parent", root), ("parent", elsewhere), ("worker", elsewhere)):
         completed = subprocess.run(
             [sys.executable, "-c", code, str(script), mode],
-            cwd=cwd, env=env, capture_output=True, text=True, timeout=60, check=True,
+            cwd=cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
         )
-        identities.append(json.loads(next(
-            line.removeprefix("IDENTITY ") for line in completed.stdout.splitlines()
-            if line.startswith("IDENTITY ")
-        )))
+        identities.append(
+            json.loads(
+                next(
+                    line.removeprefix("IDENTITY ")
+                    for line in completed.stdout.splitlines()
+                    if line.startswith("IDENTITY ")
+                )
+            )
+        )
         if mode == "worker":
-            preload = json.loads(next(
-                line.removeprefix("PRELOAD_RESULT ") for line in completed.stdout.splitlines()
-                if line.startswith("PRELOAD_RESULT ")
-            ))
+            preload = json.loads(
+                next(
+                    line.removeprefix("PRELOAD_RESULT ")
+                    for line in completed.stdout.splitlines()
+                    if line.startswith("PRELOAD_RESULT ")
+                )
+            )
             assert preload["diagnostics"]["graph_cache_hit"] is False
             assert preload["peak_rss_bytes"] > 0
     assert identities[0] == identities[1] == identities[2]
@@ -2299,9 +2465,17 @@ def test_autoresearch_rss_stop_prevents_later_planning(
     monkeypatch.setattr(autoresearch_benchmark, "_artifact_identity", lambda: {})
     monkeypatch.setattr(autoresearch_benchmark, "_load_pinned_oracle", lambda: ({}, {}))
     monkeypatch.setattr(autoresearch_benchmark, "clear_route_caches", lambda: None)
-    monkeypatch.setattr(autoresearch_benchmark, "clear_route_response_cache", lambda: None)
-    monkeypatch.setattr(autoresearch_benchmark, "_assert_response_cache_state", lambda *a, **kw: None)
-    monkeypatch.setattr(autoresearch_benchmark, "_validate_response_semantics", lambda *a, **kw: "fixture")
+    monkeypatch.setattr(
+        autoresearch_benchmark, "clear_route_response_cache", lambda: None
+    )
+    monkeypatch.setattr(
+        autoresearch_benchmark, "_assert_response_cache_state", lambda *a, **kw: None
+    )
+    monkeypatch.setattr(
+        autoresearch_benchmark,
+        "_validate_response_semantics",
+        lambda *a, **kw: "fixture",
+    )
 
     def preload(phase):
         nonlocal rss
@@ -2318,8 +2492,12 @@ def test_autoresearch_rss_stop_prevents_later_planning(
             rss = autoresearch_benchmark.MAX_RSS_BYTES + 1
         return {}, 1.0, 1.0
 
-    monkeypatch.setattr(autoresearch_benchmark, "_run_preload_worker", lambda: preload("fresh"))
-    monkeypatch.setattr(autoresearch_benchmark, "_measure_preload", lambda: preload("session"))
+    monkeypatch.setattr(
+        autoresearch_benchmark, "_run_preload_worker", lambda: preload("fresh")
+    )
+    monkeypatch.setattr(
+        autoresearch_benchmark, "_measure_preload", lambda: preload("session")
+    )
     monkeypatch.setattr(autoresearch_benchmark, "_timed_request", request)
     with pytest.raises(MemoryError, match="hard stop"):
         autoresearch_benchmark.run_benchmark(timed_runs=2, preload_runs=1)

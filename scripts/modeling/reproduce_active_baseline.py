@@ -1,19 +1,22 @@
-"""
+r"""
 CLI script to reproduce active baseline evaluation metrics.
+
+Usage:
+    uv run python scripts/modeling/reproduce_active_baseline.py \
+        --dataset <dataset> \
+        --control-dataset <control-dataset> \
+        --checkpoint <checkpoint> \
+        --expanded-benchmark <expanded-benchmark> \
+        --control-benchmark <control-benchmark> \
+        --output <output>
 """
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
-import sys
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.scenic_scorer.active_evaluation import evaluate_active_baseline  # noqa: E402
+from scenicdriver.scenic_scorer.active_evaluation import evaluate_active_baseline
 
 
 def parse_args() -> argparse.Namespace:

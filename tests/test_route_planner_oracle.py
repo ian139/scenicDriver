@@ -1,18 +1,18 @@
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 import gc
 import math
-from threading import Lock
 import time
 import tracemalloc
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 
 import pytest
-from scenicdriver.route_planner.cancellation import RoutingTimeout
 
+from scenicdriver.route_planner.cancellation import RoutingTimeout
 from scenicdriver.route_planner.cost import evaluate_path, resolve_routing_policy
 from scenicdriver.route_planner.graph import Edge, EndpointRoadGraph, Node, RoadGraph
-from scenicdriver.route_planner.planner import _FrontierLabel, ScenicRoutePlanner
+from scenicdriver.route_planner.planner import ScenicRoutePlanner, _FrontierLabel
 
 _SEARCH_DIAGNOSTIC_KEYS = {
     "time_limit_seconds",
@@ -128,12 +128,12 @@ def test_large_graph_fastest_uses_reverse_same_edge_access() -> None:
     assert route.waypoints == [(0.0, 0.8), (0.0, 0.2)]
 
 
-
-
 def test_large_graph_fastest_checks_all_tied_edge_projections() -> None:
     graph = RoadGraph()
     for node_id in ("A", "B", "C", "D"):
-        graph.add_node(Node(id=node_id, lat=0.0, lon=0.0 if node_id in ("A", "C") else 1.0))
+        graph.add_node(
+            Node(id=node_id, lat=0.0, lon=0.0 if node_id in ("A", "C") else 1.0)
+        )
     graph.add_edge(
         Edge(
             id="a-bad",
@@ -199,9 +199,7 @@ def test_scenic_endpoint_overlay_keeps_all_tied_boundary_projections() -> None:
         )
     )
     for index in range(2_001):
-        graph.add_node(
-            Node(id=f"isolated-{index}", lat=10.0 + index, lon=10.0)
-        )
+        graph.add_node(Node(id=f"isolated-{index}", lat=10.0 + index, lon=10.0))
 
     coordinate_epoch = Node._coordinate_mutation_epoch
     planner = ScenicRoutePlanner(graph)
@@ -240,9 +238,7 @@ def _endpoint_overlay_graph(extra_nodes: int = 0) -> RoadGraph:
         )
     )
     for index in range(extra_nodes):
-        graph.add_node(
-            Node(id=f"unused-{index}", lat=20.0 + index, lon=20.0)
-        )
+        graph.add_node(Node(id=f"unused-{index}", lat=20.0 + index, lon=20.0))
     graph.find_nearest_edge_positions_with_distance(0.0, 0.25)
     return graph
 
@@ -254,8 +250,7 @@ def test_endpoint_overlay_structurally_shares_frozen_base_graph() -> None:
     edges_id = id(graph.edges)
     adjacency_id = id(graph.adjacency)
     adjacency_lists = {
-        node_id: id(traversals)
-        for node_id, traversals in graph.adjacency.items()
+        node_id: id(traversals) for node_id, traversals in graph.adjacency.items()
     }
     stamp = graph._heuristic_cache_stamp()
 
@@ -269,8 +264,7 @@ def test_endpoint_overlay_structurally_shares_frozen_base_graph() -> None:
     assert id(graph.edges) == edges_id
     assert id(graph.adjacency) == adjacency_id
     assert {
-        node_id: id(traversals)
-        for node_id, traversals in graph.adjacency.items()
+        node_id: id(traversals) for node_id, traversals in graph.adjacency.items()
     } == adjacency_lists
     assert graph._heuristic_cache_stamp() == stamp
     assert not hasattr(overlay.adjacency["A"], "append")
@@ -284,9 +278,7 @@ def _endpoint_setup_peak_bytes(graph: RoadGraph) -> int:
     gc.collect()
     tracemalloc.start()
     try:
-        overlay = ScenicRoutePlanner(graph)._endpoint_graph(
-            (0.0, 0.25), (0.0, 0.75)
-        )
+        overlay = ScenicRoutePlanner(graph)._endpoint_graph((0.0, 0.25), (0.0, 0.75))
         assert isinstance(overlay, EndpointRoadGraph)
         _, peak = tracemalloc.get_traced_memory()
         return peak
@@ -296,9 +288,7 @@ def _endpoint_setup_peak_bytes(graph: RoadGraph) -> int:
 
 def test_endpoint_overlay_allocation_does_not_scale_with_base_nodes() -> None:
     small_peak = _endpoint_setup_peak_bytes(_endpoint_overlay_graph())
-    large_peak = _endpoint_setup_peak_bytes(
-        _endpoint_overlay_graph(extra_nodes=10_000)
-    )
+    large_peak = _endpoint_setup_peak_bytes(_endpoint_overlay_graph(extra_nodes=10_000))
 
     assert large_peak <= small_peak + 128 * 1024
 
@@ -327,6 +317,7 @@ def test_scenic_hot_path_uses_structural_endpoint_overlay(
     assert len(observed) == 1
     assert observed[0].base_graph is planner.graph
 
+
 def test_large_scenic_and_baseline_reuse_endpoint_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -350,9 +341,7 @@ def test_large_scenic_and_baseline_reuse_endpoint_request(
         return original_search(*args, **kwargs)
 
     monkeypatch.setattr(planner, "_multi_access_builtin_path", capture_search)
-    scenic = planner.find_scenic_route(
-        (0.0, 0.25), (0.0, 0.75), q=0.0, kappa=1.0
-    )
+    scenic = planner.find_scenic_route((0.0, 0.25), (0.0, 0.75), q=0.0, kappa=1.0)
     baseline = planner.find_fastest_route((0.0, 0.25), (0.0, 0.75))
 
     assert scenic.edge_ids == baseline.edge_ids == ("base-edge",)
@@ -402,6 +391,7 @@ def test_same_planner_serializes_concurrent_endpoint_routes(
     ]
     assert max_active == 1
     assert planner.graph is graph
+
 
 def _route(planner: ScenicRoutePlanner, q: float, kappa: float):
     return planner.find_scenic_route(
@@ -554,6 +544,7 @@ def _pairwise_large_fastest_oracle(
                     best = (duration, [direct], start_projection, end_projection)
     return best
 
+
 def _edge_direction(edge: Edge) -> str:
     direction = getattr(edge, "direction", None)
     if direction is not None:
@@ -568,6 +559,7 @@ def _route_signature(route):
         route.traversal_ids,
         tuple(segment.direction for segment in route.segments),
     )
+
 
 def test_multi_access_matches_pairwise_oracle_for_tied_mixed_access(
     monkeypatch: pytest.MonkeyPatch,
@@ -587,12 +579,8 @@ def test_multi_access_matches_pairwise_oracle_for_tied_mixed_access(
     graph.add_edge(
         Edge("two-way", "2", "3", 1.0, 0.0, speed_limit_kmh=60, one_way=False)
     )
-    graph.add_edge(
-        Edge("out", "3", "4", 1.0, 0.0, speed_limit_kmh=60, one_way=True)
-    )
-    graph.add_edge(
-        Edge("last", "4", "5", 1.0, 0.0, speed_limit_kmh=60, one_way=False)
-    )
+    graph.add_edge(Edge("out", "3", "4", 1.0, 0.0, speed_limit_kmh=60, one_way=True))
+    graph.add_edge(Edge("last", "4", "5", 1.0, 0.0, speed_limit_kmh=60, one_way=False))
     planner = ScenicRoutePlanner(graph)
     monkeypatch.setattr(planner, "_ENDPOINT_OVERLAY_MAX_NODES", 0)
     monkeypatch.setattr(planner, "_LARGE_GRAPH_EDGE_THRESHOLD", 0)
@@ -605,12 +593,12 @@ def test_multi_access_matches_pairwise_oracle_for_tied_mixed_access(
     expected_ids = tuple(
         str(getattr(edge, "canonical_edge_id", edge.id)) for edge in oracle[1]
     )
-    expected_directions = tuple(
-        _edge_direction(edge) for edge in oracle[1]
-    )
+    expected_directions = tuple(_edge_direction(edge) for edge in oracle[1])
     assert actual.estimated_duration_minutes == pytest.approx(oracle[0])
     assert actual.edge_ids == expected_ids
-    assert tuple(segment.direction for segment in actual.segments) == expected_directions
+    assert (
+        tuple(segment.direction for segment in actual.segments) == expected_directions
+    )
 
 
 def test_multi_access_matches_pairwise_oracle_with_highway_exclusion(
@@ -622,18 +610,28 @@ def test_multi_access_matches_pairwise_oracle_with_highway_exclusion(
     graph.add_edge(
         Edge("highway", "0", "3", 1.0, 0.0, road_type="motorway", speed_limit_kmh=120)
     )
-    for start_id, end_id, edge_id in (("0", "1", "r1"), ("1", "2", "r2"), ("2", "3", "r3")):
+    for start_id, end_id, edge_id in (
+        ("0", "1", "r1"),
+        ("1", "2", "r2"),
+        ("2", "3", "r3"),
+    ):
         graph.add_edge(
-            Edge(edge_id, start_id, end_id, 1.0, 0.0, road_type="residential", speed_limit_kmh=30)
+            Edge(
+                edge_id,
+                start_id,
+                end_id,
+                1.0,
+                0.0,
+                road_type="residential",
+                speed_limit_kmh=30,
+            )
         )
     planner = ScenicRoutePlanner(graph)
     monkeypatch.setattr(planner, "_ENDPOINT_OVERLAY_MAX_NODES", 0)
     monkeypatch.setattr(planner, "_LARGE_GRAPH_EDGE_THRESHOLD", 0)
     start = (0.001, 0.0)
     end = (0.029, 0.0)
-    oracle = _pairwise_large_fastest_oracle(
-        planner, start, end, avoid_highways=True
-    )
+    oracle = _pairwise_large_fastest_oracle(planner, start, end, avoid_highways=True)
     assert oracle is not None
     actual = planner.find_fastest_route(start, end, avoid_highways=True)
     assert actual.edge_ids == tuple(
@@ -705,6 +703,7 @@ def test_multi_access_boundary_and_zero_length_routes(
     ]
     assert actual == expected
 
+
 def test_large_graph_fastest_route_uses_one_ranked_access_search(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -770,6 +769,8 @@ def test_large_graph_multi_access_preserves_reverse_direct_metadata(
     assert route.edge_ids == ("two-way",)
     assert route.traversal_ids == ("0:reverse:two-way",)
     assert route.segments[0].direction == "reverse"
+
+
 def test_large_graph_tie_breaks_middle_by_canonical_edge_sequence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -785,9 +786,7 @@ def test_large_graph_tie_breaks_middle_by_canonical_edge_sequence(
         graph.add_node(Node(node_id, lat, lon))
     for index in range(25):
         graph.add_node(Node(f"tie-isolated-{index}", 30.0 + index, 30.0))
-    graph.add_edge(
-        Edge("start", "S", "A", 1.0, 0.0, speed_limit_kmh=60, one_way=True)
-    )
+    graph.add_edge(Edge("start", "S", "A", 1.0, 0.0, speed_limit_kmh=60, one_way=True))
     graph.add_edge(
         Edge("z-diamond", "A", "B", 1.5, 0.0, speed_limit_kmh=60, one_way=True)
     )
@@ -800,9 +799,7 @@ def test_large_graph_tie_breaks_middle_by_canonical_edge_sequence(
     graph.add_edge(
         Edge("a-merge", "C", "D", 1.5, 0.0, speed_limit_kmh=60, one_way=True)
     )
-    graph.add_edge(
-        Edge("finish", "D", "G", 1.0, 0.0, speed_limit_kmh=60, one_way=True)
-    )
+    graph.add_edge(Edge("finish", "D", "G", 1.0, 0.0, speed_limit_kmh=60, one_way=True))
     planner = ScenicRoutePlanner(graph)
     monkeypatch.setattr(planner, "_LARGE_GRAPH_EDGE_THRESHOLD", 0)
 
@@ -824,17 +821,11 @@ def test_collapsed_ties_rank_by_canonical_edge_id(
         ("G", 0.04, 0.0),
     ):
         graph.add_node(Node(node_id, lat, lon))
-    graph.add_edge(
-        Edge("start", "S", "A", 1.0, 0.0, speed_limit_kmh=60, one_way=False)
-    )
-    z_diamond = Edge(
-        "z-storage", "A", "B", 1.5, 0.0, speed_limit_kmh=60, one_way=True
-    )
+    graph.add_edge(Edge("start", "S", "A", 1.0, 0.0, speed_limit_kmh=60, one_way=False))
+    z_diamond = Edge("z-storage", "A", "B", 1.5, 0.0, speed_limit_kmh=60, one_way=True)
     z_diamond.canonical_edge_id = "a-canonical"
     graph.add_edge(z_diamond)
-    a_diamond = Edge(
-        "a-storage", "A", "C", 1.5, 0.0, speed_limit_kmh=60, one_way=True
-    )
+    a_diamond = Edge("a-storage", "A", "C", 1.5, 0.0, speed_limit_kmh=60, one_way=True)
     a_diamond.canonical_edge_id = "z-canonical"
     graph.add_edge(a_diamond)
     z_merge = Edge(
@@ -863,6 +854,8 @@ def test_collapsed_ties_rank_by_canonical_edge_id(
         "a-merge-canonical",
         "finish",
     )
+
+
 def test_forward_large_access_ties_use_canonical_edge_ids(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -875,28 +868,16 @@ def test_forward_large_access_ties_use_canonical_edge_ids(
         ("G", 0.03, 0.0),
     ):
         graph.add_node(Node(node_id, lat, lon))
-    graph.add_edge(
-        Edge("start", "S", "X", 1.0, 0.0, speed_limit_kmh=60, one_way=True)
-    )
-    z_storage = Edge(
-        "z-storage", "X", "A", 1.0, 0.0, speed_limit_kmh=60, one_way=True
-    )
+    graph.add_edge(Edge("start", "S", "X", 1.0, 0.0, speed_limit_kmh=60, one_way=True))
+    z_storage = Edge("z-storage", "X", "A", 1.0, 0.0, speed_limit_kmh=60, one_way=True)
     z_storage.canonical_edge_id = "a-canonical"
     graph.add_edge(z_storage)
-    a_storage = Edge(
-        "a-storage", "X", "A", 1.0, 0.0, speed_limit_kmh=60, one_way=True
-    )
+    a_storage = Edge("a-storage", "X", "A", 1.0, 0.0, speed_limit_kmh=60, one_way=True)
     a_storage.canonical_edge_id = "z-canonical"
     graph.add_edge(a_storage)
-    graph.add_edge(
-        Edge("x-b", "X", "B", 1.0, 0.0, speed_limit_kmh=60, one_way=True)
-    )
-    graph.add_edge(
-        Edge("a-g", "A", "G", 1.0, 0.0, speed_limit_kmh=60, one_way=False)
-    )
-    graph.add_edge(
-        Edge("b-g", "B", "G", 1.0, 0.0, speed_limit_kmh=60, one_way=False)
-    )
+    graph.add_edge(Edge("x-b", "X", "B", 1.0, 0.0, speed_limit_kmh=60, one_way=True))
+    graph.add_edge(Edge("a-g", "A", "G", 1.0, 0.0, speed_limit_kmh=60, one_way=False))
+    graph.add_edge(Edge("b-g", "B", "G", 1.0, 0.0, speed_limit_kmh=60, one_way=False))
     planner = ScenicRoutePlanner(graph)
     monkeypatch.setattr(planner, "_LARGE_GRAPH_EDGE_THRESHOLD", 0)
     monkeypatch.setattr(planner, "_ENDPOINT_OVERLAY_MAX_NODES", 0)
@@ -914,9 +895,7 @@ def test_large_graph_tie_breaks_reversed_parallel_edges(
         graph.add_node(Node(node_id, lat, 0.0))
     for index in range(25):
         graph.add_node(Node(f"parallel-isolated-{index}", 30.0 + index, 30.0))
-    graph.add_edge(
-        Edge("start", "S", "A", 1.0, 0.0, speed_limit_kmh=60, one_way=True)
-    )
+    graph.add_edge(Edge("start", "S", "A", 1.0, 0.0, speed_limit_kmh=60, one_way=True))
     graph.add_edge(
         Edge(
             "z-parallel",
@@ -945,6 +924,7 @@ def test_large_graph_tie_breaks_reversed_parallel_edges(
     route = planner.find_fastest_route((0.005, 0.0), (0.02, 0.0))
 
     assert route.edge_ids == ("start", "a-parallel")
+
 
 def test_oracle_fastest_and_scenic_differ_and_detour_unlocks() -> None:
     planner = ScenicRoutePlanner(_tradeoff_graph())
@@ -1018,7 +998,9 @@ def test_oracle_intermediate_q_selects_tradeoff_path() -> None:
 
 def test_oracle_simple_paths_do_not_exploit_cycles() -> None:
     route = _route(ScenicRoutePlanner(_tradeoff_graph()), q=1.0, kappa=20.0)
-    node_ids = [route.segments[0].start[0]] + [segment.end[0] for segment in route.segments]
+    node_ids = [route.segments[0].start[0]] + [
+        segment.end[0] for segment in route.segments
+    ]
     assert len(node_ids) == len(set(node_ids))
     assert route.edge_ids == ("scenic-1", "scenic-2")
 
@@ -1068,7 +1050,9 @@ def test_oracle_highway_filter_is_hard_for_baseline_and_scenic(
     )
     planner = ScenicRoutePlanner(graph)
 
-    assert _route_for_graph(planner, q=0.0, kappa=4.0, avoid_highways=True).edge_ids == (
+    assert _route_for_graph(
+        planner, q=0.0, kappa=4.0, avoid_highways=True
+    ).edge_ids == (
         "secondary-1",
         "secondary-2",
     )
@@ -1144,9 +1128,7 @@ def test_primary_shortcut_is_excluded_by_checked_filter() -> None:
         "residential-detour",
     )
 
-    fastest = planner.find_fastest_route(
-        (0.0, 0.0), (0.02, 0.0), avoid_highways=True
-    )
+    fastest = planner.find_fastest_route((0.0, 0.0), (0.02, 0.0), avoid_highways=True)
     with pytest.raises(
         ValueError, match="No route satisfies the requested duration cap"
     ):
@@ -1174,6 +1156,7 @@ def test_primary_shortcut_is_excluded_by_checked_filter() -> None:
     assert scenic.edge_ids == ("secondary-detour", "residential-detour")
     assert all(segment.road_type != "primary" for segment in scenic.segments)
     assert scenic.highway_count == 0
+
 
 def test_large_search_fallback_preserves_highway_filter(
     monkeypatch: pytest.MonkeyPatch,
@@ -1225,9 +1208,7 @@ def test_large_search_fallback_preserves_highway_filter(
         lambda *args, **kwargs: None,
     )
 
-    route = planner.find_fastest_route(
-        (0.0, 0.0), (0.02, 0.0), avoid_highways=True
-    )
+    route = planner.find_fastest_route((0.0, 0.0), (0.02, 0.0), avoid_highways=True)
 
     assert route.edge_ids == ("residential-detour", "residential-finish")
 
@@ -1318,6 +1299,7 @@ def test_avoid_highways_rejects_highway_only_connectivity_but_keeps_residential_
         segment.road_type not in {"motorway", "trunk"} for segment in scenic.segments
     )
 
+
 def _route_for_graph(
     planner: ScenicRoutePlanner,
     *,
@@ -1368,25 +1350,19 @@ def test_oracle_cap_accepts_exact_boundary_and_rejects_over_cap() -> None:
         )
     )
     planner = ScenicRoutePlanner(graph)
-    exact = planner.find_scenic_route(
-        (0.0, 0.0), (0.02, 0.0), q=1.0, kappa=1.5
-    )
-    over = planner.find_scenic_route(
-        (0.0, 0.0), (0.02, 0.0), q=1.0, kappa=1.4
-    )
+    exact = planner.find_scenic_route((0.0, 0.0), (0.02, 0.0), q=1.0, kappa=1.5)
+    over = planner.find_scenic_route((0.0, 0.0), (0.02, 0.0), q=1.0, kappa=1.4)
 
     assert exact.edge_ids == ("boundary-1", "boundary-2")
-    assert exact.estimated_duration_minutes == pytest.approx(
-        exact.duration_cap_minutes
-    )
+    assert exact.estimated_duration_minutes == pytest.approx(exact.duration_cap_minutes)
     assert over.edge_ids == ("fast",)
     assert over.estimated_duration_minutes <= over.duration_cap_minutes
+
+
 def test_production_frontier_reports_exact_completion_certificate() -> None:
     graph = _tradeoff_graph()
     for index in range(25):
-        graph.add_node(
-            Node(id=f"isolated-{index}", lat=10.0 + index, lon=10.0)
-        )
+        graph.add_node(Node(id=f"isolated-{index}", lat=10.0 + index, lon=10.0))
 
     route = _route(ScenicRoutePlanner(graph), q=0.5, kappa=4.0)
 
@@ -1425,9 +1401,7 @@ def test_highway_preference_keeps_duration_fastest_feasibility_seed() -> None:
         )
     )
     for index in range(25):
-        graph.add_node(
-            Node(id=f"isolated-{index}", lat=10.0 + index, lon=10.0)
-        )
+        graph.add_node(Node(id=f"isolated-{index}", lat=10.0 + index, lon=10.0))
 
     route = ScenicRoutePlanner(graph).find_scenic_route(
         (0.0, 0.0),
@@ -1640,6 +1614,8 @@ def test_production_near_tie_over_cap_is_rejected_with_strict_tolerance() -> Non
 
     assert route.edge_ids == ("fast",)
     assert route.estimated_duration_minutes <= route.duration_cap_minutes
+
+
 def test_reverse_identity_is_stable_across_compiled_threshold() -> None:
     def make_graph(extra: bool) -> RoadGraph:
         graph = RoadGraph()
@@ -1694,10 +1670,11 @@ def test_reverse_identity_is_stable_across_compiled_threshold() -> None:
     )
 
     assert compiled.edge_ids == bounded.edge_ids == ("foo", "foo::rev")
-    assert [
-        segment.direction for segment in compiled.segments
-    ] == [segment.direction for segment in bounded.segments]
+    assert [segment.direction for segment in compiled.segments] == [
+        segment.direction for segment in bounded.segments
+    ]
     assert compiled.traversal_ids == bounded.traversal_ids
+
 
 def test_compiled_unreachable_cache_short_circuits_python_fallback(
     monkeypatch: pytest.MonkeyPatch,
@@ -1722,21 +1699,27 @@ def test_compiled_unreachable_cache_short_circuits_python_fallback(
     planner.cost_function.strict_highways = True
     cost_function = planner._make_fastest_cost_function()
 
-    assert planner._a_star(
-        graph.nodes["S"],
-        graph.nodes["G"],
-        cost_function=cost_function,
-    ) is None
+    assert (
+        planner._a_star(
+            graph.nodes["S"],
+            graph.nodes["G"],
+            cost_function=cost_function,
+        )
+        is None
+    )
 
     def fail_if_recomputed(*args: object, **kwargs: object) -> None:
         raise AssertionError("compiled reachability miss was not cached")
 
     monkeypatch.setattr(planner, "_compiled_builtin_path", fail_if_recomputed)
-    assert planner._a_star(
-        graph.nodes["S"],
-        graph.nodes["G"],
-        cost_function=cost_function,
-    ) is None
+    assert (
+        planner._a_star(
+            graph.nodes["S"],
+            graph.nodes["G"],
+            cost_function=cost_function,
+        )
+        is None
+    )
 
 
 def test_reachability_cache_drops_previous_graph_epoch() -> None:
@@ -2132,9 +2115,7 @@ def _shared_root_beam_graph() -> RoadGraph:
     )
     for index in range(20):
         branch = f"B{index:02d}"
-        graph.add_node(
-            Node(id=branch, lat=0.02, lon=index * 0.001)
-        )
+        graph.add_node(Node(id=branch, lat=0.02, lon=index * 0.001))
         graph.add_edge(
             Edge(
                 id=f"branch-{index:02d}-in",
@@ -2175,9 +2156,7 @@ def test_corridor_warm_start_finds_material_detour_and_respects_cap() -> None:
         max_detour_factor=3.0,
         scenic_priority=True,
     )
-    with pytest.raises(
-        RoutingTimeout, match="without a scenic route"
-    ):
+    with pytest.raises(RoutingTimeout, match="without a scenic route"):
         planner.find_scenic_route(
             (0.0, 0.0),
             (0.03, 0.0),
@@ -2192,10 +2171,7 @@ def test_corridor_warm_start_finds_material_detour_and_respects_cap() -> None:
         "scenic-1",
         "scenic-2",
     )
-    assert (
-        scenic.normalized_scenic_score
-        >= fastest.normalized_scenic_score + 0.3
-    )
+    assert scenic.normalized_scenic_score >= fastest.normalized_scenic_score + 0.3
     assert 1.0 < scenic.actual_duration_ratio <= 3.0 + 1e-12
     assert len(scenic.waypoints) == len(set(scenic.waypoints))
 
@@ -2220,28 +2196,21 @@ def test_beam_uses_capacity_when_paths_share_first_edge() -> None:
         0.0,
     )
 
-    identities = {
-        tuple(edge.id for edge in path)
-        for path in paths
-    }
+    identities = {tuple(edge.id for edge in path) for path in paths}
     assert len(identities) == 20
     assert all(path[0] == "shared-root" for path in identities)
 
 
 def test_local_detour_budget_counts_final_replacement_edge() -> None:
     corridor = _production_corridor_diversity_graph()
-    corridor_paths = ScenicRoutePlanner(
-        corridor
-    )._frontier_local_detour_paths(
+    corridor_paths = ScenicRoutePlanner(corridor)._frontier_local_detour_paths(
         [[corridor.edges["direct"]]],
         avoid_highways=False,
         duration_cap_minutes=10.0,
         budget=2,
     )
     lower_prefix = _production_lower_prefix_multiedge_detour_graph()
-    lower_prefix_paths = ScenicRoutePlanner(
-        lower_prefix
-    )._frontier_local_detour_paths(
+    lower_prefix_paths = ScenicRoutePlanner(lower_prefix)._frontier_local_detour_paths(
         [[lower_prefix.edges["slow-finish"]]],
         avoid_highways=False,
         duration_cap_minutes=10.0,
@@ -2253,8 +2222,7 @@ def test_local_detour_budget_counts_final_replacement_edge() -> None:
         for path in corridor_paths
     )
     assert any(
-        tuple(edge.id for edge in path)
-        == ("detour-1", "detour-2", "detour-3")
+        tuple(edge.id for edge in path) == ("detour-1", "detour-2", "detour-3")
         for path in lower_prefix_paths
     )
 
@@ -2332,6 +2300,7 @@ def test_exact_routes_report_zero_frontier_diagnostics(q: float) -> None:
     assert diagnostics["elapsed_ms"] == pytest.approx(0.0)
     assert diagnostics["mode"] == "exact"
 
+
 def test_production_frontier_finds_optimum_and_completes_exactly() -> None:
     planner = ScenicRoutePlanner(_force_production(_tradeoff_graph()))
 
@@ -2400,9 +2369,7 @@ def test_production_routes_support_multiple_divergences_and_rejoins(
     add_edge("scenic-y-d", "Y", "D", scenic_score=10.0)
 
     planner = ScenicRoutePlanner(_force_production(graph))
-    monkeypatch.setattr(
-        planner, "_COMPILED_SCENIC_MIN_NODES", compiled_threshold
-    )
+    monkeypatch.setattr(planner, "_COMPILED_SCENIC_MIN_NODES", compiled_threshold)
     monkeypatch.setattr(planner, "_LARGE_GRAPH_EDGE_THRESHOLD", 0)
     monkeypatch.setattr(planner, "_COLLAPSED_ACCESS_NODE_THRESHOLD", 0)
     route = planner.find_scenic_route(
@@ -2491,9 +2458,7 @@ def test_production_frontier_rejects_cycles_and_enforces_reverse_cap() -> None:
         graph.nodes["G"], False, 6.0
     )
     assert bounds["S"] == pytest.approx(6.0)
-    route = planner.find_scenic_route(
-        (0.0, 0.0), (0.03, 0.0), q=1.0, kappa=1.0
-    )
+    route = planner.find_scenic_route((0.0, 0.0), (0.03, 0.0), q=1.0, kappa=1.0)
     node_ids = [route.segments[0].start[0]] + [
         segment.end[0] for segment in route.segments
     ]
@@ -2527,9 +2492,7 @@ def test_production_frontier_timeout_without_candidate_raises(
 ) -> None:
     planner = ScenicRoutePlanner(_force_production(_tradeoff_graph()))
     planner._frontier_time_limit_seconds = 1.0
-    monkeypatch.setattr(
-        planner, "_frontier_warm_start_paths", lambda *_args: []
-    )
+    monkeypatch.setattr(planner, "_frontier_warm_start_paths", lambda *_args: [])
     ticks = [0.0, 0.0, 0.0]
     monkeypatch.setattr(
         planner,
@@ -2537,10 +2500,9 @@ def test_production_frontier_timeout_without_candidate_raises(
         lambda: ticks.pop(0) if ticks else 2.0,
     )
 
-    with pytest.raises(
-        RoutingTimeout, match="without a scenic route"
-    ):
+    with pytest.raises(RoutingTimeout, match="without a scenic route"):
         _route(planner, q=1.0, kappa=4.0)
+
 
 def test_production_frontier_timeout_with_scenic_candidate_certifies_bound(
     monkeypatch: pytest.MonkeyPatch,
@@ -2566,9 +2528,7 @@ def test_production_frontier_timeout_with_scenic_candidate_certifies_bound(
     assert diagnostics["labels_generated"] >= diagnostics["labels_expanded"] >= 0
     assert diagnostics["labels_pruned"] >= 0
     assert (
-        diagnostics["max_frontier_size"]
-        >= diagnostics["remaining_frontier_size"]
-        >= 0
+        diagnostics["max_frontier_size"] >= diagnostics["remaining_frontier_size"] >= 0
     )
     assert diagnostics["remaining_frontier_size"] <= diagnostics["labels_generated"]
     assert diagnostics["deadline_reached"] is True
@@ -2594,6 +2554,7 @@ def test_scenic_priority_maximizes_score_under_duration_cap() -> None:
     ]
     assert len(node_ids) == len(set(node_ids))
 
+
 def test_compiled_endpoint_scenic_priority_searches_scenic_accesses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2613,6 +2574,7 @@ def test_compiled_endpoint_scenic_priority_searches_scenic_accesses(
     assert route.algorithm == "compiled-lagrangian-endpoint-search"
     assert route.average_scenic_score == pytest.approx(10.0)
     assert route.estimated_duration_minutes <= route.duration_cap_minutes
+
 
 def test_production_frontier_preserves_interior_endpoint_access(
     monkeypatch: pytest.MonkeyPatch,
@@ -2676,6 +2638,7 @@ def test_compiled_endpoint_collapsed_boundaries_preserve_fastest_and_scenic(
     ]
     assert scenic.estimated_duration_minutes <= scenic.duration_cap_minutes
 
+
 def test_scenic_priority_overrides_zero_weight_shortcut() -> None:
     route = ScenicRoutePlanner(_tradeoff_graph()).find_scenic_route(
         (0.0, 0.0),
@@ -2688,6 +2651,7 @@ def test_scenic_priority_overrides_zero_weight_shortcut() -> None:
     assert route.edge_ids == ("scenic-1", "scenic-2")
     assert route.estimated_duration_minutes <= route.duration_cap_minutes
 
+
 def test_compact_reverse_csr_has_numeric_positions_and_inbound_mapping() -> None:
     graph = RoadGraph()
     for node_id in ("S", "A", "G"):
@@ -2695,9 +2659,7 @@ def test_compact_reverse_csr_has_numeric_positions_and_inbound_mapping() -> None
     graph.add_edge(
         Edge("forward", "S", "A", 1.0, 5.0, speed_limit_kmh=60, one_way=True)
     )
-    graph.add_edge(
-        Edge("finish", "A", "G", 1.0, 5.0, speed_limit_kmh=60, one_way=True)
-    )
+    graph.add_edge(Edge("finish", "A", "G", 1.0, 5.0, speed_limit_kmh=60, one_way=True))
     planner = ScenicRoutePlanner(graph)
     topology = planner._csr_topology()
     assert topology is not None
@@ -2707,8 +2669,11 @@ def test_compact_reverse_csr_has_numeric_positions_and_inbound_mapping() -> None
     assert topology.reverse_indptr.dtype.kind in "iu"
     assert topology.reverse_indices.dtype.kind in "iu"
     assert topology.reverse_positions.dtype.kind in "iu"
-    assert topology.reverse_indptr.nbytes + topology.reverse_indices.nbytes + topology.reverse_positions.nbytes <= (
-        32 * (len(topology.node_ids) + len(topology.indices))
+    assert (
+        topology.reverse_indptr.nbytes
+        + topology.reverse_indices.nbytes
+        + topology.reverse_positions.nbytes
+        <= (32 * (len(topology.node_ids) + len(topology.indices)))
     )
     goal_index = topology.node_index["G"]
     reverse_start = int(topology.reverse_indptr[goal_index])
@@ -2772,9 +2737,7 @@ def test_target_bounded_builtin_search_matches_canonical_without_reverse_map(
     actual = planner._bidirectional_builtin_path(
         graph.get_node("0"), graph.get_node("19"), fastest
     )
-    assert [edge.id for edge in actual or []] == [
-        edge.id for edge in expected or []
-    ]
+    assert [edge.id for edge in actual or []] == [edge.id for edge in expected or []]
     assert (
         planner._bidirectional_builtin_path(
             graph.get_node("19"), graph.get_node("0"), fastest
@@ -2789,9 +2752,7 @@ def test_target_bounded_query_has_no_dense_node_state(
     graph = RoadGraph()
     for index in range(2_000):
         graph.add_node(Node(str(index), 0.0, float(index)))
-    graph.add_edge(
-        Edge("only", "0", "1", 1.0, 5.0, speed_limit_kmh=60, one_way=True)
-    )
+    graph.add_edge(Edge("only", "0", "1", 1.0, 5.0, speed_limit_kmh=60, one_way=True))
     planner = ScenicRoutePlanner(graph)
     planner._LARGE_GRAPH_EDGE_THRESHOLD = 0
     planner.prewarm_routing_cache()

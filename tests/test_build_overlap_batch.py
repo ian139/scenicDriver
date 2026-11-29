@@ -11,7 +11,9 @@ import pytest
 from scripts.annotation.build_overlap_batch import main
 
 
-def _run(tmp_path: Path, annotations_csv: Path, *extra: str) -> tuple[pd.DataFrame, dict]:
+def _run(
+    tmp_path: Path, annotations_csv: Path, *extra: str
+) -> tuple[pd.DataFrame, dict]:
     output_csv = tmp_path / "overlap.csv"
     argv = [
         "build_overlap_batch.py",

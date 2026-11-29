@@ -1,32 +1,29 @@
-"""
+r"""
 Rebuild report artifacts from labels.csv and its admitted source run.json.
 
 Labels alone cannot recover provenance. In-place rebuilds leave run.json untouched
 and write rebuild.json; a new output directory receives the full source identity.
+
+Usage:
+    uv run python scripts/reports/rebuild_report_from_labels.py \
+        --labels-csv <labels-csv>
 """
 
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import json
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 from typing import Any
 
 import pandas as pd
 
-import sys
-
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.classifier.model import TERRAIN_CLASSES  # noqa: E402
-from scenicdriver.heuristics.labeler import parse_tile_coords  # noqa: E402
-from scenicdriver.heuristics.report import build_report, recover_report_run_info  # noqa: E402
+from scenicdriver.classifier.model import TERRAIN_CLASSES
+from scenicdriver.heuristics.labeler import parse_tile_coords
+from scenicdriver.heuristics.report import build_report, recover_report_run_info
 
 
 def parse_args() -> argparse.Namespace:
@@ -34,7 +31,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--labels-csv", type=Path, required=True)
     parser.add_argument("--report-dir", type=Path, default=None)
     parser.add_argument(
-        "--source-run-json", type=Path, default=None,
+        "--source-run-json",
+        type=Path,
+        default=None,
         help="Admitted source run record (default: run.json beside labels.csv); required for labels-only inputs.",
     )
     parser.add_argument("--raw-dir", type=str, default="data/raw")
@@ -97,7 +96,9 @@ def main() -> None:
     try:
         source_record = json.loads(source_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise ValueError(f"Cannot recover source identity from {source_path}; {guidance}") from exc
+        raise ValueError(
+            f"Cannot recover source identity from {source_path}; {guidance}"
+        ) from exc
     run_info = recover_report_run_info(
         source_record, source=str(source_path), guidance=guidance
     )
@@ -126,7 +127,9 @@ def main() -> None:
     record_path = run_dir / "run.json"
     if record_path.exists():
         if run_dir.resolve() != source_path.parent.resolve():
-            raise ValueError("Output run.json already exists; use a new --report-dir to preserve its provenance.")
+            raise ValueError(
+                "Output run.json already exists; use a new --report-dir to preserve its provenance."
+            )
         record_path = run_dir / "rebuild.json"
         if record_path.resolve() == source_path.resolve():
             record_path = run_dir / "rebuild-record.json"
@@ -144,7 +147,7 @@ def main() -> None:
     run_record = {
         **source_record,
         "run_name": run_name,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "labels_path": str(labels_csv),
         "report_dir": str(report_dir),
         "summary": report_json["summary"],

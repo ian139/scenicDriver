@@ -1,4 +1,4 @@
-"""
+r"""
 Build a deterministic human benchmark split and agreement report.
 
 Example:
@@ -15,20 +15,13 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.active_learning.common import sha256_file, validate_run_name  # noqa: E402
-
+from scenicdriver.active_learning.common import sha256_file, validate_run_name
 
 BOOL_TRUE = {"1", "true", "yes", "y", "t", "on"}
 

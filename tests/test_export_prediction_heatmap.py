@@ -18,11 +18,7 @@ import numpy as np
 import pytest
 import torch
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
-
-from scripts.modeling.export_prediction_heatmap import (  # noqa: E402
+from scripts.modeling.export_prediction_heatmap import (
     LABELS_COLUMNS,
     export_heatmap_run,
 )
@@ -710,8 +706,13 @@ def test_export_union_compatibility(pool: dict[str, object], tmp_path: Path) -> 
     assert res["summary"]["total_tiles"] == N_TILES
 
 
-def test_sparse_original_rows_map_predictions(pool: dict[str, object], tmp_path: Path) -> None:
-    from scenicdriver.scenic_scorer.active_evaluation import load_model_checkpoint, predict_dataset
+def test_sparse_original_rows_map_predictions(
+    pool: dict[str, object], tmp_path: Path
+) -> None:
+    from scenicdriver.scenic_scorer.active_evaluation import (
+        load_model_checkpoint,
+        predict_dataset,
+    )
 
     originals = np.array([19, 3, 22, 8], dtype=np.int64)
     rows = [dict(row) for row in pool["rows"]]
@@ -731,18 +732,28 @@ def test_sparse_original_rows_map_predictions(pool: dict[str, object], tmp_path:
     labels = _read_labels(Path(result["run_dir"]) / "labels.csv")
     model = load_model_checkpoint(pool["ckpt"], device="cpu", is_candidate=True)
     predictions = predict_dataset(
-        model, pool["embeddings"][originals], pool["terrain"][originals],
-        pool["class_logits"][originals], batch_size=7, device="cpu",
+        model,
+        pool["embeddings"][originals],
+        pool["terrain"][originals],
+        pool["class_logits"][originals],
+        batch_size=7,
+        device="cpu",
     )
-    assert [row["image_path"] for row in labels] == [rows[i]["image_path"] for i in originals]
-    np.testing.assert_allclose([float(row["scenic_score"]) for row in labels], predictions)
+    assert [row["image_path"] for row in labels] == [
+        rows[i]["image_path"] for i in originals
+    ]
+    np.testing.assert_allclose(
+        [float(row["scenic_score"]) for row in labels], predictions
+    )
 
 
 @pytest.mark.parametrize("indices", [[0, 0], [-1, 1], [0, N_TILES]])
 def test_invalid_original_rows_fail_closed(pool, tmp_path, indices) -> None:
     np.savez(
-        pool["npz"], embeddings=pool["embeddings"][:2],
-        terrain_features=pool["terrain"][:2], class_logits=pool["class_logits"][:2],
+        pool["npz"],
+        embeddings=pool["embeddings"][:2],
+        terrain_features=pool["terrain"][:2],
+        class_logits=pool["class_logits"][:2],
         row_indices=np.array(indices, dtype=np.int64),
     )
     with pytest.raises(ValueError, match="row_indices|expected exactly"):
@@ -754,7 +765,8 @@ def _regression_export(tmp_path, paths=("train", "test-b", "test-a", "validation
     path = tmp_path / "regression.npz"
     n = len(paths)
     np.savez(
-        path, vit_embeddings=np.arange(n, dtype=np.float32).reshape(n, 1),
+        path,
+        vit_embeddings=np.arange(n, dtype=np.float32).reshape(n, 1),
         terrain_features=np.zeros((n, 1), dtype=np.float32),
         class_logits=np.zeros((n, 1), dtype=np.float32),
         scenic_scores=np.full(n, 5, dtype=np.float32),
@@ -768,20 +780,25 @@ def _benchmark_files(tmp_path):
 
     split_path = tmp_path / "benchmark.csv"
     labels_path = tmp_path / "mixed.csv"
-    pd.DataFrame({
-        "image_path": ["test-a", "validation", "train", "test-b"],
-        "split": ["test", "validation", "train", "test"],
-    }).to_csv(split_path, index=False)
-    pd.DataFrame({
-        "image_path": ["validation", "test-a", "train", "test-b", "skipped-export"],
-        "scenic_score": [5, 5, 5, 5, 5],
-        "scenic_human": [6, 2, np.nan, 8, np.nan],
-    }).to_csv(labels_path, index=False)
+    pd.DataFrame(
+        {
+            "image_path": ["test-a", "validation", "train", "test-b"],
+            "split": ["test", "validation", "train", "test"],
+        }
+    ).to_csv(split_path, index=False)
+    pd.DataFrame(
+        {
+            "image_path": ["validation", "test-a", "train", "test-b", "skipped-export"],
+            "scenic_score": [5, 5, 5, 5, 5],
+            "scenic_human": [6, 2, np.nan, 8, np.nan],
+        }
+    ).to_csv(labels_path, index=False)
     return labels_path, split_path
 
 
 def test_baseline_excludes_fixed_heldout_by_physical_tile(tmp_path) -> None:
     import pandas as pd
+
     from scripts.modeling.regression_split import holdout_population_mask
 
     paths = (
@@ -792,17 +809,26 @@ def test_baseline_excludes_fixed_heldout_by_physical_tile(tmp_path) -> None:
     )
     dataset = _regression_export(tmp_path, paths)
     labels = tmp_path / "labels.csv"
-    pd.DataFrame({"image_path": paths, "scenic_score": [5] * len(paths)}).to_csv(labels, index=False)
-    split = tmp_path / "benchmark.csv"
-    pd.DataFrame({"image_path": [paths[0], paths[3]], "split": ["test", "train"]}).to_csv(
-        split, index=False
+    pd.DataFrame({"image_path": paths, "scenic_score": [5] * len(paths)}).to_csv(
+        labels, index=False
     )
-    assert holdout_population_mask(dataset, labels, split, holdout_buffer_tiles=1).tolist() == [
-        False, False, False, True,
+    split = tmp_path / "benchmark.csv"
+    pd.DataFrame(
+        {"image_path": [paths[0], paths[3]], "split": ["test", "train"]}
+    ).to_csv(split, index=False)
+    assert holdout_population_mask(
+        dataset, labels, split, holdout_buffer_tiles=1
+    ).tolist() == [
+        False,
+        False,
+        False,
+        True,
     ]
 
 
-def test_benchmark_uses_human_targets_with_reordered_and_skipped_exports(tmp_path) -> None:
+def test_benchmark_uses_human_targets_with_reordered_and_skipped_exports(
+    tmp_path,
+) -> None:
     from scripts.modeling.compare_regression_on_benchmark import benchmark_dataset
 
     dataset = _regression_export(tmp_path)
@@ -812,14 +838,23 @@ def test_benchmark_uses_human_targets_with_reordered_and_skipped_exports(tmp_pat
     assert [float(selected[i][3][0]) for i in range(len(selected))] == [2, 8]
 
 
-@pytest.mark.parametrize("problem", ["missing", "duplicate", "weak-only", "nan", "out-of-range", "duplicate-split"])
+@pytest.mark.parametrize(
+    "problem",
+    ["missing", "duplicate", "weak-only", "nan", "out-of-range", "duplicate-split"],
+)
 def test_benchmark_rejects_incomplete_or_nonhuman_population(tmp_path, problem) -> None:
     import pandas as pd
+
     from scripts.modeling.compare_regression_on_benchmark import benchmark_dataset
 
-    paths = ("train", "test-a", "validation") if problem == "missing" else (
-        ("train", "test-a", "test-a", "test-b") if problem == "duplicate"
-        else ("train", "test-b", "test-a", "validation")
+    paths = (
+        ("train", "test-a", "validation")
+        if problem == "missing"
+        else (
+            ("train", "test-a", "test-a", "test-b")
+            if problem == "duplicate"
+            else ("train", "test-b", "test-a", "validation")
+        )
     )
     dataset = _regression_export(tmp_path, paths)
     labels, split = _benchmark_files(tmp_path)
@@ -838,9 +873,11 @@ def test_benchmark_rejects_incomplete_or_nonhuman_population(tmp_path, problem) 
         benchmark_dataset(dataset, labels, split)
 
 
-def test_comparison_measures_both_checkpoints_on_same_human_population(tmp_path, monkeypatch) -> None:
-    from scripts.modeling.compare_regression_on_benchmark import main
+def test_comparison_measures_both_checkpoints_on_same_human_population(
+    tmp_path, monkeypatch
+) -> None:
     from scenicdriver.scenic_scorer.regression import ScenicRegressionModel
+    from scripts.modeling.compare_regression_on_benchmark import main
 
     dataset = _regression_export(tmp_path)
     labels, split = _benchmark_files(tmp_path)
@@ -852,18 +889,38 @@ def test_comparison_measures_both_checkpoints_on_same_human_population(tmp_path,
                 parameter.zero_()
             model.network[-2].bias.fill_(math.log(prediction / (10 - prediction)))
         checkpoint = tmp_path / f"{name}.pt"
-        torch.save({
-            "model_state_dict": model.state_dict(), "vit_dim": 1,
-            "terrain_dim": 1, "num_classes": 1,
-        }, checkpoint)
+        torch.save(
+            {
+                "model_state_dict": model.state_dict(),
+                "vit_dim": 1,
+                "terrain_dim": 1,
+                "num_classes": 1,
+            },
+            checkpoint,
+        )
         checkpoints.append(checkpoint)
     output = tmp_path / "comparison.json"
-    monkeypatch.setattr(sys, "argv", [
-        "compare", "--dataset", str(dataset), "--labels-csv", str(labels),
-        "--benchmark-split-csv", str(split), "--baseline-checkpoint", str(checkpoints[0]),
-        "--candidate-checkpoint", str(checkpoints[1]), "--output-json", str(output),
-        "--device", "cpu",
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "compare",
+            "--dataset",
+            str(dataset),
+            "--labels-csv",
+            str(labels),
+            "--benchmark-split-csv",
+            str(split),
+            "--baseline-checkpoint",
+            str(checkpoints[0]),
+            "--candidate-checkpoint",
+            str(checkpoints[1]),
+            "--output-json",
+            str(output),
+            "--device",
+            "cpu",
+        ],
+    )
     main()
     summary = json.loads(output.read_text())
     assert summary["baseline"]["samples"] == summary["candidate"]["samples"] == 2
@@ -874,17 +931,31 @@ def test_comparison_measures_both_checkpoints_on_same_human_population(tmp_path,
 
 
 @pytest.mark.parametrize("epochs", ["0", "-1"])
-def test_zero_epoch_baseline_rejected_before_saved_claim(tmp_path, monkeypatch, capsys, epochs) -> None:
+def test_zero_epoch_baseline_rejected_before_saved_claim(
+    tmp_path, monkeypatch, capsys, epochs
+) -> None:
     from scripts.modeling.train_regression_baseline import main
 
     output = tmp_path / "checkpoint.pt"
-    monkeypatch.setattr(sys, "argv", [
-        "train", "--dataset", str(tmp_path / "absent.npz"),
-        "--benchmark-split-csv", str(tmp_path / "absent.csv"),
-        "--labels-csv", str(tmp_path / "absent-labels.csv"),
-        "--classifier-checkpoint", str(tmp_path / "absent-classifier.pt"),
-        "--output", str(output), "--epochs", epochs,
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "train",
+            "--dataset",
+            str(tmp_path / "absent.npz"),
+            "--benchmark-split-csv",
+            str(tmp_path / "absent.csv"),
+            "--labels-csv",
+            str(tmp_path / "absent-labels.csv"),
+            "--classifier-checkpoint",
+            str(tmp_path / "absent-classifier.pt"),
+            "--output",
+            str(output),
+            "--epochs",
+            epochs,
+        ],
+    )
     with pytest.raises(SystemExit):
         main()
     captured = capsys.readouterr()
@@ -893,9 +964,12 @@ def test_zero_epoch_baseline_rejected_before_saved_claim(tmp_path, monkeypatch, 
     assert not output.exists()
 
 
-@pytest.mark.parametrize("code", ["NoSuchKey", "NotFound", "404", "AccessDenied", "NoSuchBucket", "SlowDown"])
+@pytest.mark.parametrize(
+    "code", ["NoSuchKey", "NotFound", "404", "AccessDenied", "NoSuchBucket", "SlowDown"]
+)
 def test_s3_export_skip_missing_only_for_missing_objects(code) -> None:
     from botocore.exceptions import ClientError
+
     from scripts.modeling.export_regression_dataset import _open_image
 
     error = ClientError({"Error": {"Code": code}}, "GetObject")
@@ -915,8 +989,10 @@ def test_s3_export_skip_missing_only_for_missing_objects(code) -> None:
 
 def test_s3_export_propagates_network_and_invalid_imagery() -> None:
     from io import BytesIO
+
     from botocore.exceptions import EndpointConnectionError
     from PIL import UnidentifiedImageError
+
     from scripts.modeling.export_regression_dataset import _open_image
 
     class OfflineClient:
@@ -935,6 +1011,7 @@ def test_s3_export_propagates_network_and_invalid_imagery() -> None:
 
 def test_regression_export_uses_one_backbone_per_batch(tmp_path, monkeypatch) -> None:
     from PIL import Image
+
     from scripts.modeling import export_regression_dataset as exporter
 
     class FixtureBackbone(torch.nn.Module):
@@ -970,32 +1047,53 @@ def test_regression_export_uses_one_backbone_per_batch(tmp_path, monkeypatch) ->
     colors = [(1, 2, 3), (4, 5, 6), (7, 8, 9)]
     image_paths = [f"images/satellite/{i}.png" for i in range(len(colors))]
     labels = tmp_path / "labels.csv"
-    _write_metadata(labels, [
-        {"image_path": path, "scenic_score": i + 1, "class_id": i}
-        for i, path in enumerate(image_paths)
-    ])
+    _write_metadata(
+        labels,
+        [
+            {"image_path": path, "scenic_score": i + 1, "class_id": i}
+            for i, path in enumerate(image_paths)
+        ],
+    )
     checkpoint = tmp_path / "classifier.pt"
     checkpoint.touch()
     output = tmp_path / "dataset.npz"
     monkeypatch.setattr(exporter, "LandscapeClassifier", lambda **_kwargs: classifier)
     monkeypatch.setattr(
-        exporter, "_open_image",
+        exporter,
+        "_open_image",
         lambda path, *_args: Image.new("RGB", (4, 4), colors[int(Path(path).stem)]),
     )
     monkeypatch.setattr(
-        exporter, "get_inference_transform",
-        lambda _preprocessing: lambda image: torch.from_numpy(
-            np.array(image, dtype=np.float32)
-        ).permute(2, 0, 1),
+        exporter,
+        "get_inference_transform",
+        lambda _preprocessing: (
+            lambda image: torch.from_numpy(np.array(image, dtype=np.float32)).permute(
+                2, 0, 1
+            )
+        ),
     )
     monkeypatch.setattr(
-        exporter, "_terrain_features_from_images",
+        exporter,
+        "_terrain_features_from_images",
         lambda *_args: np.zeros(6, dtype=np.float32),
     )
-    monkeypatch.setattr(sys, "argv", [
-        "export", "--labels-csv", str(labels), "--classifier-ckpt", str(checkpoint),
-        "--output", str(output), "--batch-size", "2", "--device", "cpu",
-    ])
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "export",
+            "--labels-csv",
+            str(labels),
+            "--classifier-ckpt",
+            str(checkpoint),
+            "--output",
+            str(output),
+            "--batch-size",
+            "2",
+            "--device",
+            "cpu",
+        ],
+    )
 
     exporter.main()
 
@@ -1025,7 +1123,9 @@ def test_heatmap_rejects_conflicting_original_and_dense_indices(pool, tmp_path) 
 
 @pytest.mark.parametrize("consumer", ["training", "benchmark"])
 @pytest.mark.parametrize("problem", ["missing-identities", "conflicting-split"])
-def test_regression_consumers_fail_closed_on_identity_contract(tmp_path, consumer, problem) -> None:
+def test_regression_consumers_fail_closed_on_identity_contract(
+    tmp_path, consumer, problem
+) -> None:
     from scripts.modeling.compare_regression_on_benchmark import benchmark_dataset
     from scripts.modeling.regression_split import holdout_population_mask
 
@@ -1047,6 +1147,7 @@ def test_regression_consumers_fail_closed_on_identity_contract(tmp_path, consume
 
 def test_training_excludes_embedded_heldout_not_in_benchmark(tmp_path) -> None:
     import pandas as pd
+
     from scripts.modeling.regression_split import holdout_population_mask
 
     paths = (
@@ -1061,16 +1162,26 @@ def test_training_excludes_embedded_heldout_not_in_benchmark(tmp_path) -> None:
     arrays["splits"] = np.array(["train", "test", "train", "test"])
     np.savez(dataset, **arrays)
     labels = tmp_path / "labels.csv"
-    pd.DataFrame({"image_path": paths, "scenic_score": [5] * len(paths)}).to_csv(labels, index=False)
+    pd.DataFrame({"image_path": paths, "scenic_score": [5] * len(paths)}).to_csv(
+        labels, index=False
+    )
     split = tmp_path / "benchmark.csv"
-    pd.DataFrame({"image_path": [paths[3]], "split": ["test"]}).to_csv(split, index=False)
-    assert holdout_population_mask(dataset, labels, split, holdout_buffer_tiles=1).tolist() == [
-        True, False, False, False,
+    pd.DataFrame({"image_path": [paths[3]], "split": ["test"]}).to_csv(
+        split, index=False
+    )
+    assert holdout_population_mask(
+        dataset, labels, split, holdout_buffer_tiles=1
+    ).tolist() == [
+        True,
+        False,
+        False,
+        False,
     ]
 
 
 def test_benchmark_prefers_explicit_benchmark_human_mean(tmp_path) -> None:
     import pandas as pd
+
     from scripts.modeling.compare_regression_on_benchmark import benchmark_dataset
 
     dataset = _regression_export(tmp_path)

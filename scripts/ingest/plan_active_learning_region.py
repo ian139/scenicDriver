@@ -20,6 +20,9 @@ Authorization boundaries (all fail closed, all atomic):
 No Mapbox acquisition path exists in this CLI.  The only admissible imagery
 source is ``naip-visualization`` and the only admissible terrain source is
 ``usgs-3dep-13as``; unknown or paid sources are refused.
+
+Usage:
+    uv run python scripts/ingest/plan_active_learning_region.py [options]
 """
 
 from __future__ import annotations
@@ -28,42 +31,40 @@ import argparse
 import json
 import shlex
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
 from dotenv import load_dotenv
+from PIL import Image
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.active_learning.common import validate_run_name  # noqa: E402
-from scenicdriver.active_learning.water import (  # noqa: E402
+from scenicdriver.active_learning.common import validate_run_name
+from scenicdriver.active_learning.water import (
     MAX_SELECTABLE_WATER_FRACTION,
+    WATER_FILTER_STATUS_EXCESSIVE,
     compute_satellite_water_fraction,
     evaluate_water_status,
-    WATER_FILTER_STATUS_EXCESSIVE,
 )
-from scenicdriver.data_pipeline.region_planning import (  # noqa: E402
+from scenicdriver.data_pipeline.region_planning import (
     parse_and_validate_region_spec,
 )
-from scenicdriver.data_pipeline.tile_inventory import (  # noqa: E402
+from scenicdriver.data_pipeline.tile_inventory import (
     build_inventory_report,
     scan_tile_inventory,
 )
-from scenicdriver.data_pipeline.web_mercator import (  # noqa: E402
+from scenicdriver.data_pipeline.web_mercator import (
     tile_bounds_wgs84,
     tile_to_lat_lon_center,
 )
-from scenicdriver.terrain.features import (  # noqa: E402
+from scenicdriver.terrain.features import (
     compute_terrain_sea_level_fraction,
     compute_terrain_valid_mask,
 )
 
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:  # repo root hosts the `scripts` package
+    sys.path.insert(0, str(PROJECT_ROOT))
 from scripts.ingest.naip_3dep_workflow import (  # noqa: E402
     MANIFEST_COLUMNS,
     MANIFEST_SCHEMA_VERSION,
@@ -83,8 +84,8 @@ from scripts.ingest.naip_3dep_workflow import (  # noqa: E402
     build_discovery_authorization_request,
     build_execution_plan,
     build_tile_plans,
-    catalog_sha,
     canonical_json_bytes,
+    catalog_sha,
     discover_catalog_metadata,
     discover_raw_catalogs,
     execute_plan,
@@ -118,7 +119,7 @@ def _load_spec(path: str | None) -> dict[str, Any]:
             "--region-spec config/data_sources/regions_v1.json "
             "(app bounds are canonical in config/app_regions.json)"
         )
-    with open(path, "r", encoding="utf-8") as stream:
+    with open(path, encoding="utf-8") as stream:
         return json.load(stream)
 
 
@@ -264,7 +265,8 @@ def _check_plan_identity(
                 or len(observed_sha) != 64
                 or any(char not in "0123456789abcdef" for char in observed_sha)
                 or (prior_sha is not None and prior_sha.lower() != observed_sha)
-                or file_sha256(Path(original[section]["catalog_snapshot"])) != observed_sha
+                or file_sha256(Path(original[section]["catalog_snapshot"]))
+                != observed_sha
             ):
                 raise ValueError(f"unauthorized {section} catalog resolution")
             expected[section]["catalog_sha256"] = observed_sha
@@ -282,7 +284,8 @@ def _check_plan_identity(
     checks = {
         "region_spec_sha256": (inputs.get("region_spec_sha256"), spec_sha),
         "source_contract_sha256": (
-            inputs.get("source_contract_sha256"), authorized_contract_sha
+            inputs.get("source_contract_sha256"),
+            authorized_contract_sha,
         ),
         "zoom": (existing.get("zoom"), zoom),
         "tile_budget_coordinates": (existing.get("tile_budget_coordinates"), budget),
@@ -707,19 +710,42 @@ def plan_run(
         authorization_sha = authorization_payload_digest(authorization)
 
         resume_argv = [
-            "uv", "run", "python", "scripts/ingest/plan_active_learning_region.py",
-            "--run-name", run_name, "--discover-raw-catalogs",
-            "--discovery-request", str(authorization_path),
-            "--expected-discovery-request-sha256", authorization_sha,
-            "--source-contract", str(source_contract_path),
-            "--imagery-source", imagery_source, "--terrain-source", terrain_source,
-            "--image-root", str(image_root), "--output-root", str(output_root),
-            "--region-source", str(config_path), "--zoom", str(zoom),
-            "--budget", str(budget), "--allow-requester-pays",
-            "--max-source-requests", str(req_auth["max_requests"]),
-            "--max-transfer-bytes", str(req_auth["max_transfer_bytes"]),
-            "--max-local-bytes", str(req_auth["max_local_bytes"]),
-            "--max-requester-pays-usd", str(req_auth["max_spend_usd"]),
+            "uv",
+            "run",
+            "python",
+            "scripts/ingest/plan_active_learning_region.py",
+            "--run-name",
+            run_name,
+            "--discover-raw-catalogs",
+            "--discovery-request",
+            str(authorization_path),
+            "--expected-discovery-request-sha256",
+            authorization_sha,
+            "--source-contract",
+            str(source_contract_path),
+            "--imagery-source",
+            imagery_source,
+            "--terrain-source",
+            terrain_source,
+            "--image-root",
+            str(image_root),
+            "--output-root",
+            str(output_root),
+            "--region-source",
+            str(config_path),
+            "--zoom",
+            str(zoom),
+            "--budget",
+            str(budget),
+            "--allow-requester-pays",
+            "--max-source-requests",
+            str(req_auth["max_requests"]),
+            "--max-transfer-bytes",
+            str(req_auth["max_transfer_bytes"]),
+            "--max-local-bytes",
+            str(req_auth["max_local_bytes"]),
+            "--max-requester-pays-usd",
+            str(req_auth["max_spend_usd"]),
         ]
         for flag, value in (
             ("--pilot-budget", pilot_budget),
@@ -786,7 +812,7 @@ def plan_run(
         "schema_version": PLANNING_SCHEMA_VERSION,
         "run_name": run_name,
         "zoom": zoom,
-        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "created_at_utc": datetime.now(UTC).isoformat(),
         "repository_revision": _repository_revision(),
         "repository_source_tree_digest": tree_digest,
         "styles": list(SUPPORTED_STYLES),

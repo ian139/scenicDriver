@@ -1,4 +1,4 @@
-"""
+r"""
 Build a RoadGraph from local OSM PBF extracts.
 
 The repeatable local-PBF inputs are merged, filtered, and converted to XML
@@ -9,33 +9,36 @@ validated privately. Publication is atomic per entry point, not for the whole
 artifact set: ``run.json`` is the run's readiness gate. It is withdrawn before
 the first content swap and republished only after every member is published
 and verified. Consumers must treat a missing ``run.json`` as "not ready".
+
+Usage:
+    uv run python scripts/routing/build_graph_from_osm.py \
+        --source-pbf <source-pbf>
 """
 
 from __future__ import annotations
+
 import argparse
-from datetime import datetime, timezone
+import gc
 import hashlib
 import json
 import math
 import os
-from pathlib import Path
-import shutil
 import re
+import shutil
 import subprocess
-import sys
 import tempfile
-import gc
-from typing import AbstractSet, Any, Iterable, Mapping
+from collections.abc import Iterable, Mapping
+from collections.abc import Set as AbstractSet
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
-from shapely.geometry import LineString, Point, box as shapely_box, shape as shapely_shape
+from shapely.geometry import LineString, Point
+from shapely.geometry import box as shapely_box
+from shapely.geometry import shape as shapely_shape
 from shapely.prepared import prep as shapely_prep
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.route_planner.graph import (  # noqa: E402
+from scenicdriver.route_planner.graph import (
     EdgeProjectionIndex,
     RoadGraph,
     _graph_from_osmnx,
@@ -43,6 +46,8 @@ from scenicdriver.route_planner.graph import (  # noqa: E402
     _write_sqlite_graph,
     write_compact_graph,
 )
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 PBF_HASH_CHUNK_SIZE = 8 * 1024 * 1024
@@ -90,7 +95,9 @@ TILE_MAX_ZOOM = 30
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Build road graph from local OSM PBF extracts")
+    parser = argparse.ArgumentParser(
+        description="Build road graph from local OSM PBF extracts"
+    )
     parser.add_argument("--min-lat", type=float, default=None)
     parser.add_argument("--min-lon", type=float, default=None)
     parser.add_argument("--max-lat", type=float, default=None)
@@ -268,7 +275,6 @@ def _resolve_output_paths(args: argparse.Namespace) -> tuple[Path, Path, str]:
         run_name = args.run_name or args.output.stem
         return args.output, args.output.parent, run_name
 
-
     run_name = args.run_name or _default_run_name(args)
     run_dir = args.output_root / run_name
     return run_dir / f"road_graph{suffix}", run_dir, run_name
@@ -296,7 +302,9 @@ def _bbox(args: argparse.Namespace) -> dict[str, float]:
         for key in ("min_lat", "min_lon", "max_lat", "max_lon")
     }
     if any(value is None for value in raw.values()):
-        raise ValueError("Invalid bbox: --min-lat, --min-lon, --max-lat and --max-lon are required")
+        raise ValueError(
+            "Invalid bbox: --min-lat, --min-lon, --max-lat and --max-lon are required"
+        )
     try:
         values = {key: float(value) for key, value in raw.items()}
     except (TypeError, ValueError) as exc:
@@ -313,7 +321,9 @@ def _bbox(args: argparse.Namespace) -> dict[str, float]:
             "Invalid bbox: latitudes must be within [-90, 90] and longitudes within [-180, 180]"
         )
     if values["min_lat"] >= values["max_lat"] or values["min_lon"] >= values["max_lon"]:
-        raise ValueError("Invalid bbox: --min-lat < --max-lat and --min-lon < --max-lon required")
+        raise ValueError(
+            "Invalid bbox: --min-lat < --max-lat and --min-lon < --max-lon required"
+        )
     return values
 
 
@@ -358,7 +368,11 @@ def _parse_tile_report(report_path: Path) -> tuple[int, list[tuple[int, int]]]:
         raw_z = tile.get("z")
         raw_x = tile.get("x")
         raw_y = tile.get("y")
-        if not isinstance(raw_z, int) or not isinstance(raw_x, int) or not isinstance(raw_y, int):
+        if (
+            not isinstance(raw_z, int)
+            or not isinstance(raw_x, int)
+            or not isinstance(raw_y, int)
+        ):
             raise ValueError(f"Tile report tile {index} has non-integer z/x/y")
         if not 0 <= raw_z <= TILE_MAX_ZOOM:
             raise ValueError(f"Tile report tile {index} has out-of-range zoom {raw_z}")
@@ -524,9 +538,7 @@ def _load_tile_footprint(
             "rectangles": rectangles,
         }
     )
-    ring_points = [
-        point for polygon in polygons for ring in polygon for point in ring
-    ]
+    ring_points = [point for polygon in polygons for ring in polygon for point in ring]
     west = min(point[0] for point in ring_points)
     south = min(point[1] for point in ring_points)
     east = max(point[0] for point in ring_points)
@@ -591,7 +603,7 @@ def _write_build_state(
         "stage": stage,
         "status": status,
         "last_error": last_error,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(UTC).isoformat(),
     }
     if footprint is not None:
         payload["tile_footprint"] = _footprint_metadata(footprint)
@@ -624,8 +636,7 @@ def _run_command(command: list[str]) -> subprocess.CompletedProcess[str]:
         command,
         check=True,
         text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
     )
 
 
@@ -650,7 +661,9 @@ def _expected_md5(path: Path) -> str:
     return match.group(1).lower()
 
 
-def _source_manifest(source_paths: list[Path], require_checksums: bool) -> list[dict[str, Any]]:
+def _source_manifest(
+    source_paths: list[Path], require_checksums: bool
+) -> list[dict[str, Any]]:
     manifest: list[dict[str, Any]] = []
     for source in source_paths:
         source = source.expanduser().resolve()
@@ -753,7 +766,9 @@ def _derived_cache_digest(
     return digest.hexdigest()[:24]
 
 
-def _buffered_bbox(bbox: Mapping[str, float], buffer_m: float = 500.0) -> tuple[float, float, float, float]:
+def _buffered_bbox(
+    bbox: Mapping[str, float], buffer_m: float = 500.0
+) -> tuple[float, float, float, float]:
     center_lat = (float(bbox["min_lat"]) + float(bbox["max_lat"])) / 2.0
     lat_delta = buffer_m / 111_320.0
     lon_scale = max(math.cos(math.radians(center_lat)), 0.1)
@@ -913,7 +928,9 @@ def _tag_contains(value: Any, needles: AbstractSet[str]) -> bool:
 
 def _drive_edge_allowed(data: Mapping[str, Any]) -> bool:
     highway_values = _tag_values(data.get("highway"))
-    if not highway_values or _tag_contains(data.get("highway"), DRIVE_EXCLUDED_HIGHWAYS):
+    if not highway_values or _tag_contains(
+        data.get("highway"), DRIVE_EXCLUDED_HIGHWAYS
+    ):
         return False
     if _tag_contains(data.get("area"), {"yes"}):
         return False
@@ -1063,15 +1080,17 @@ def _filter_drive_graph(G: Any) -> Any:
     return G
 
 
-
-
-def _coverage_metadata(graph: RoadGraph, probes: list[dict[str, float | str]]) -> dict[str, Any]:
+def _coverage_metadata(
+    graph: RoadGraph, probes: list[dict[str, float | str]]
+) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for probe in probes:
         name = str(probe["name"])
         lat = float(probe["lat"])
         lon = float(probe["lon"])
-        projections, distance_km = graph.find_nearest_edge_positions_with_distance(lat, lon)
+        projections, distance_km = graph.find_nearest_edge_positions_with_distance(
+            lat, lon
+        )
         if not projections:
             raise ValueError(f"Coverage probe has no nearest edge: {name}")
         projection = projections[0]
@@ -1103,9 +1122,7 @@ def _update_sqlite_metadata(path: Path, updates: Mapping[str, Any]) -> None:
 def _staging_dir(output_path: Path, run_dir: Path) -> Path:
     """Private same-filesystem directory whose files keep their final names."""
     run_dir.mkdir(parents=True, exist_ok=True)
-    return Path(
-        tempfile.mkdtemp(prefix=f".{output_path.name}.publish.", dir=run_dir)
-    )
+    return Path(tempfile.mkdtemp(prefix=f".{output_path.name}.publish.", dir=run_dir))
 
 
 def _withdraw(paths: Iterable[Path]) -> None:
@@ -1287,8 +1304,13 @@ def _verify_published_set(
             raise ValueError("Compact build finished without a compact manifest")
         manifest_path = Path(compact_record["manifest_path"])
         manifest_bytes = manifest_path.read_bytes()
-        if hashlib.sha256(manifest_bytes).hexdigest() != compact_record["manifest_sha256"]:
-            raise ValueError(f"Compact manifest changed after publication: {manifest_path}")
+        if (
+            hashlib.sha256(manifest_bytes).hexdigest()
+            != compact_record["manifest_sha256"]
+        ):
+            raise ValueError(
+                f"Compact manifest changed after publication: {manifest_path}"
+            )
         source_sha256 = json.loads(manifest_bytes)["source"]["sha256"]
         if source_sha256 != graph_sha256:
             raise ValueError(
@@ -1301,8 +1323,9 @@ def _verify_published_set(
         if path.exists()
     ]
     if stale:
-        raise ValueError(f"Stale graph entry points remain: {[str(path) for path in stale]}")
-
+        raise ValueError(
+            f"Stale graph entry points remain: {[str(path) for path in stale]}"
+        )
 
 
 def _build(args: argparse.Namespace) -> dict[str, Any]:
@@ -1431,9 +1454,7 @@ def _build(args: argparse.Namespace) -> dict[str, Any]:
             "bbox": bbox,
             "network": args.network,
             "source_manifest": source_manifest,
-            "source_digests": {
-                row["path"]: row["sha256"] for row in source_manifest
-            },
+            "source_digests": {row["path"]: row["sha256"] for row in source_manifest},
             "replication_timestamps": replication_timestamps,
             "osmnx": settings,
             "filter": {
@@ -1454,15 +1475,17 @@ def _build(args: argparse.Namespace) -> dict[str, Any]:
         run_record_path = run_dir / "run.json"
         compact_record: dict[str, Any] | None = None
         if args.graph_format in ("sqlite3", "compact"):
-            node_count, edge_count, probe_metadata, compact_record = _publish_sqlite_graph(
-                output_path,
-                run_dir,
-                G,
-                {},
-                base_metadata,
-                probes,
-                compact=args.graph_format == "compact",
-                withdraw=[run_record_path],
+            node_count, edge_count, probe_metadata, compact_record = (
+                _publish_sqlite_graph(
+                    output_path,
+                    run_dir,
+                    G,
+                    {},
+                    base_metadata,
+                    probes,
+                    compact=args.graph_format == "compact",
+                    withdraw=[run_record_path],
+                )
             )
         else:
             node_count, edge_count, probe_metadata = _publish_json_graph(
@@ -1497,7 +1520,7 @@ def _build(args: argparse.Namespace) -> dict[str, Any]:
         graph_stat = output_path.stat()
         run_record = {
             "run_name": run_name,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "output_graph": _recorded_path(output_path),
             "output_dir": _recorded_path(run_dir),
             "bbox": bbox,
@@ -1515,16 +1538,16 @@ def _build(args: argparse.Namespace) -> dict[str, Any]:
             run_record["tile_footprint"] = _footprint_metadata(footprint)
             run_record["extraction_geometry"] = base_metadata["extraction_geometry"]
         if compact_record is not None:
-            run_record["compact_graph"] = _recorded_path(compact_record["manifest_path"])
-            run_record["compact_manifest_sha256"] = compact_record[
-                "manifest_sha256"
-            ]
+            run_record["compact_graph"] = _recorded_path(
+                compact_record["manifest_path"]
+            )
+            run_record["compact_manifest_sha256"] = compact_record["manifest_sha256"]
             run_record["compact_bin_sha256"] = compact_record["bin_sha256"]
             run_record["compact_size_bytes"] = compact_record["bin_size_bytes"]
-            run_record["compact_traversal_count"] = compact_record[
-                "traversal_count"
-            ]
-            run_record["runtime_graph"] = _recorded_path(compact_record["manifest_path"])
+            run_record["compact_traversal_count"] = compact_record["traversal_count"]
+            run_record["runtime_graph"] = _recorded_path(
+                compact_record["manifest_path"]
+            )
         _verify_published_set(
             output_path,
             run_dir,
@@ -1553,14 +1576,10 @@ def _build(args: argparse.Namespace) -> dict[str, Any]:
                 "graph_sha256": run_record["graph_sha256"],
                 "graph_size_bytes": run_record["graph_size_bytes"],
                 "compact_graph": run_record.get("compact_graph"),
-                "compact_manifest_sha256": run_record.get(
-                    "compact_manifest_sha256"
-                ),
+                "compact_manifest_sha256": run_record.get("compact_manifest_sha256"),
                 "compact_bin_sha256": run_record.get("compact_bin_sha256"),
                 "compact_size_bytes": run_record.get("compact_size_bytes"),
-                "compact_traversal_count": run_record.get(
-                    "compact_traversal_count"
-                ),
+                "compact_traversal_count": run_record.get("compact_traversal_count"),
             },
             footprint=footprint,
         )

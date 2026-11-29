@@ -1,5 +1,4 @@
-#!/usr/bin/env python3
-"""Fail-closed validation for a Stage One handoff before Stage Two work.
+r"""Fail-closed validation for a Stage One handoff before Stage Two work.
 
 The handoff-only path requires every expanded benchmark row to hold its fixed
 geographic split membership with train/val/test support; benchmark size is
@@ -9,6 +8,10 @@ evaluation evidence: the benchmark must be exactly reconstructible from the
 non-skipped finite annotations that hold immutable fixed split membership in
 the stage-one geographic splits artifact, with matching human targets and
 split assignments and no cross-split leakage.
+
+Usage:
+    uv run python scripts/modeling/validate_stage2_preflight.py \
+        --handoff <handoff>
 """
 
 from __future__ import annotations
@@ -18,8 +21,9 @@ import csv
 import hashlib
 import json
 import math
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 import numpy as np
 
@@ -160,11 +164,15 @@ def annotation_targets(path: Path) -> tuple[dict[str, list[float]], set[str]]:
                 continue
             score_text = (row.get("scenic_human") or "").strip()
             if not score_text:
-                raise ValueError(f"annotation is neither scored nor skipped: {identity}")
+                raise ValueError(
+                    f"annotation is neither scored nor skipped: {identity}"
+                )
             try:
                 score = float(score_text)
             except ValueError as exc:
-                raise ValueError(f"annotation has non-numeric score: {identity}") from exc
+                raise ValueError(
+                    f"annotation has non-numeric score: {identity}"
+                ) from exc
             if not math.isfinite(score) or not (
                 ANNOTATION_SCORE_MIN <= score <= ANNOTATION_SCORE_MAX
             ):
@@ -190,13 +198,17 @@ def supplemental_benchmark_rows(path: Path) -> dict[str, tuple[str, float]]:
             identity = (row.get("image_path") or "").strip()
             split = _normalise_split(row.get("split"))
             if not identity or split not in {"train", "val", "test"}:
-                raise ValueError(f"benchmark contains invalid identity or split: {path}")
+                raise ValueError(
+                    f"benchmark contains invalid identity or split: {path}"
+                )
             if identity in rows:
                 raise ValueError(f"benchmark contains duplicate image_path: {identity}")
             try:
                 target = float((row.get("scenic_human_mean") or "").strip())
             except ValueError as exc:
-                raise ValueError(f"benchmark has non-numeric target: {identity}") from exc
+                raise ValueError(
+                    f"benchmark has non-numeric target: {identity}"
+                ) from exc
             if not math.isfinite(target) or not (
                 ANNOTATION_SCORE_MIN <= target <= ANNOTATION_SCORE_MAX
             ):
@@ -228,7 +240,9 @@ def split_assignments(
                 continue
             split = _normalise_split(row.get("split"))
             if split not in {"train", "val", "test"}:
-                raise ValueError(f"geographic splits contains invalid split: {identity}")
+                raise ValueError(
+                    f"geographic splits contains invalid split: {identity}"
+                )
             try:
                 z, x, y = int(row["z"]), int(row["x"]), int(row["y"])
             except (TypeError, ValueError) as exc:
@@ -483,14 +497,18 @@ def validate_supplemental(
     handoff = _load_handoff(handoff_path)
     splits_path = _resolve_verified_artifact(handoff, handoff_path, "geographic_splits")
     if control_benchmark is None:
-        control_path = _resolve_verified_artifact(handoff, handoff_path, "control_benchmark")
+        control_path = _resolve_verified_artifact(
+            handoff, handoff_path, "control_benchmark"
+        )
     else:
         control_path = control_benchmark.expanduser().resolve()
         if not control_path.is_file():
             raise FileNotFoundError(f"control benchmark missing: {control_path}")
         record = handoff["artifacts"]["control_benchmark"]
         if sha256_file(control_path) != record.get("sha256"):
-            raise ValueError("control benchmark SHA-256 mismatch with stage-one handoff")
+            raise ValueError(
+                "control benchmark SHA-256 mismatch with stage-one handoff"
+            )
 
     targets, skipped = annotation_targets(annotations_path)
     benchmark = supplemental_benchmark_rows(benchmark_path)

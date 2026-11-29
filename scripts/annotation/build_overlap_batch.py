@@ -24,7 +24,6 @@ from typing import Any
 
 import pandas as pd
 
-
 BOOL_TRUE = {"1", "true", "yes", "y", "on", "t"}
 
 

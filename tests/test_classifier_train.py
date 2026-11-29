@@ -18,7 +18,11 @@ from torchvision import transforms
 
 from scenicdriver.classifier import model as classifier_model
 from scenicdriver.classifier import train as training
-from scenicdriver.classifier.inference import RESISC45_MEAN, RESISC45_STD, PreprocessingContract
+from scenicdriver.classifier.inference import (
+    RESISC45_MEAN,
+    RESISC45_STD,
+    PreprocessingContract,
+)
 from scenicdriver.scenic_scorer import regression
 
 
@@ -41,8 +45,12 @@ def image_dataset(tmp_path):
 @pytest.fixture(autouse=True)
 def small_transforms(monkeypatch):
     transform = transforms.Compose([transforms.Resize((8, 8)), transforms.ToTensor()])
-    monkeypatch.setattr(training, "get_training_transform", lambda _preprocessing: transform)
-    monkeypatch.setattr(training, "get_inference_transform", lambda _preprocessing: transform)
+    monkeypatch.setattr(
+        training, "get_training_transform", lambda _preprocessing: transform
+    )
+    monkeypatch.setattr(
+        training, "get_inference_transform", lambda _preprocessing: transform
+    )
 
 
 @pytest.fixture
@@ -52,10 +60,13 @@ def tiny_classifier(monkeypatch):
     class TinyClassifier(nn.Module):
         def __init__(self, num_classes, pretrained, device):
             super().__init__()
-            self.backbone = nn.Sequential(nn.Flatten(), nn.Linear(3 * 8 * 8, 6), nn.Tanh())
+            self.backbone = nn.Sequential(
+                nn.Flatten(), nn.Linear(3 * 8 * 8, 6), nn.Tanh()
+            )
             self.classifier = nn.Linear(6, num_classes)
             self.initial_parameters = {
-                name: parameter.detach().clone() for name, parameter in self.named_parameters()
+                name: parameter.detach().clone()
+                for name, parameter in self.named_parameters()
             }
             instances.append(self)
 
@@ -64,7 +75,11 @@ def tiny_classifier(monkeypatch):
 
         def get_model_info(self):
             count = sum(parameter.numel() for parameter in self.parameters())
-            return {"architecture": "tiny", "total_params": count, "trainable_params": count}
+            return {
+                "architecture": "tiny",
+                "total_params": count,
+                "trainable_params": count,
+            }
 
     monkeypatch.setattr(classifier_model, "LandscapeClassifier", TinyClassifier)
     previous_threads = torch.get_num_threads()
@@ -76,8 +91,10 @@ def tiny_classifier(monkeypatch):
 def _members(loader, root):
     subset = loader.dataset
     return {
-        (Path(subset.dataset.samples[index][0]).relative_to(root).as_posix(),
-         subset.dataset.samples[index][1])
+        (
+            Path(subset.dataset.samples[index][0]).relative_to(root).as_posix(),
+            subset.dataset.samples[index][1],
+        )
         for index in subset.indices
     }
 
@@ -170,10 +187,14 @@ def test_all_singletons_reject_empty_validation_set(image_dataset):
         training.create_dataloaders(root, num_workers=0)
 
 
-def test_missing_resume_fails_before_model_construction(image_dataset, tmp_path, tiny_classifier):
+def test_missing_resume_fails_before_model_construction(
+    image_dataset, tmp_path, tiny_classifier
+):
     root = image_dataset(counts=2)
     with pytest.raises(FileNotFoundError):
-        _run_training(root, tmp_path / "output", epochs=1, resume=tmp_path / "missing.pt")
+        _run_training(
+            root, tmp_path / "output", epochs=1, resume=tmp_path / "missing.pt"
+        )
     assert tiny_classifier == []
 
 
@@ -181,7 +202,9 @@ def test_training_seed_matches_actual_split_and_updates_parameters(
     image_dataset, tmp_path, tiny_classifier, monkeypatch
 ):
     root = image_dataset()
-    expected_train, expected_val = training.create_dataloaders(root, num_workers=0, seed=73)
+    expected_train, expected_val = training.create_dataloaders(
+        root, num_workers=0, seed=73
+    )
     expected = (_members(expected_train, root), _members(expected_val, root))
     original_create = training.create_dataloaders
     observed = []
@@ -227,7 +250,9 @@ def test_training_seed_matches_actual_split_and_updates_parameters(
     assert renamed["split_identity"]["sha256"] != identity
 
 
-def test_cosine_checkpoint_supports_weights_only_loading(image_dataset, tmp_path, tiny_classifier):
+def test_cosine_checkpoint_supports_weights_only_loading(
+    image_dataset, tmp_path, tiny_classifier
+):
     root = image_dataset(counts=2)
     output = tmp_path / "cosine"
     _run_training(root, output, epochs=3, warmup_epochs=1, seed=73)
@@ -269,7 +294,11 @@ def test_resume_preserves_history_and_full_warmup_cosine_schedule(
 
     monkeypatch.setattr(training, "train_epoch", original_train_epoch)
     _run_training(
-        root, resumed_output, epochs=5, warmup_epochs=2, seed=73,
+        root,
+        resumed_output,
+        epochs=5,
+        warmup_epochs=2,
+        seed=73,
         resume=resumed_output / "checkpoint.pt",
     )
     resumed = torch.load(resumed_output / "checkpoint.pt", weights_only=True)
@@ -280,8 +309,12 @@ def test_resume_preserves_history_and_full_warmup_cosine_schedule(
         assert resumed["history"][key][:2] == prefix["history"][key]
         assert len(resumed["history"][key]) == 5
     assert resumed["scheduler_state_dict"] == full["scheduler_state_dict"]
-    assert resumed["split_identity"] == prefix["split_identity"] == full["split_identity"]
-    persisted_history = json.loads((resumed_output / "training_history.json").read_text())
+    assert (
+        resumed["split_identity"] == prefix["split_identity"] == full["split_identity"]
+    )
+    persisted_history = json.loads(
+        (resumed_output / "training_history.json").read_text()
+    )
     assert persisted_history == resumed["history"]
 
 
@@ -298,7 +331,12 @@ def test_checkpoint_history_guard_rejects_invalid_shapes():
         with pytest.raises(ValueError, match="history"):
             training._history_from_checkpoint(incomplete)
 
-    complete = {"train_loss": [1.0], "val_loss": [0.5], "val_acc": [0.25], "lr": [0.001]}
+    complete = {
+        "train_loss": [1.0],
+        "val_loss": [0.5],
+        "val_acc": [0.25],
+        "lr": [0.001],
+    }
     assert training._history_from_checkpoint({"history": complete}) is complete
 
 
@@ -316,7 +354,9 @@ def test_split_identity_guard_requires_recorded_and_matching_identity():
 @pytest.mark.parametrize(
     "tamper", ["missing_history", "not_dict_history", "missing_split_identity"]
 )
-def test_resume_rejects_malformed_checkpoint(image_dataset, tmp_path, tiny_classifier, tamper):
+def test_resume_rejects_malformed_checkpoint(
+    image_dataset, tmp_path, tiny_classifier, tamper
+):
     root = image_dataset(counts=2)
     output = tmp_path / tamper
     _run_training(root, output, epochs=1, warmup_epochs=2, seed=73)
@@ -338,7 +378,9 @@ def test_resume_rejects_malformed_checkpoint(image_dataset, tmp_path, tiny_class
 
 
 @pytest.mark.parametrize("change", ["renamed_sample", "different_seed"])
-def test_resume_rejects_dataset_split_change(image_dataset, tmp_path, tiny_classifier, change):
+def test_resume_rejects_dataset_split_change(
+    image_dataset, tmp_path, tiny_classifier, change
+):
     root = image_dataset(counts=2)
     output = tmp_path / change
     _run_training(root, output, epochs=1, warmup_epochs=2, seed=73)
@@ -351,7 +393,9 @@ def test_resume_rejects_dataset_split_change(image_dataset, tmp_path, tiny_class
         resume_seed = 42
 
     with pytest.raises(ValueError, match="split_identity"):
-        _run_training(root, output, epochs=2, warmup_epochs=2, seed=resume_seed, resume=path)
+        _run_training(
+            root, output, epochs=2, warmup_epochs=2, seed=resume_seed, resume=path
+        )
 
 
 @pytest.fixture
@@ -359,7 +403,9 @@ def tiny_vit(monkeypatch):
     """Real LandscapeClassifier with a size-agnostic tiny backbone in place of ViT-B/16."""
 
     def create_model(*_args, **_kwargs):
-        backbone = nn.Sequential(nn.AdaptiveAvgPool2d(2), nn.Flatten(), nn.Linear(12, 6))
+        backbone = nn.Sequential(
+            nn.AdaptiveAvgPool2d(2), nn.Flatten(), nn.Linear(12, 6)
+        )
         backbone.num_features = 6
         return backbone
 
@@ -384,8 +430,17 @@ class _MaliciousPayload:
 
 def _export_argv(labels, raw_dir, checkpoint, output, *extra):
     return [
-        "export", "--labels-csv", str(labels), "--raw-dir", str(raw_dir),
-        "--classifier-ckpt", str(checkpoint), "--output", str(output), "--device", "cpu",
+        "export",
+        "--labels-csv",
+        str(labels),
+        "--raw-dir",
+        str(raw_dir),
+        "--classifier-ckpt",
+        str(checkpoint),
+        "--output",
+        str(output),
+        "--device",
+        "cpu",
         *extra,
     ]
 
@@ -423,7 +478,9 @@ def test_train_save_load_export_and_score_derive_one_normalization(
         (raw_dir / "images" / kind).mkdir(parents=True)
         Image.new("RGB", (8, 8), (40, 90, 20)).save(raw_dir / "images" / kind / "a.png")
     labels = tmp_path / "labels.csv"
-    labels.write_text("image_path,scenic_score\nimages/satellite/a.png,5\n", encoding="utf-8")
+    labels.write_text(
+        "image_path,scenic_score\nimages/satellite/a.png,5\n", encoding="utf-8"
+    )
     seen = []
     real_transform = exporter.get_inference_transform
 
@@ -433,10 +490,14 @@ def test_train_save_load_export_and_score_derive_one_normalization(
 
     monkeypatch.setattr(exporter, "get_inference_transform", spy_transform)
     monkeypatch.setattr(
-        exporter, "_terrain_features_from_images", lambda *_args: np.zeros(6, dtype=np.float32)
+        exporter,
+        "_terrain_features_from_images",
+        lambda *_args: np.zeros(6, dtype=np.float32),
     )
     exported = tmp_path / "dataset.npz"
-    monkeypatch.setattr(sys, "argv", _export_argv(labels, raw_dir, checkpoint, exported))
+    monkeypatch.setattr(
+        sys, "argv", _export_argv(labels, raw_dir, checkpoint, exported)
+    )
     exporter.main()
     assert seen == [expected]
     with np.load(exported) as dataset:
@@ -446,8 +507,11 @@ def test_train_save_load_export_and_score_derive_one_normalization(
     # A conflicting CLI override fails and publishes nothing.
     conflicting = tmp_path / "conflicting.npz"
     monkeypatch.setattr(
-        sys, "argv",
-        _export_argv(labels, raw_dir, checkpoint, conflicting, "--normalization", "imagenet"),
+        sys,
+        "argv",
+        _export_argv(
+            labels, raw_dir, checkpoint, conflicting, "--normalization", "imagenet"
+        ),
     )
     with pytest.raises(ValueError, match="conflicts"):
         exporter.main()
@@ -460,20 +524,29 @@ def test_train_save_load_export_and_score_derive_one_normalization(
     )
     failed = tmp_path / "failed.npz"
     monkeypatch.setattr(
-        sys, "argv", _export_argv(missing_labels, raw_dir, checkpoint, failed, "--skip-missing")
+        sys,
+        "argv",
+        _export_argv(missing_labels, raw_dir, checkpoint, failed, "--skip-missing"),
     )
     with pytest.raises(ValueError, match="No samples exported"):
         exporter.main()
     assert not failed.exists()
-    assert sorted(path.name for path in tmp_path.iterdir() if path.name.startswith(".")) == []
+    assert (
+        sorted(path.name for path in tmp_path.iterdir() if path.name.startswith("."))
+        == []
+    )
 
     # Active scorer derives transform, class order, and cache identity from it.
     regression_path = tmp_path / "regression.pt"
-    regression_model = regression.ScenicRegressionModel(vit_dim=6, terrain_dim=6, num_classes=45)
+    regression_model = regression.ScenicRegressionModel(
+        vit_dim=6, terrain_dim=6, num_classes=45
+    )
     torch.save(
         {
             "model_state_dict": regression_model.state_dict(),
-            "vit_dim": 6, "terrain_dim": 6, "num_classes": 45,
+            "vit_dim": 6,
+            "terrain_dim": 6,
+            "num_classes": 45,
         },
         regression_path,
     )
@@ -483,12 +556,19 @@ def test_train_save_load_export_and_score_derive_one_normalization(
         registry_path=registry, classifier_checkpoint=checkpoint, device="cpu"
     )
     assert loaded.class_names == tuple(classifier_model.TERRAIN_CLASSES)
-    assert loaded.classifier_preprocess_identity == scoring.classifier_preprocess_identity(expected)
+    assert (
+        loaded.classifier_preprocess_identity
+        == scoring.classifier_preprocess_identity(expected)
+    )
     normalize = loaded.classifier_transform.transforms[-1]
-    assert tuple(normalize.mean) == RESISC45_MEAN and tuple(normalize.std) == RESISC45_STD
+    assert (
+        tuple(normalize.mean) == RESISC45_MEAN and tuple(normalize.std) == RESISC45_STD
+    )
     with pytest.raises(ValueError, match="conflicts"):
         scoring.load_scoring_models(
-            registry_path=registry, classifier_checkpoint=checkpoint, device="cpu",
+            registry_path=registry,
+            classifier_checkpoint=checkpoint,
+            device="cpu",
             classifier_normalization="imagenet",
         )
 
@@ -505,13 +585,20 @@ def test_legacy_bare_checkpoint_rejected_with_guidance_and_explicit_migration(
 ):
     legacy = tmp_path / "legacy.pt"
     torch.save(
-        classifier_model.LandscapeClassifier(pretrained=False, device="cpu").state_dict(), legacy
+        classifier_model.LandscapeClassifier(
+            pretrained=False, device="cpu"
+        ).state_dict(),
+        legacy,
     )
     with pytest.raises(ValueError, match="legacy bare state dicts.*Retrain.*migrate"):
-        classifier_model.LandscapeClassifier(pretrained=False, pretrained_path=legacy, device="cpu")
+        classifier_model.LandscapeClassifier(
+            pretrained=False, pretrained_path=legacy, device="cpu"
+        )
 
     migrated = tmp_path / "migrated.pt"
-    classifier_model.migrate_legacy_checkpoint(legacy, migrated, normalization="imagenet")
+    classifier_model.migrate_legacy_checkpoint(
+        legacy, migrated, normalization="imagenet"
+    )
     loaded = classifier_model.LandscapeClassifier(
         pretrained=False, pretrained_path=migrated, device="cpu"
     )
@@ -550,7 +637,12 @@ def test_interrupted_checkpoint_write_keeps_previous_checkpoint(
     monkeypatch.setattr(regression.torch, "save", interrupted_save)
     with pytest.raises(OSError, match="killed mid-write"):
         _run_training(
-            root, output, epochs=3, warmup_epochs=2, seed=73, resume=output / "checkpoint.pt"
+            root,
+            output,
+            epochs=3,
+            warmup_epochs=2,
+            seed=73,
+            resume=output / "checkpoint.pt",
         )
     monkeypatch.undo()
     assert (output / "checkpoint.pt").read_bytes() == previous
@@ -571,7 +663,9 @@ def test_resume_restores_rng_streams_like_continuous_run(
             + random.random() * 0.01
         )
 
-    monkeypatch.setattr(training, "get_training_transform", lambda _preprocessing: stochastic)
+    monkeypatch.setattr(
+        training, "get_training_transform", lambda _preprocessing: stochastic
+    )
     root = image_dataset(counts=2)
     _run_training(root, tmp_path / "full", epochs=4, warmup_epochs=1, seed=73)
     full = torch.load(tmp_path / "full/checkpoint.pt", weights_only=True)
@@ -601,20 +695,33 @@ def test_resume_restores_rng_streams_like_continuous_run(
     monkeypatch.setattr(training, "train_epoch", original_train_epoch)
     with pytest.raises(ValueError, match="conflicts"):
         _run_training(
-            root, resumed_output, epochs=4, warmup_epochs=1, seed=73,
-            normalization="imagenet", resume=resumed_output / "checkpoint.pt",
+            root,
+            resumed_output,
+            epochs=4,
+            warmup_epochs=1,
+            seed=73,
+            normalization="imagenet",
+            resume=resumed_output / "checkpoint.pt",
         )
     _run_training(
-        root, resumed_output, epochs=4, warmup_epochs=1, seed=73,
+        root,
+        resumed_output,
+        epochs=4,
+        warmup_epochs=1,
+        seed=73,
         resume=resumed_output / "checkpoint.pt",
     )
     resumed = torch.load(resumed_output / "checkpoint.pt", weights_only=True)
 
     assert torch.equal(resumed["rng_state"]["torch"], full["rng_state"]["torch"])
-    assert torch.equal(resumed["rng_state"]["numpy"]["keys"], full["rng_state"]["numpy"]["keys"])
+    assert torch.equal(
+        resumed["rng_state"]["numpy"]["keys"], full["rng_state"]["numpy"]["keys"]
+    )
     assert resumed["rng_state"]["numpy"]["pos"] == full["rng_state"]["numpy"]["pos"]
     assert resumed["rng_state"]["python"] == full["rng_state"]["python"]
-    assert torch.equal(resumed["loader_generator_state"], full["loader_generator_state"])
+    assert torch.equal(
+        resumed["loader_generator_state"], full["loader_generator_state"]
+    )
     for name, tensor in full["model_state_dict"].items():
         assert torch.equal(resumed["model_state_dict"][name], tensor), name
     assert resumed["history"] == full["history"]

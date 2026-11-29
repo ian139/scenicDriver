@@ -18,16 +18,15 @@ import argparse
 import hashlib
 import json
 import math
-from pathlib import Path
-from typing import Optional, Tuple, Union
 import random
+from pathlib import Path
 
+import numpy as np
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 from torchvision import datasets, transforms
 from tqdm import tqdm
-import numpy as np
 
 from scenicdriver.scenic_scorer.regression import (
     atomic_write,
@@ -43,7 +42,11 @@ from .inference import (
     get_inference_transform,
     get_training_transform,
 )
-from .model import TERRAIN_CLASSES, load_classifier_checkpoint, save_classifier_checkpoint
+from .model import (
+    TERRAIN_CLASSES,
+    load_classifier_checkpoint,
+    save_classifier_checkpoint,
+)
 
 
 def seed_everything(seed: int = 42) -> None:
@@ -55,6 +58,7 @@ def seed_everything(seed: int = 42) -> None:
         torch.cuda.manual_seed_all(seed)
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
+
 
 def _best_acc_from_checkpoint(checkpoint: dict) -> float:
     """Read the canonical best metric required by current checkpoints."""
@@ -118,16 +122,15 @@ def _verify_split_identity(checkpoint: dict, split_identity: dict) -> None:
         )
 
 
-
 def create_dataloaders(
     data_dir: Path,
     batch_size: int = 256,
     num_workers: int = 4,
     val_split: float = 0.2,
     seed: int = 42,
-    preprocessing: Optional[PreprocessingContract] = None,
+    preprocessing: PreprocessingContract | None = None,
     pin_memory: bool = False,
-) -> Tuple[DataLoader, DataLoader]:
+) -> tuple[DataLoader, DataLoader]:
     """
     Create train and validation dataloaders for RESISC45.
 
@@ -186,7 +189,9 @@ def create_dataloaders(
             DEFAULT_NORMALIZATION, class_names=TERRAIN_CLASSES
         )
     if list(preprocessing.class_names) != TERRAIN_CLASSES:
-        raise ValueError("preprocessing class_names must match classifier TERRAIN_CLASSES")
+        raise ValueError(
+            "preprocessing class_names must match classifier TERRAIN_CLASSES"
+        )
     train_transform = get_training_transform(preprocessing)
     val_transform = get_inference_transform(preprocessing)
 
@@ -223,7 +228,9 @@ def create_dataloaders(
         val_indices.extend(indices[split_point:])
 
     if not val_indices:
-        raise ValueError("Dataset needs at least one class with two images for validation")
+        raise ValueError(
+            "Dataset needs at least one class with two images for validation"
+        )
 
     print(f"Train samples: {len(train_indices)}")
     print(f"Val samples: {len(val_indices)}")
@@ -269,12 +276,7 @@ class TransformSubset(Dataset):
     while sharing the underlying ImageFolder dataset.
     """
 
-    def __init__(
-        self,
-        dataset: Dataset,
-        indices: list,
-        transform: transforms.Compose
-    ):
+    def __init__(self, dataset: Dataset, indices: list, transform: transforms.Compose):
         self.dataset = dataset
         self.indices = indices
         self.transform = transform
@@ -289,6 +291,7 @@ class TransformSubset(Dataset):
 
         # Load and transform image
         from PIL import Image
+
         image = Image.open(path).convert("RGB")
         if self.transform:
             image = self.transform(image)
@@ -301,9 +304,9 @@ def train_epoch(
     dataloader: DataLoader,
     optimizer: torch.optim.Optimizer,
     criterion: nn.Module,
-    device: Union[str, torch.device],
+    device: str | torch.device,
     gradient_clip: float = 1.0,
-    scaler: Optional[torch.amp.GradScaler] = None,
+    scaler: torch.amp.GradScaler | None = None,
 ) -> float:
     """
     Train for one epoch.
@@ -324,12 +327,10 @@ def train_epoch(
     num_batches = 0
 
     device_obj = torch.device(device) if isinstance(device, str) else device
-    is_cuda = (device_obj.type == "cuda")
+    is_cuda = device_obj.type == "cuda"
 
     active_scaler: torch.amp.GradScaler = (
-        scaler
-        if scaler is not None
-        else torch.amp.GradScaler("cuda", enabled=is_cuda)
+        scaler if scaler is not None else torch.amp.GradScaler("cuda", enabled=is_cuda)
     )
 
     for batch in tqdm(dataloader, desc="Training", leave=False):
@@ -362,8 +363,8 @@ def validate(
     model: nn.Module,
     dataloader: DataLoader,
     criterion: nn.Module,
-    device: Union[str, torch.device]
-) -> Tuple[float, float]:
+    device: str | torch.device,
+) -> tuple[float, float]:
     """
     Validate model on the validation set.
 
@@ -383,7 +384,7 @@ def validate(
     num_batches = 0
 
     device_obj = torch.device(device) if isinstance(device, str) else device
-    is_cuda = (device_obj.type == "cuda")
+    is_cuda = device_obj.type == "cuda"
 
     with torch.no_grad():
         for batch in tqdm(dataloader, desc="Validating", leave=False):
@@ -413,15 +414,15 @@ def train(
     learning_rate: float = 1e-4,
     weight_decay: float = 0.01,
     warmup_epochs: int = 5,
-    device: Optional[str] = None,
-    resume: Optional[Path] = None,
+    device: str | None = None,
+    resume: Path | None = None,
     seed: int = 42,
     freeze_backbone_epochs: int = 0,
     num_workers: int = 4,
     normalization: str = DEFAULT_NORMALIZATION,
     label_smoothing: float = 0.1,
     gradient_clip: float = 1.0,
-    pin_memory: Optional[bool] = None,
+    pin_memory: bool | None = None,
 ) -> None:
     """
     Train the landscape classifier on RESISC45 dataset.
@@ -487,11 +488,8 @@ def train(
 
     # Create model
     from .model import LandscapeClassifier
-    model = LandscapeClassifier(
-        num_classes=45,
-        pretrained=True,
-        device=device
-    )
+
+    model = LandscapeClassifier(num_classes=45, pretrained=True, device=device)
     model = model.to(device)
 
     model_info = model.get_model_info()
@@ -502,7 +500,7 @@ def train(
     # Create dataloaders
     print(f"\nLoading dataset from {data_dir}...")
     device_obj = torch.device(device)
-    is_cuda = (device_obj.type == "cuda")
+    is_cuda = device_obj.type == "cuda"
     if pin_memory is None:
         pin_memory = is_cuda
     pin_memory = bool(pin_memory)
@@ -522,11 +520,17 @@ def train(
     split_manifest = {
         "classes": dataset.classes,
         "train": [
-            (Path(dataset.samples[i][0]).relative_to(data_dir).as_posix(), dataset.samples[i][1])
+            (
+                Path(dataset.samples[i][0]).relative_to(data_dir).as_posix(),
+                dataset.samples[i][1],
+            )
             for i in train_loader.dataset.indices
         ],
         "validation": [
-            (Path(dataset.samples[i][0]).relative_to(data_dir).as_posix(), dataset.samples[i][1])
+            (
+                Path(dataset.samples[i][0]).relative_to(data_dir).as_posix(),
+                dataset.samples[i][1],
+            )
             for i in val_loader.dataset.indices
         ],
     }
@@ -545,10 +549,16 @@ def train(
     backbone_params = list(model.backbone.parameters())
     classifier_params = list(model.classifier.parameters())
 
-    optimizer = torch.optim.AdamW([
-        {"params": backbone_params, "lr": learning_rate * 0.1},  # Lower LR for pretrained
-        {"params": classifier_params, "lr": learning_rate},
-    ], weight_decay=weight_decay)
+    optimizer = torch.optim.AdamW(
+        [
+            {
+                "params": backbone_params,
+                "lr": learning_rate * 0.1,
+            },  # Lower LR for pretrained
+            {"params": classifier_params, "lr": learning_rate},
+        ],
+        weight_decay=weight_decay,
+    )
 
     # Learning rate scheduler with warmup
     def lr_lambda(epoch):
@@ -622,8 +632,13 @@ def train(
 
         # Train
         train_loss = train_epoch(
-            model, train_loader, optimizer, criterion, device,
-            gradient_clip=gradient_clip, scaler=scaler
+            model,
+            train_loader,
+            optimizer,
+            criterion,
+            device,
+            gradient_clip=gradient_clip,
+            scaler=scaler,
         )
 
         # Validate
@@ -689,72 +704,71 @@ def train(
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Train landscape classifier on RESISC45 dataset",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 
     # Required arguments
     parser.add_argument(
-        "--data_dir", type=Path, required=True,
-        help="Path to RESISC45 dataset directory"
+        "--data_dir",
+        type=Path,
+        required=True,
+        help="Path to RESISC45 dataset directory",
     )
 
     # Optional arguments
     parser.add_argument(
-        "--output_dir", type=Path, default=Path("./models/classifier"),
-        help="Directory to save checkpoints and best model"
+        "--output_dir",
+        type=Path,
+        default=Path("./models/classifier"),
+        help="Directory to save checkpoints and best model",
+    )
+    parser.add_argument("--epochs", type=int, default=50, help="Total training epochs")
+    parser.add_argument(
+        "--batch_size", type=int, default=256, help="Training batch size"
+    )
+    parser.add_argument("--lr", type=float, default=1e-4, help="Peak learning rate")
+    parser.add_argument(
+        "--weight_decay", type=float, default=0.01, help="AdamW weight decay"
     )
     parser.add_argument(
-        "--epochs", type=int, default=50,
-        help="Total training epochs"
+        "--warmup_epochs", type=int, default=5, help="Number of warmup epochs"
     )
     parser.add_argument(
-        "--batch_size", type=int, default=256,
-        help="Training batch size"
+        "--freeze_backbone",
+        type=int,
+        default=0,
+        help="Epochs to freeze backbone (0 = no freezing)",
     )
     parser.add_argument(
-        "--lr", type=float, default=1e-4,
-        help="Peak learning rate"
+        "--resume", type=Path, default=None, help="Path to checkpoint to resume from"
     )
     parser.add_argument(
-        "--weight_decay", type=float, default=0.01,
-        help="AdamW weight decay"
+        "--seed", type=int, default=42, help="Random seed for reproducibility"
     )
     parser.add_argument(
-        "--warmup_epochs", type=int, default=5,
-        help="Number of warmup epochs"
+        "--num_workers", type=int, default=4, help="Number of dataloader workers"
     )
     parser.add_argument(
-        "--freeze_backbone", type=int, default=0,
-        help="Epochs to freeze backbone (0 = no freezing)"
-    )
-    parser.add_argument(
-        "--resume", type=Path, default=None,
-        help="Path to checkpoint to resume from"
-    )
-    parser.add_argument(
-        "--seed", type=int, default=42,
-        help="Random seed for reproducibility"
-    )
-    parser.add_argument(
-        "--num_workers", type=int, default=4,
-        help="Number of dataloader workers"
-    )
-    parser.add_argument(
-        "--normalization", choices=sorted(NORMALIZATION_STATS), default=DEFAULT_NORMALIZATION,
+        "--normalization",
+        choices=sorted(NORMALIZATION_STATS),
+        default=DEFAULT_NORMALIZATION,
         help="Normalization stats recorded in the checkpoint preprocessing contract "
-             "(resume fails if it differs from the checkpoint's)"
+        "(resume fails if it differs from the checkpoint's)",
     )
     parser.add_argument(
-        "--label_smoothing", type=float, default=0.1,
-        help="Label smoothing factor"
+        "--label_smoothing", type=float, default=0.1, help="Label smoothing factor"
     )
     parser.add_argument(
-        "--gradient_clip", type=float, default=1.0,
-        help="Max gradient norm for clipping"
+        "--gradient_clip",
+        type=float,
+        default=1.0,
+        help="Max gradient norm for clipping",
     )
     parser.add_argument(
-        "--device", choices=["auto", "cpu", "cuda", "mps"], default="auto",
-        help="Training device"
+        "--device",
+        choices=["auto", "cpu", "cuda", "mps"],
+        default="auto",
+        help="Training device",
     )
 
     args = parser.parse_args()

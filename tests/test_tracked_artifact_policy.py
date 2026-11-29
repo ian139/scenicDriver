@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from fnmatch import fnmatch
-from pathlib import Path
 import shutil
 import subprocess
+from fnmatch import fnmatch
+from pathlib import Path
 
 import pytest
 
@@ -48,6 +48,7 @@ def test_no_generated_artifacts_are_tracked() -> None:
     violations = [
         path
         for path in tracked
-        if path not in _ALLOWED and any(fnmatch(path, pattern) for pattern in _FORBIDDEN)
+        if path not in _ALLOWED
+        and any(fnmatch(path, pattern) for pattern in _FORBIDDEN)
     ]
     assert violations == []

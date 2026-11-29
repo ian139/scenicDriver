@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import csv
 import json
-from pathlib import Path
 import typing
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -64,11 +64,17 @@ def create_real_checkpoint(
         payload["split_artifact_sha256"] = _sha(split_path)
     torch.save(payload, path)
     if training_dataset is not None:
-        (path.parent / "training_summary.json").write_text(json.dumps({
-            "state": "completed", "candidate_checkpoint_sha256": _sha(path),
-            "dataset_sha256": payload["dataset_sha256"],
-            "split_sha256": payload["split_sha256"], "split_path": str(split_path),
-        }))
+        (path.parent / "training_summary.json").write_text(
+            json.dumps(
+                {
+                    "state": "completed",
+                    "candidate_checkpoint_sha256": _sha(path),
+                    "dataset_sha256": payload["dataset_sha256"],
+                    "split_sha256": payload["split_sha256"],
+                    "split_path": str(split_path),
+                }
+            )
+        )
     return path
 
 
@@ -726,7 +732,8 @@ def test_evaluate_stage_two_denominator_and_hash_reporting(tmp_path: Path) -> No
 def test_evaluate_stage_two_passing_decision_schema_and_gates(tmp_path: Path) -> None:
     images = ["img3.jpg", "img4.jpg"]
     dataset_path = create_npz_dataset(
-        tmp_path / "dataset.npz", ["train.jpg", "val.jpg"] + images,
+        tmp_path / "dataset.npz",
+        ["train.jpg", "val.jpg"] + images,
         splits=["train", "val", "test", "test"],
     )
     control_dataset_path = create_npz_dataset(
@@ -1294,7 +1301,8 @@ def test_evaluate_stage_two_rejects_paused_or_legacy_candidate(
 def test_evaluate_stage_two_accepts_legacy_baseline(tmp_path: Path) -> None:
     images = ["img1.jpg", "img2.jpg"]
     ds_path = create_npz_dataset(
-        tmp_path / "ds.npz", ["train.jpg", "val.jpg"] + images,
+        tmp_path / "ds.npz",
+        ["train.jpg", "val.jpg"] + images,
         splits=["train", "val", "test", "test"],
     )
     control_dataset_path = create_npz_dataset(
@@ -2231,7 +2239,8 @@ def test_promote_with_user_override_activates_real_rejected_stage_two_decision(
     tmp_path: Path,
 ) -> None:
     dataset_path = create_npz_dataset(
-        tmp_path / "dataset.npz", ["train.jpg", "val.jpg", "img3.jpg", "img4.jpg"],
+        tmp_path / "dataset.npz",
+        ["train.jpg", "val.jpg", "img3.jpg", "img4.jpg"],
         splits=["train", "val", "test", "test"],
     )
     cand_ckpt = create_real_checkpoint(
@@ -2665,7 +2674,7 @@ def test_evaluate_active_baseline_nondeterminism_failure(
 
     import scenicdriver.scenic_scorer.active_evaluation
 
-    original_predict = scenicdriver.scenic_scorer.active_evaluation._predict_dataset
+    original_predict = scenicdriver.scenic_scorer.active_evaluation.predict_dataset
     call_count = 0
 
     def mock_predict(*args, **kwargs):
@@ -2677,7 +2686,7 @@ def test_evaluate_active_baseline_nondeterminism_failure(
         return res
 
     monkeypatch.setattr(
-        scenicdriver.scenic_scorer.active_evaluation, "_predict_dataset", mock_predict
+        scenicdriver.scenic_scorer.active_evaluation, "predict_dataset", mock_predict
     )
 
     with pytest.raises(ValueError, match="Deterministic CPU inference failure"):
@@ -2984,7 +2993,8 @@ def test_evaluate_candidate_validation_exact_denominator_and_metrics(
 def test_route_evidence_pass_bound_two_role_fixture(tmp_path: Path) -> None:
     images = ["img1.jpg", "img2.jpg"]
     ds_path = create_npz_dataset(
-        tmp_path / "ds.npz", ["train.jpg", "val.jpg"] + images,
+        tmp_path / "ds.npz",
+        ["train.jpg", "val.jpg"] + images,
         splits=["train", "val", "test", "test"],
     )
     control_dataset_path = create_npz_dataset(
@@ -3339,36 +3349,57 @@ def test_route_evidence_fails_report_hash_mismatch(tmp_path: Path) -> None:
 
 def _stage_two_inputs(tmp_path: Path) -> dict[str, typing.Any]:
     expanded = create_npz_dataset(
-        tmp_path / "dataset.npz", ["train.jpg", "val.jpg", "e1.jpg", "e2.jpg"],
+        tmp_path / "dataset.npz",
+        ["train.jpg", "val.jpg", "e1.jpg", "e2.jpg"],
         splits=["train", "val", "test", "test"],
     )
     control = create_npz_dataset(tmp_path / "control.npz", ["c1.jpg", "c2.jpg"])
     candidate = create_real_checkpoint(tmp_path / "cand.pt", training_dataset=expanded)
     baseline = create_real_checkpoint(tmp_path / "base.pt")
     benchmarks = []
-    for name, images in (("expanded", ["e1.jpg", "e2.jpg"]), ("control", ["c1.jpg", "c2.jpg"])):
-        benchmarks.append(create_benchmark_csv(
-            tmp_path / f"{name}.csv",
-            [{"image_path": image, "split": "test", "scenic_human": score}
-             for image, score in zip(images, [4.0, 6.0])],
-        ))
+    for name, images in (
+        ("expanded", ["e1.jpg", "e2.jpg"]),
+        ("control", ["c1.jpg", "c2.jpg"]),
+    ):
+        benchmarks.append(
+            create_benchmark_csv(
+                tmp_path / f"{name}.csv",
+                [
+                    {"image_path": image, "split": "test", "scenic_human": score}
+                    for image, score in zip(images, [4.0, 6.0])
+                ],
+            )
+        )
     return {
-        "dataset_path": expanded, "control_dataset_path": control,
-        "candidate_checkpoint": candidate, "baseline_checkpoint": baseline,
-        "expanded_benchmark_csv": benchmarks[0], "control_benchmark_csv": benchmarks[1],
+        "dataset_path": expanded,
+        "control_dataset_path": control,
+        "candidate_checkpoint": candidate,
+        "baseline_checkpoint": baseline,
+        "expanded_benchmark_csv": benchmarks[0],
+        "control_benchmark_csv": benchmarks[1],
         "route_qa_json": create_route_qa_json(tmp_path / "qa.json"),
-        "thresholds": get_default_thresholds(), "output_path": tmp_path / "decision.json",
+        "thresholds": get_default_thresholds(),
+        "output_path": tmp_path / "decision.json",
     }
 
 
-@pytest.mark.parametrize("field,value", [
-    ("min_expanded_corr", "nan"), ("min_control_corr", 1.1),
-    ("max_expanded_mse", float("inf")), ("max_mean_drift", "-1"),
-    ("max_saturation_ratio", 1.1), ("min_unique_ratio", -0.1),
-    ("min_supported_slice_samples", 0), ("min_supported_slice_samples", 1.5),
-    ("min_supported_slice_samples", True),
-])
-def test_stage_two_rejects_invalid_policy(tmp_path: Path, field: str, value: typing.Any) -> None:
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("min_expanded_corr", "nan"),
+        ("min_control_corr", 1.1),
+        ("max_expanded_mse", float("inf")),
+        ("max_mean_drift", "-1"),
+        ("max_saturation_ratio", 1.1),
+        ("min_unique_ratio", -0.1),
+        ("min_supported_slice_samples", 0),
+        ("min_supported_slice_samples", 1.5),
+        ("min_supported_slice_samples", True),
+    ],
+)
+def test_stage_two_rejects_invalid_policy(
+    tmp_path: Path, field: str, value: typing.Any
+) -> None:
     inputs = _stage_two_inputs(tmp_path)
     inputs["thresholds"][field] = value
     with pytest.raises(ValueError, match="Threshold"):
@@ -3376,7 +3407,9 @@ def test_stage_two_rejects_invalid_policy(tmp_path: Path, field: str, value: typ
 
 
 @pytest.mark.parametrize("value", [None, False, "true", 1])
-def test_stage_two_requires_explicit_per_route_success(tmp_path: Path, value: typing.Any) -> None:
+def test_stage_two_requires_explicit_per_route_success(
+    tmp_path: Path, value: typing.Any
+) -> None:
     inputs = _stage_two_inputs(tmp_path)
     qa_path = inputs["route_qa_json"]
     qa = json.loads(qa_path.read_text())
@@ -3388,12 +3421,19 @@ def test_stage_two_requires_explicit_per_route_success(tmp_path: Path, value: ty
     assert evaluate_stage_two(**inputs)["gates"]["route_evidence_pass"] is False
 
 
-@pytest.mark.parametrize("field,value", [
-    ("dataset_sha256", None), ("dataset_sha256", "0" * 64),
-    ("split_sha256", None), ("split_sha256", "invalid"),
-])
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("dataset_sha256", None),
+        ("dataset_sha256", "0" * 64),
+        ("split_sha256", None),
+        ("split_sha256", "invalid"),
+    ],
+)
 def test_stage_two_cannot_certify_unbound_training_provenance(
-    tmp_path: Path, field: str, value: typing.Any,
+    tmp_path: Path,
+    field: str,
+    value: typing.Any,
 ) -> None:
     inputs = _stage_two_inputs(tmp_path)
     checkpoint = inputs["candidate_checkpoint"]
@@ -3410,15 +3450,21 @@ def test_stage_two_records_benchmarks_and_resolved_policy(tmp_path: Path) -> Non
     inputs = _stage_two_inputs(tmp_path)
     inputs["thresholds"] = {}
     result = evaluate_stage_two(**inputs)
-    assert result["expanded_human_benchmark"]["sha256"] == _sha(inputs["expanded_benchmark_csv"])
-    assert result["control_benchmark"]["sha256"] == _sha(inputs["control_benchmark_csv"])
+    assert result["expanded_human_benchmark"]["sha256"] == _sha(
+        inputs["expanded_benchmark_csv"]
+    )
+    assert result["control_benchmark"]["sha256"] == _sha(
+        inputs["control_benchmark_csv"]
+    )
     assert result["thresholds_evaluated"]["min_supported_slice_samples"] == 5
     assert result["thresholds_evaluated"]["max_saturation_ratio"] == 0.20
     assert result["gates"]["integrity_pass"] is True
 
 
 @pytest.mark.parametrize("state", ["paused", "failed"])
-def test_baseline_rejects_incomplete_modern_checkpoint(tmp_path: Path, state: str) -> None:
+def test_baseline_rejects_incomplete_modern_checkpoint(
+    tmp_path: Path, state: str
+) -> None:
     from scenicdriver.scenic_scorer.active_evaluation import load_model_checkpoint
 
     checkpoint = create_real_checkpoint(tmp_path / "baseline.pt")
@@ -3430,7 +3476,9 @@ def test_baseline_rejects_incomplete_modern_checkpoint(tmp_path: Path, state: st
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), 1e100])
-def test_activation_rejects_nonfinite_or_overflowing_weights(tmp_path: Path, value: float) -> None:
+def test_activation_rejects_nonfinite_or_overflowing_weights(
+    tmp_path: Path, value: float
+) -> None:
     from scenicdriver.scenic_scorer.active_evaluation import load_model_checkpoint
 
     checkpoint = create_real_checkpoint(tmp_path / "candidate.pt")
@@ -3443,38 +3491,52 @@ def test_activation_rejects_nonfinite_or_overflowing_weights(tmp_path: Path, val
 
 
 def test_inference_rejects_redistributed_feature_widths(tmp_path: Path) -> None:
-    from scenicdriver.scenic_scorer.active_evaluation import load_model_checkpoint, predict_dataset
+    from scenicdriver.scenic_scorer.active_evaluation import (
+        load_model_checkpoint,
+        predict_dataset,
+    )
 
     model = load_model_checkpoint(create_real_checkpoint(tmp_path / "candidate.pt"))
     # Combined width remains 13; a concatenation-only check would silently infer
     # using one terrain feature as a ViT feature.
     with pytest.raises(ValueError):
         predict_dataset(
-            model, np.ones((2, 9), dtype=np.float32),
-            np.ones((2, 1), dtype=np.float32), np.ones((2, 3), dtype=np.float32),
+            model,
+            np.ones((2, 9), dtype=np.float32),
+            np.ones((2, 1), dtype=np.float32),
+            np.ones((2, 3), dtype=np.float32),
         )
 
 
-@pytest.mark.parametrize("artifact,parser,section", [
-    ("candidate_checkpoint", "checkpoint", "candidate"),
-    ("dataset_path", "dataset", "expanded_dataset"),
-    ("expanded_benchmark_csv", "benchmark", "expanded_human_benchmark"),
-])
+@pytest.mark.parametrize(
+    "artifact,parser,section",
+    [
+        ("candidate_checkpoint", "checkpoint", "candidate"),
+        ("dataset_path", "dataset", "expanded_dataset"),
+        ("expanded_benchmark_csv", "benchmark", "expanded_human_benchmark"),
+    ],
+)
 def test_evaluation_hashes_deserialized_snapshot(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    artifact: str, parser: str, section: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    artifact: str,
+    parser: str,
+    section: str,
 ) -> None:
     inputs = _stage_two_inputs(tmp_path)
     path = inputs[artifact]
     original_sha = _sha(path)
     owner, name = {
-        "checkpoint": (torch, "load"), "dataset": (np, "load"),
+        "checkpoint": (torch, "load"),
+        "dataset": (np, "load"),
         "benchmark": (csv, "DictReader"),
     }[parser]
     original_parser = getattr(owner, name)
     replaced = False
 
-    def replace_before_deserialization(*args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+    def replace_before_deserialization(
+        *args: typing.Any, **kwargs: typing.Any
+    ) -> typing.Any:
         nonlocal replaced
         if not replaced:
             path.write_bytes(b"replaced after snapshot read")
@@ -3488,8 +3550,19 @@ def test_evaluation_hashes_deserialized_snapshot(
     assert result["gates"]["integrity_pass"] is True
 
 
-@pytest.mark.parametrize("corruption", ["missing_summary", "stale_summary", "tampered_split", "wrong_membership", "missing_artifact_hash"])
-def test_holdout_integrity_requires_verified_run_split(tmp_path: Path, corruption: str) -> None:
+@pytest.mark.parametrize(
+    "corruption",
+    [
+        "missing_summary",
+        "stale_summary",
+        "tampered_split",
+        "wrong_membership",
+        "missing_artifact_hash",
+    ],
+)
+def test_holdout_integrity_requires_verified_run_split(
+    tmp_path: Path, corruption: str
+) -> None:
     inputs = _stage_two_inputs(tmp_path)
     summary_path = tmp_path / "training_summary.json"
     split_path = tmp_path / "geographic_splits.csv"
@@ -3501,7 +3574,9 @@ def test_holdout_integrity_requires_verified_run_split(tmp_path: Path, corruptio
         summary["candidate_checkpoint_sha256"] = "0" * 64
         summary_path.write_text(json.dumps(summary))
     elif corruption == "tampered_split":
-        split_path.write_text(split_path.read_text().replace("e1.jpg,test", "e1.jpg,train"))
+        split_path.write_text(
+            split_path.read_text().replace("e1.jpg,test", "e1.jpg,train")
+        )
     elif corruption == "missing_artifact_hash":
         payload = torch.load(checkpoint, weights_only=False)
         del payload["split_artifact_sha256"]
@@ -3509,7 +3584,9 @@ def test_holdout_integrity_requires_verified_run_split(tmp_path: Path, corruptio
     else:
         # Even a self-consistent checkpoint/summary hash cannot certify a split
         # which trained on a prepared holdout identity.
-        split_path.write_text(split_path.read_text().replace("e1.jpg,test", "e1.jpg,train"))
+        split_path.write_text(
+            split_path.read_text().replace("e1.jpg,test", "e1.jpg,train")
+        )
         payload = torch.load(checkpoint, weights_only=False)
         payload["split_sha256"] = payload["split_artifact_sha256"] = _sha(split_path)
         torch.save(payload, checkpoint)
@@ -3520,4 +3597,7 @@ def test_holdout_integrity_requires_verified_run_split(tmp_path: Path, corruptio
     result = evaluate_stage_two(**inputs)
     assert result["gates"]["integrity_pass"] is False
     assert result["all_gates_pass"] is False
-    assert "Holdout integrity uncertified" in result["candidate"]["training_provenance"]["validation"]["reason"]
+    assert (
+        "Holdout integrity uncertified"
+        in result["candidate"]["training_provenance"]["validation"]["reason"]
+    )

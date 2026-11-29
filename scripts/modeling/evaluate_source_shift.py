@@ -1,4 +1,4 @@
-"""
+r"""
 Evaluate source shift using paired human benchmark and model predictions.
 Latest per-annotator decisions control image admission before aggregation.
 Scores must be finite and in [0, 10]; the frozen batch hash, exact old/new
@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -27,12 +26,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-
-from scenicdriver.active_learning.common import (  # noqa: E402
+from scenicdriver.active_learning.common import (
     atomic_write_json,
     sha256_file,
 )
@@ -169,12 +163,16 @@ def validate_human_annotations(path: Path) -> tuple[pd.DataFrame, str]:
     df["_timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce", utc=True)
     df["_row_id"] = range(len(df))
     identities = (
-        df["image_path"].ne("") & df["image_path"].ne("nan")
-        & df["annotator_id"].ne("") & df["annotator_id"].ne("nan")
+        df["image_path"].ne("")
+        & df["image_path"].ne("nan")
+        & df["annotator_id"].ne("")
+        & df["annotator_id"].ne("nan")
     )
-    latest = df.loc[identities].sort_values(
-        ["_timestamp", "skip", "_row_id"]
-    ).drop_duplicates(["image_path", "annotator_id"], keep="last")
+    latest = (
+        df.loc[identities]
+        .sort_values(["_timestamp", "skip", "_row_id"])
+        .drop_duplicates(["image_path", "annotator_id"], keep="last")
+    )
     unusable = latest["skip"] | ~latest["scenic_human"].between(0.0, 10.0)
     excluded_paths = set(latest.loc[unusable, "image_path"])
     valid = latest.loc[~latest["image_path"].isin(excluded_paths)].copy()
@@ -367,7 +365,11 @@ def compute_bootstrap_ci(
     n_bootstrap: int = 1000,
     seed: int = 42,
 ) -> dict[str, dict[str, float]]:
-    if isinstance(n_bootstrap, bool) or not isinstance(n_bootstrap, int) or n_bootstrap < 100:
+    if (
+        isinstance(n_bootstrap, bool)
+        or not isinstance(n_bootstrap, int)
+        or n_bootstrap < 100
+    ):
         raise ValueError("n_bootstrap must be an integer >= 100")
     n = len(h_old)
     rng = np.random.RandomState(seed)
@@ -409,7 +411,11 @@ def evaluate_source_shift(
     max_abs_delta_bias: float = 1.0,
     strict: bool = False,
 ) -> dict[str, Any]:
-    if isinstance(n_bootstrap, bool) or not isinstance(n_bootstrap, int) or n_bootstrap < 100:
+    if (
+        isinstance(n_bootstrap, bool)
+        or not isinstance(n_bootstrap, int)
+        or n_bootstrap < 100
+    ):
         raise ValueError("n_bootstrap must be an integer >= 100")
     if not batch_summary_json.exists():
         raise FileNotFoundError(f"Batch summary JSON not found: {batch_summary_json}")
@@ -456,7 +462,10 @@ def evaluate_source_shift(
             raise ValueError(f"Batch corrupted: empty {column} identity")
     if batch_df.empty:
         raise ValueError("Batch corrupted: no source-shift pairs")
-    if batch_df["blinded_id"].duplicated().any() or batch_df["image_path"].duplicated().any():
+    if (
+        batch_df["blinded_id"].duplicated().any()
+        or batch_df["image_path"].duplicated().any()
+    ):
         raise ValueError("Batch corrupted: blinded IDs and image paths must be unique")
     for pair_id, rows in batch_df.groupby("pair_id"):
         if len(rows) != 2 or sorted(rows["source_variant"]) != ["new", "old"]:
@@ -538,7 +547,6 @@ def evaluate_source_shift(
         pair_rows = batch_df[batch_df["pair_id"] == pair_id]
         old_row = pair_rows[pair_rows["source_variant"] == "old"]
         new_row = pair_rows[pair_rows["source_variant"] == "new"]
-
 
         old_path = old_row["image_path"].iloc[0]
         new_path = new_row["image_path"].iloc[0]

@@ -4,12 +4,8 @@ import signal
 from threading import Event
 
 import pytest
+
 import scenicdriver.route_planner.planner as planner_module
-
-from scenicdriver.route_planner.cost import evaluate_path
-from scenicdriver.route_planner.graph import Edge, Node, RoadGraph
-from scenicdriver.route_planner.planner import ScenicRoutePlanner
-
 from scenicdriver.route_planner.cancellation import (
     CancelToken,
     RoutingCancelled,
@@ -17,6 +13,9 @@ from scenicdriver.route_planner.cancellation import (
     RoutingTimeout,
     SharedCancelFlag,
 )
+from scenicdriver.route_planner.cost import evaluate_path
+from scenicdriver.route_planner.graph import Edge, Node, RoadGraph
+from scenicdriver.route_planner.planner import ScenicRoutePlanner
 
 
 def _report_flag_then_try_to_write(flag: SharedCancelFlag, conn) -> None:
@@ -193,6 +192,8 @@ def test_path_scoring_stops_consuming_edges_after_cancellation() -> None:
         )
 
     assert consumed == 1_025
+
+
 def test_deadline_accepts_cancel_token_protocol() -> None:
     token = _CustomCancelToken()
     deadline = RoutingDeadline.after(10.0, cancel_event=token)
@@ -207,6 +208,7 @@ def test_cancel_token_protocol_is_runtime_checkable() -> None:
     assert not isinstance(object(), CancelToken)
 
 
+@pytest.mark.integration
 def test_shared_cancel_flag_is_owner_written_and_child_read_only() -> None:
     flag = SharedCancelFlag()
     flag.set()
@@ -223,6 +225,7 @@ def test_shared_cancel_flag_is_owner_written_and_child_read_only() -> None:
     assert flag.is_set()
 
 
+@pytest.mark.integration
 def test_shared_cancel_flag_survives_reader_killed_mid_check() -> None:
     flag = SharedCancelFlag()
     ctx = multiprocessing.get_context("fork")

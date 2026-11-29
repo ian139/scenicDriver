@@ -1,19 +1,20 @@
+"""ctypes bridge to the native compact-graph bidirectional search."""
+
 from __future__ import annotations
 
-import sys
 import ctypes
 import math
 import subprocess
+import sys
 from pathlib import Path
-from typing import Any, List, Optional, Tuple
+from typing import Any
 
 from .cancellation import RoutingTimeout
-
 
 _C_SOURCE = Path(__file__).with_name("_compact_search_c.c")
 _C_LIB_PATH = Path(__file__).with_name("_compact_search_c.so")
 
-_LIB: Optional[ctypes.CDLL] = None
+_LIB: ctypes.CDLL | None = None
 
 
 class _CompactGraphSpec(ctypes.Structure):
@@ -51,7 +52,7 @@ class _CostSpec(ctypes.Structure):
     ]
 
 
-def _ensure_compiled_library() -> Optional[ctypes.CDLL]:
+def _ensure_compiled_library() -> ctypes.CDLL | None:
     global _LIB
     if _LIB is not None:
         return _LIB
@@ -108,7 +109,9 @@ def _ensure_compiled_library() -> Optional[ctypes.CDLL]:
             + [ctypes.POINTER(ctypes.c_double)]
             + ranked_argtypes[2:]
         )
-        lib.compact_bidirectional_search_alloc_ranked_edge_scores.restype = ctypes.c_int32
+        lib.compact_bidirectional_search_alloc_ranked_edge_scores.restype = (
+            ctypes.c_int32
+        )
         lib.compact_bidirectional_search_alloc_ranked.argtypes = ranked_argtypes
         lib.compact_bidirectional_search_alloc_ranked.restype = ctypes.c_int32
         lib.compact_free_positions.argtypes = [ctypes.POINTER(ctypes.c_int64)]
@@ -123,7 +126,7 @@ def compact_search_available() -> bool:
     return _ensure_compiled_library() is not None
 
 
-def validate_cost_limit(cost_limit: Optional[float]) -> Optional[float]:
+def validate_cost_limit(cost_limit: float | None) -> float | None:
     if cost_limit is None:
         return None
     limit = float(cost_limit)
@@ -135,13 +138,13 @@ def validate_cost_limit(cost_limit: Optional[float]) -> Optional[float]:
 def run_compact_bidirectional_search(
     topology: Any,
     cost_function: Any,
-    forward_seeds: List[Tuple[str, float, Tuple[object, ...], Any]],
-    reverse_seeds: List[Tuple[str, float, Tuple[object, ...], Any]],
+    forward_seeds: list[tuple[str, float, tuple[object, ...], Any]],
+    reverse_seeds: list[tuple[str, float, tuple[object, ...], Any]],
     *,
     lagrangian_multiplier: float = 0.0,
-    cost_limit: Optional[float] = None,
-    deadline_seconds: Optional[float] = None,
-) -> Optional[Tuple[List[int], float, int, int]]:
+    cost_limit: float | None = None,
+    deadline_seconds: float | None = None,
+) -> tuple[list[int], float, int, int] | None:
     cost_limit = validate_cost_limit(cost_limit)
     lib = _ensure_compiled_library()
     if lib is None:
@@ -223,9 +226,7 @@ def run_compact_bidirectional_search(
             # back to the Python CSR search rather than mis-index by position.
             return None
         if (
-            getattr(
-                lib, "compact_bidirectional_search_alloc_ranked_edge_scores", None
-            )
+            getattr(lib, "compact_bidirectional_search_alloc_ranked_edge_scores", None)
             is None
         ):
             # Stale library without the sidecar-aware entry: never substitute
@@ -259,10 +260,7 @@ def run_compact_bidirectional_search(
     native_deadline_seconds = -1.0
     if deadline_seconds is not None:
         native_deadline_seconds = float(deadline_seconds)
-        if (
-            not math.isfinite(native_deadline_seconds)
-            or native_deadline_seconds < 0.0
-        ):
+        if not math.isfinite(native_deadline_seconds) or native_deadline_seconds < 0.0:
             raise ValueError("compiled search deadline must be finite and non-negative")
     cost_spec = _CostSpec(
         scenic_weight=float(getattr(cost_function, "scenic_weight", 0.0)),
@@ -270,8 +268,12 @@ def run_compact_bidirectional_search(
         highway_preference=float(getattr(cost_function, "highway_preference", 0.0)),
         travel_weight=float(getattr(weights, "travel_time", 1.0) if weights else 1.0),
         scenic_reward=float(getattr(weights, "scenic_reward", 0.0) if weights else 0.0),
-        highway_penalty=float(getattr(weights, "highway_penalty", 0.0) if weights else 0.0),
-        scenic_byway_bonus=float(getattr(weights, "scenic_byway_bonus", 0.0) if weights else 0.0),
+        highway_penalty=float(
+            getattr(weights, "highway_penalty", 0.0) if weights else 0.0
+        ),
+        scenic_byway_bonus=float(
+            getattr(weights, "scenic_byway_bonus", 0.0) if weights else 0.0
+        ),
         lagrangian_multiplier=float(lagrangian_multiplier),
         cost_limit=float(cost_limit) if cost_limit is not None else -1.0,
     )

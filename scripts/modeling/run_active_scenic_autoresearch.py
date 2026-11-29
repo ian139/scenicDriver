@@ -1,81 +1,54 @@
-#!/usr/bin/env python3
-"""
+r"""
 Stage-Two Active Scenic Autoresearch Orchestrator.
 
 Orchestrates Stage-Two active scenic model training, evaluation, threshold gating,
 and optional model registry promotion from a validated Stage-One handoff.
+
+Usage:
+    uv run python scripts/modeling/run_active_scenic_autoresearch.py \
+        --expanded-benchmark-csv <expanded-benchmark-csv> \
+        --control-benchmark-csv <control-benchmark-csv> \
+        --control-dataset <control-dataset> \
+        --route-qa-json <route-qa-json>
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
-import dataclasses
 import csv
+import dataclasses
 import hashlib
 import json
 import math
-from pathlib import Path
 import re
 import shlex
 import signal
 import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import Any
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-for _import_root in (PROJECT_ROOT, PROJECT_ROOT / "src"):
-    if str(_import_root) not in sys.path:
-        sys.path.insert(0, str(_import_root))
-try:
-    from scenicdriver.active_learning.common import validate_run_name  # noqa: E402
-except (ImportError, SyntaxError):
-    import importlib.util
+import torch
 
-    _common_path = PROJECT_ROOT / "src" / "scenicdriver" / "active_learning" / "common.py"
-    _spec = importlib.util.spec_from_file_location(
-        "scenicdriver_active_learning_common", _common_path
-    )
-    if _spec and _spec.loader:
-        _mod = importlib.util.module_from_spec(_spec)
-        _spec.loader.exec_module(_mod)
-        validate_run_name = _mod.validate_run_name
-    else:
-        raise
-
-try:
-    from scripts.modeling.validate_stage2_preflight import (  # noqa: E402
-        validate_handoff,
-        validate_supplemental,
-    )
-except (ImportError, SyntaxError):
-    import importlib.util
-
-    _preflight_path = (
-        PROJECT_ROOT / "scripts" / "modeling" / "validate_stage2_preflight.py"
-    )
-    _spec = importlib.util.spec_from_file_location(
-        "scripts_modeling_validate_stage2_preflight", _preflight_path
-    )
-    if _spec and _spec.loader:
-        _mod = importlib.util.module_from_spec(_spec)
-        _spec.loader.exec_module(_mod)
-        validate_handoff = _mod.validate_handoff
-        validate_supplemental = getattr(_mod, "validate_supplemental", None)
-    else:
-        raise
-
-import torch  # noqa: E402
-
-from scenicdriver.scenic_scorer.active_training import (  # noqa: E402
+from scenicdriver.active_learning.common import validate_run_name
+from scenicdriver.scenic_scorer.active_evaluation import (
+    evaluate_candidate_validation,
+    evaluate_stage_two,
+    promote_from_decision,
+)
+from scenicdriver.scenic_scorer.active_training import (
     ActiveTrainingConfig,
     prepare_active_dataset,
     train_active_model,
 )
-from scenicdriver.scenic_scorer.active_evaluation import (  # noqa: E402
-    evaluate_candidate_validation,
-    evaluate_stage_two,
-    promote_from_decision,
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:  # repo root hosts the `scripts` package
+    sys.path.insert(0, str(PROJECT_ROOT))
+from scripts.modeling.validate_stage2_preflight import (  # noqa: E402
+    validate_handoff,
+    validate_supplemental,
 )
 
 
@@ -110,7 +83,7 @@ class DeadlineExceededError(TimeoutError):
 
 
 @contextlib.contextmanager
-def deadline_guard(max_seconds: Optional[float]):
+def deadline_guard(max_seconds: float | None):
     """
     Enforces a POSIX real-time deadline guard using signal.setitimer.
     Raises DeadlineExceededError if the wall-clock deadline expires during execution.
@@ -156,9 +129,9 @@ def compute_experiment_digest(
     control_benchmark_sha256: str,
     route_qa_sha256: str,
     baseline_checkpoint_sha256: str,
-    thresholds_sha256: Optional[str] = None,
-    supplemental_annotations_sha256: Optional[str] = None,
-    supplemental_benchmark_sha256: Optional[str] = None,
+    thresholds_sha256: str | None = None,
+    supplemental_annotations_sha256: str | None = None,
+    supplemental_benchmark_sha256: str | None = None,
 ) -> str:
     """Compute a deterministic SHA-256 digest binding experiment config and input artifact hashes."""
     cfg_dict = (
@@ -184,7 +157,7 @@ def compute_experiment_digest(
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def sanitize_command(cmd: str | List[str]) -> str:
+def sanitize_command(cmd: str | list[str]) -> str:
     """Sanitize command strings before persisting them in run artifacts."""
     cmd_str = " ".join(cmd) if isinstance(cmd, list) else str(cmd)
     return re.sub(
@@ -197,7 +170,7 @@ def sanitize_command(cmd: str | List[str]) -> str:
 ORCHESTRATOR_SCRIPT = "scripts/modeling/run_active_scenic_autoresearch.py"
 
 
-def execution_command(argv: List[str]) -> str:
+def execution_command(argv: list[str]) -> str:
     """Return the runnable orchestrator command that executes a dry-run plan.
 
     The command replays the invocation's arguments without ``--dry-run`` or
@@ -245,8 +218,8 @@ def is_dry_run_plan_only(run_dir: Path) -> bool:
 
 
 def resolve_stage_one_handoff(
-    handoff_arg: Optional[str] = None,
-) -> Tuple[Path, Dict[str, Any]]:
+    handoff_arg: str | None = None,
+) -> tuple[Path, dict[str, Any]]:
     """
     Resolve and validate stage-one handoff path.
     Fails closed if missing, invalid, or ambiguous (>1 ready handoff when omitted).
@@ -272,7 +245,7 @@ def resolve_stage_one_handoff(
             f"No stage1 handoff specified and search root does not exist: {search_root}"
         )
 
-    candidates: List[Tuple[Path, Dict[str, Any]]] = []
+    candidates: list[tuple[Path, dict[str, Any]]] = []
     for json_file in search_root.glob("**/stage1_handoff.json"):
         try:
             content = json.loads(json_file.read_text(encoding="utf-8"))
@@ -298,7 +271,7 @@ def resolve_stage_one_handoff(
     return candidates[0]
 
 
-def validate_handoff_content(handoff_path: Path, handoff_data: Dict[str, Any]) -> None:
+def validate_handoff_content(handoff_path: Path, handoff_data: dict[str, Any]) -> None:
     """Validate handoff schema, ready flags, blockers, artifacts, and hashes."""
     is_ready = handoff_data.get("ready_for_stage2") or handoff_data.get("handoff_ready")
     if not is_ready:
@@ -383,7 +356,7 @@ def count_expanded_val_samples(expanded_csv_path: str | Path) -> int:
 
 def build_candidate_ladder(
     base_config: ActiveTrainingConfig, max_experiments: int
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Generate a deterministic experiment candidate ladder."""
     ladder = []
     # Candidate 1: Baseline configuration
@@ -493,8 +466,8 @@ def build_human_finetune_candidate_ladder(
     max_experiments: int = 4,
     seed: int = 42,
     device: str = "cpu",
-    max_steps: Optional[int] = None,
-) -> List[Dict[str, Any]]:
+    max_steps: int | None = None,
+) -> list[dict[str, Any]]:
     """Generate deterministic 4-candidate ladder for human-only fine-tuning.
 
     ``hidden_dim`` must be the capacity of the admitted initial checkpoint
@@ -573,7 +546,7 @@ def confirmation_exp_id(seed: int) -> str:
     return CONFIRMATION_EXP_ID_TEMPLATE.format(seed=seed)
 
 
-def _config_payload(config: Any) -> Dict[str, Any]:
+def _config_payload(config: Any) -> dict[str, Any]:
     """Serializable config payload for provenance records."""
     if dataclasses.is_dataclass(config):
         return dataclasses.asdict(config)
@@ -582,7 +555,7 @@ def _config_payload(config: Any) -> Dict[str, Any]:
     return {"raw": str(config)}
 
 
-def _preparation_evidence(dataset_info: Dict[str, Any]) -> Dict[str, Any]:
+def _preparation_evidence(dataset_info: dict[str, Any]) -> dict[str, Any]:
     """Extract merged/train identity evidence from prepare_active_dataset output."""
     return {
         "schema_version": dataset_info.get("schema_version"),
@@ -600,8 +573,8 @@ def write_prepared_dataset_manifest(
     mode: str,
     run_name: str,
     handoff_sha256: str,
-    supplemental_benchmark_sha256: Optional[str],
-    dataset_info: Dict[str, Any],
+    supplemental_benchmark_sha256: str | None,
+    dataset_info: dict[str, Any],
 ) -> None:
     """Persist the prepared-dataset provenance record for any run mode.
 
@@ -635,10 +608,10 @@ def validate_prepared_dataset_manifest(
     mode: str,
     run_name: str,
     handoff_sha256: str,
-    supplemental_benchmark_sha256: Optional[str],
+    supplemental_benchmark_sha256: str | None,
     expected_dataset_path: Path,
     run_dir: Path,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Verify a prepared-dataset manifest against the current invocation.
 
     Fails closed on missing/malformed/mismatched records or files, including a
@@ -796,7 +769,7 @@ def validate_prepared_dataset_manifest(
     }
 
 
-def _write_confirmation_summary(summary_path: Path, payload: Dict[str, Any]) -> None:
+def _write_confirmation_summary(summary_path: Path, payload: dict[str, Any]) -> None:
     """Persist (or update) the hash-bound confirmation summary artifact."""
     payload = dict(payload)
     payload.setdefault(
@@ -805,7 +778,7 @@ def _write_confirmation_summary(summary_path: Path, payload: Dict[str, Any]) -> 
     summary_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
 
-def validation_artifact_mse_improvement(val_data: Dict[str, Any]) -> Optional[float]:
+def validation_artifact_mse_improvement(val_data: dict[str, Any]) -> float | None:
     """Return a validation decision's MSE improvement bound to its own metrics.
 
     The artifact's ``mse_improvement`` must be finite and exactly equal
@@ -848,7 +821,7 @@ def validate_confirmation_summary(
     expanded_benchmark_sha256: str,
     supplemental_benchmark_sha256: str,
     handoff_sha256: str,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Validate a persisted confirmation summary for reuse on resume.
 
     Fails closed on missing files, malformed records, mismatched bindings,
@@ -1047,8 +1020,8 @@ def _run_confirmation_experiment(
     validation_min_slice_samples: int,
     device: str,
     resume: bool,
-    deadline: Optional[float],
-) -> Dict[str, Any]:
+    deadline: float | None,
+) -> dict[str, Any]:
     """Train the seed+1 confirmation and validate it exactly once.
 
     Writes a hash-bound confirmation_summary.json that is progressively
@@ -1069,7 +1042,7 @@ def _run_confirmation_experiment(
     }
     exp_dir.mkdir(parents=True, exist_ok=True)
 
-    def _incomplete(reason: str, **extra: Any) -> Dict[str, Any]:
+    def _incomplete(reason: str, **extra: Any) -> dict[str, Any]:
         payload = {**base_payload, "state": "incomplete", "reason": reason}
         payload.update(extra)
         _write_confirmation_summary(summary_path, payload)
@@ -1198,9 +1171,9 @@ VALIDATION_SELECTION_METRIC_KEYS = (
 
 
 def validate_experiment_record(
-    rec: Dict[str, Any],
-    expected_baseline_sha256: Optional[str] = None,
-    expected_input_digest: Optional[str] = None,
+    rec: dict[str, Any],
+    expected_baseline_sha256: str | None = None,
+    expected_input_digest: str | None = None,
 ) -> bool:
     """
     Validate a reused validated, completed, retained, or rejected experiment record.
@@ -1398,8 +1371,8 @@ def validate_experiment_record(
 
 
 def select_validation_finalist(
-    records: List[Dict[str, Any]], ladder_exp_ids: List[str]
-) -> Optional[Dict[str, Any]]:
+    records: list[dict[str, Any]], ladder_exp_ids: list[str]
+) -> dict[str, Any] | None:
     """
     Select exactly one finalist by lowest validation MSE.
 
@@ -1409,7 +1382,7 @@ def select_validation_finalist(
     is selected (and therefore no full evaluation runs). Ties are broken
     deterministically by ladder order (exp_id position in the ladder).
     """
-    final_records: Dict[str, Dict[str, Any]] = {}
+    final_records: dict[str, dict[str, Any]] = {}
     for exp_id in ladder_exp_ids:
         exp_records = [r for r in records if r.get("exp_id") == exp_id]
         if not exp_records:
@@ -1439,7 +1412,7 @@ def select_validation_finalist(
 
 
 def determine_aggregate_run_state(
-    evaluated_records: List[Dict[str, Any]],
+    evaluated_records: list[dict[str, Any]],
     intended_count: int,
     timed_out: bool = False,
 ) -> str:
@@ -1493,7 +1466,7 @@ def is_valid_resumable_experiment(exp_dir: Path) -> bool:
     if (exp_dir / "resume.pt").is_file():
         return True
     summary_path = exp_dir / "training_summary.json"
-    summary_state: Optional[str] = None
+    summary_state: str | None = None
     if summary_path.is_file():
         try:
             data = json.loads(summary_path.read_text(encoding="utf-8"))
@@ -1505,7 +1478,7 @@ def is_valid_resumable_experiment(exp_dir: Path) -> bool:
 
 
 def verify_reused_candidate(
-    rec: Dict[str, Any],
+    rec: dict[str, Any],
     *,
     exp_dir: Path,
     config: ActiveTrainingConfig,
@@ -1557,7 +1530,7 @@ EXPOSURE_MIN_FRESH_TEST_ROWS = 20
 FIXED_VALIDATION_SELECTION_ROWS = 64
 
 
-def has_validation_evidence(rec: Dict[str, Any]) -> bool:
+def has_validation_evidence(rec: dict[str, Any]) -> bool:
     """True when a record carries validation-selection evidence (finite metrics + decision path)."""
     if not isinstance(rec, dict):
         return False
@@ -1572,8 +1545,8 @@ def has_validation_evidence(rec: Dict[str, Any]) -> bool:
 
 
 def detect_heldout_test_exposure(
-    records: List[Dict[str, Any]],
-) -> List[Dict[str, Any]]:
+    records: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     """
     Return experiment records with full-eval evidence but no validation evidence.
 
@@ -1582,7 +1555,7 @@ def detect_heldout_test_exposure(
     means the held-out test set was exposed before finalist selection. Such
     records are returned for quarantine handling; they are never deleted.
     """
-    exposed: List[Dict[str, Any]] = []
+    exposed: list[dict[str, Any]] = []
     for rec in records:
         if not isinstance(rec, dict):
             continue
@@ -1600,7 +1573,7 @@ def detect_heldout_test_exposure(
 def build_exposure_annotation_request(
     observed_test_samples: int,
     observed_val_samples: int,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Next-data request for a quarantined run.
 
     Requests at least EXPOSURE_MIN_FRESH_TEST_ROWS fresh, untouched,
@@ -1633,7 +1606,7 @@ def build_exposure_annotation_request(
 
 
 def validate_run_manifest(
-    existing_manifest: Dict[str, Any],
+    existing_manifest: dict[str, Any],
     run_name: str,
     handoff_sha256: str,
     baseline_registry_sha256: str,
@@ -1642,13 +1615,13 @@ def validate_run_manifest(
     expanded_benchmark_sha256: str,
     control_benchmark_sha256: str,
     route_qa_sha256: str,
-    thresholds_sha256: Optional[str],
-    supplemental_annotations_sha256: Optional[str],
-    supplemental_benchmark_sha256: Optional[str],
+    thresholds_sha256: str | None,
+    supplemental_annotations_sha256: str | None,
+    supplemental_benchmark_sha256: str | None,
     observed_val_samples: int,
     observed_test_samples: int,
     is_data_limited: bool,
-    supp_metrics: Optional[Dict[str, int]],
+    supp_metrics: dict[str, int] | None,
     args: argparse.Namespace,
 ) -> None:
     """Validate an existing run manifest against the current invocation."""
@@ -1768,12 +1741,12 @@ def validate_run_manifest(
 
 def load_existing_experiments(
     experiments_jsonl: Path,
-    expected_baseline_sha256: Optional[str] = None,
-    expected_input_digests: Optional[Dict[str, str]] = None,
-) -> Tuple[Dict[str, Dict[str, Any]], List[Dict[str, Any]]]:
+    expected_baseline_sha256: str | None = None,
+    expected_input_digests: dict[str, str] | None = None,
+) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
     """Load existing completed experiment records for truthful resume handling."""
-    completed_map: Dict[str, Dict[str, Any]] = {}
-    all_records: List[Dict[str, Any]] = []
+    completed_map: dict[str, dict[str, Any]] = {}
+    all_records: list[dict[str, Any]] = []
 
     if not experiments_jsonl.exists():
         return completed_map, all_records
@@ -1985,7 +1958,7 @@ def main() -> None:
         sys.exit(1)
 
     # Require --thresholds-json for non-dry execution and parse before preparation/training
-    thresholds: Optional[Dict[str, Any]] = None
+    thresholds: dict[str, Any] | None = None
     if args.thresholds_json:
         thresh_path = Path(args.thresholds_json)
         if not thresh_path.is_file():
@@ -2012,12 +1985,8 @@ def main() -> None:
             raise FileNotFoundError(f"Missing {label}: {path}")
 
     # Validate supplemental benchmark if enabled (before run directory setup)
-    supp_metrics: Optional[Dict[str, int]] = None
+    supp_metrics: dict[str, int] | None = None
     if args.supplemental_annotations is not None:
-        if validate_supplemental is None:
-            raise RuntimeError(
-                "validate_supplemental function not available in validate_stage2_preflight"
-            )
         supp_metrics = validate_supplemental(
             handoff_path=handoff_path,
             supplemental_annotations=Path(args.supplemental_annotations),
@@ -2350,7 +2319,7 @@ def main() -> None:
         else "pending_preparation"
     )
 
-    expected_digests: Dict[str, str] = {}
+    expected_digests: dict[str, str] = {}
     for exp in ladder:
         exp_id = exp["exp_id"]
         expected_digests[exp_id] = compute_experiment_digest(
@@ -2514,9 +2483,9 @@ def main() -> None:
             file=sys.stderr,
         )
     # 6. Autoresearch Loop
-    evaluated_records: List[Dict[str, Any]] = []
+    evaluated_records: list[dict[str, Any]] = []
 
-    loop_ladder: List[Dict[str, Any]] = [] if heldout_exposure else ladder
+    loop_ladder: list[dict[str, Any]] = [] if heldout_exposure else ladder
     for exp in loop_ladder:
         exp_id = exp["exp_id"]
         exp_digest = expected_digests[exp_id]
@@ -2750,8 +2719,8 @@ def main() -> None:
         confirmation_summary_path = run_dir / "confirmation_summary.json"
         confirmation_seed = args.seed + 1
         confirmation_attempted = False
-        confirmation_passed: Optional[bool] = None
-        confirmation: Optional[Dict[str, Any]] = None
+        confirmation_passed: bool | None = None
+        confirmation: dict[str, Any] | None = None
         if best_validation_candidate is not None:
             raw_imp = best_validation_candidate.get("mse_improvement")
             best_improvement = (
@@ -2876,7 +2845,7 @@ def main() -> None:
         if finalist is not None:
             rejection_reason = "fresh_heldout_test_required"
             pending_final_evaluation = True
-            requested_annotation_batch: Optional[Dict[str, Any]] = {
+            requested_annotation_batch: dict[str, Any] | None = {
                 "target_validation_human_rows": 0,
                 "target_test_human_rows": 20,
                 "min_expanded_validation_samples": min_val_samples,

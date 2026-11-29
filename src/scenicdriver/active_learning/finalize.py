@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -584,10 +585,17 @@ def _validate_human_table(
     sources = frame["label_source"].astype(str).str.strip().str.lower()
     identities = frame["image_path"].astype(str).str.strip()
     scores = pd.to_numeric(frame["scenic_score"], errors="coerce")
-    if frame["image_path"].isna().any() or identities.eq("").any() or identities.duplicated().any():
+    if (
+        frame["image_path"].isna().any()
+        or identities.eq("").any()
+        or identities.duplicated().any()
+    ):
         blockers.append("mixed-label CSV has empty or duplicate image identities")
         valid = False
-    if not np.isfinite(scores.to_numpy(dtype=float)).all() or not scores.between(0, 10).all():
+    if (
+        not np.isfinite(scores.to_numpy(dtype=float)).all()
+        or not scores.between(0, 10).all()
+    ):
         blockers.append("mixed-label CSV scenic_score must be finite and in [0, 10]")
         valid = False
     if frame["label_source"].isna().any() or sources.eq("").any():
@@ -604,11 +612,18 @@ def _validate_mixed_consumption(
 ) -> bool:
     """Use the training consumer's identity, coverage and target precedence rules."""
     from scenicdriver.scenic_scorer.active_training import (
-        _candidate_identity, _mixed_label_targets, _read_filtered_indices,
+        _candidate_identity,
+        _mixed_label_targets,
+        _read_filtered_indices,
     )
 
     try:
-        required = ("candidate_pool", "filtered_index", "mixed_labels", "absolute_annotations")
+        required = (
+            "candidate_pool",
+            "filtered_index",
+            "mixed_labels",
+            "absolute_annotations",
+        )
         if any(paths.get(key) is None or not paths[key].is_file() for key in required):
             raise ValueError("missing mixed-label consuming artifacts")
         candidate = pd.read_csv(paths["candidate_pool"], low_memory=False)
@@ -616,8 +631,12 @@ def _validate_mixed_consumption(
         selected = _read_filtered_indices(paths["filtered_index"], candidate)
         selected_paths = [all_paths[index] for index in selected]
         _mixed_label_targets(
-            paths["mixed_labels"], paths["absolute_annotations"], candidate,
-            selected, selected_paths, all_paths,
+            paths["mixed_labels"],
+            paths["absolute_annotations"],
+            candidate,
+            selected,
+            selected_paths,
+            all_paths,
         )
     except (OSError, ValueError, TypeError, KeyError) as exc:
         blockers.append(f"mixed-label consuming contract invalid: {exc}")
@@ -1004,9 +1023,17 @@ def _validate_scoring_artifacts(
     )
     valid_exclusions = pd.Series(False, index=candidate.index)
     if excluded.any():
-        exclusion_columns = {"unusable_reason", "water_filter_status", "availability_state", "error", "selector_eligible"}
+        exclusion_columns = {
+            "unusable_reason",
+            "water_filter_status",
+            "availability_state",
+            "error",
+            "selector_eligible",
+        }
         if not exclusion_columns.issubset(candidate.columns):
-            blockers.append("unusable candidate rows lack explicit successful exclusion evidence")
+            blockers.append(
+                "unusable candidate rows lack explicit successful exclusion evidence"
+            )
         else:
             valid_exclusions = (
                 excluded
@@ -1014,10 +1041,15 @@ def _validate_scoring_artifacts(
                 & candidate["water_filter_status"].eq("excessive_water")
                 & candidate["availability_state"].eq("unusable")
                 & ~candidate["selector_eligible"].map(_bool)
-                & (candidate["error"].isna() | candidate["error"].astype(str).str.strip().eq(""))
+                & (
+                    candidate["error"].isna()
+                    | candidate["error"].astype(str).str.strip().eq("")
+                )
             )
     if not (scored | valid_exclusions).all():
-        blockers.append("candidate pool contains unscored, failed, or invalid exclusion rows")
+        blockers.append(
+            "candidate pool contains unscored, failed, or invalid exclusion rows"
+        )
     if "regression_prediction" in candidate and not bool(
         pd.to_numeric(candidate.loc[scored, "regression_prediction"], errors="coerce")
         .notna()
@@ -1033,17 +1065,24 @@ def _validate_scoring_artifacts(
         row_indices = arrays["row_indices"]
         embedding_rows = len(embeddings)
         if embedding_rows <= 0 or embedding_rows != int(scored.sum()):
-            blockers.append("feature embeddings NPZ must contain exactly the scored rows")
+            blockers.append(
+                "feature embeddings NPZ must contain exactly the scored rows"
+            )
         if np.any(row_indices < 0) or np.any(row_indices >= len(candidate)):
-            blockers.append("feature embeddings NPZ row_indices are outside candidate pool")
+            blockers.append(
+                "feature embeddings NPZ row_indices are outside candidate pool"
+            )
         probabilities = arrays["class_probs"]
         if probabilities.shape != arrays["class_logits"].shape:
             blockers.append("feature embeddings NPZ class_probs/logits shape mismatch")
         elif (
-            np.any(probabilities < 0) or np.any(probabilities > 1)
+            np.any(probabilities < 0)
+            or np.any(probabilities > 1)
             or not np.allclose(probabilities.sum(axis=1), 1.0, rtol=0.0, atol=1e-5)
         ):
-            blockers.append("feature embeddings NPZ class_probs are not probability distributions")
+            blockers.append(
+                "feature embeddings NPZ class_probs are not probability distributions"
+            )
     except (OSError, ValueError, TypeError) as exc:
         blockers.append(f"invalid feature embeddings NPZ: {exc}")
         embedding_rows = 0
@@ -1527,7 +1566,9 @@ def finalize_stage1(
         if (
             candidate_frame is not None
             and annotation_frame is not None
-            and {"image_path", "score_status", "selector_eligible"}.issubset(candidate_frame.columns)
+            and {"image_path", "score_status", "selector_eligible"}.issubset(
+                candidate_frame.columns
+            )
             and set(ABSOLUTE_COLUMNS).issubset(annotation_frame.columns)
         ):
             annotation_scores = pd.to_numeric(
@@ -1659,7 +1700,9 @@ def finalize_stage1(
                 not isinstance(registry_digest, str)
                 or registry_artifact["sha256"].lower() != registry_digest.lower()
             ):
-                blockers.append("geographic split registry hash mismatch against batch manifest")
+                blockers.append(
+                    "geographic split registry hash mismatch against batch manifest"
+                )
                 split_registry_ok = False
     split_ok, split_rows, audit = _validate_splits(
         paths["geographic_splits"] or root / RUN_ARTIFACTS["geographic_splits"],

@@ -5,15 +5,15 @@ trainers: one durable atomic writer, one constrained ``weights_only`` loader,
 and primitive/tensor-encoded RNG capture/restore.
 """
 
-from collections.abc import Callable, Mapping
 import io
 import os
-from pathlib import Path
 import random
 import tempfile
-from typing import Any, BinaryIO, Optional, Sequence, Tuple
-import numpy as np
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any, BinaryIO
 
+import numpy as np
 import torch
 import torch.nn as nn
 
@@ -26,7 +26,7 @@ class ScenicRegressionModel(nn.Module):
         vit_dim: int = 768,
         terrain_dim: int = 6,
         num_classes: int = 45,
-        hidden_dim: int = 256
+        hidden_dim: int = 256,
     ):
         super().__init__()
 
@@ -40,14 +40,14 @@ class ScenicRegressionModel(nn.Module):
             nn.ReLU(),
             nn.Dropout(0.2),
             nn.Linear(hidden_dim // 2, 1),
-            nn.Sigmoid()  # Output in [0, 1], scale to [0, 10]
+            nn.Sigmoid(),  # Output in [0, 1], scale to [0, 10]
         )
 
     def forward(
         self,
         vit_embedding: torch.Tensor,
         terrain_features: torch.Tensor,
-        class_logits: torch.Tensor
+        class_logits: torch.Tensor,
     ) -> torch.Tensor:
         """
         Predict scenic score.
@@ -105,7 +105,12 @@ class ScenicScoreDataset(torch.utils.data.Dataset):
             raise FileNotFoundError(f"Dataset not found: {data_path}")
 
         data = np.load(data_path, allow_pickle=False)
-        required = ["vit_embeddings", "terrain_features", "class_logits", "scenic_scores"]
+        required = [
+            "vit_embeddings",
+            "terrain_features",
+            "class_logits",
+            "scenic_scores",
+        ]
         missing = [k for k in required if k not in data]
         if missing:
             raise ValueError(f"Dataset missing required arrays: {missing}")
@@ -130,7 +135,9 @@ class ScenicScoreDataset(torch.utils.data.Dataset):
         else:
             weights = np.asarray(raw_weights, dtype=np.float32).reshape(-1)
             if len(weights) != n:
-                raise ValueError("sample_weights length does not match scenic_scores length")
+                raise ValueError(
+                    "sample_weights length does not match scenic_scores length"
+                )
             if not np.all(np.isfinite(weights)):
                 raise ValueError("sample_weights contains non-finite values")
             if np.any(weights <= 0):
@@ -140,7 +147,7 @@ class ScenicScoreDataset(torch.utils.data.Dataset):
     def __len__(self) -> int:
         return len(self.scenic_scores)
 
-    def __getitem__(self, idx: int) -> Tuple[torch.Tensor, ...]:
+    def __getitem__(self, idx: int) -> tuple[torch.Tensor, ...]:
         return (
             self.vit_embeddings[idx],
             self.terrain_features[idx],
@@ -230,7 +237,11 @@ def capture_rng_state(device: Any) -> dict[str, Any]:
     name, keys, pos, has_gauss, cached_gaussian = np.random.get_state()
     version, python_state, gauss = random.getstate()
     state: dict[str, Any] = {
-        "python": {"version": int(version), "state": list(python_state), "gauss": gauss},
+        "python": {
+            "version": int(version),
+            "state": list(python_state),
+            "gauss": gauss,
+        },
         "numpy": {
             "bit_generator": str(name),
             "keys": torch.from_numpy(np.asarray(keys, dtype=np.int64).copy()),
@@ -256,7 +267,9 @@ def _byte_tensor(value: Any, name: str) -> torch.Tensor:
 
 def restore_rng_state(state: Any, device: Any) -> None:
     """Restore :func:`capture_rng_state` output; raises ``ValueError`` when invalid."""
-    if not isinstance(state, Mapping) or not {"python", "numpy", "torch"}.issubset(state):
+    if not isinstance(state, Mapping) or not {"python", "numpy", "torch"}.issubset(
+        state
+    ):
         raise ValueError("checkpoint RNG state is incomplete")
     device_type = _device_type(device)
     if device_type in {"cuda", "mps"} and device_type not in state:
@@ -284,12 +297,21 @@ def restore_rng_state(state: Any, device: Any) -> None:
             )
         )
         torch.set_rng_state(torch_state)
-    except (TypeError, ValueError, KeyError, RuntimeError, SystemError, AttributeError) as exc:
+    except (
+        TypeError,
+        ValueError,
+        KeyError,
+        RuntimeError,
+        SystemError,
+        AttributeError,
+    ) as exc:
         raise ValueError(f"invalid RNG state: {exc}") from exc
     if device_type == "cuda":
         cuda_state = state["cuda"]
         if not isinstance(cuda_state, (list, tuple)):
-            raise ValueError("checkpoint cuda RNG state must be a uint8 ByteTensor sequence")
+            raise ValueError(
+                "checkpoint cuda RNG state must be a uint8 ByteTensor sequence"
+            )
         tensors = [_byte_tensor(item, "cuda") for item in cuda_state]
         try:
             torch.cuda.set_rng_state_all(tensors)
@@ -304,7 +326,7 @@ def restore_rng_state(state: Any, device: Any) -> None:
 
 def validation_split_indices(
     n: int, val_split: float, seed: int
-) -> Tuple[list[int], list[int]]:
+) -> tuple[list[int], list[int]]:
     """Return the deterministic ``(train, validation)`` membership for ``n`` rows.
 
     This is the single train/validation split derivation for regression training
@@ -332,12 +354,12 @@ def train_regression_model(
     learning_rate: float = 1e-3,
     val_split: float = 0.15,
     seed: int = 42,
-    device: Optional[str] = None,
+    device: str | None = None,
     weight_decay: float = 1e-4,
     use_sample_weights: bool = True,
     num_workers: int = 4,
-    train_indices: Optional[Sequence[int]] = None,
-    val_indices: Optional[Sequence[int]] = None,
+    train_indices: Sequence[int] | None = None,
+    val_indices: Sequence[int] | None = None,
 ) -> float:
     """Train the scenic-score regression model and return validation correlation.
 
@@ -365,11 +387,12 @@ def train_regression_model(
         val_idx = [int(i) for i in val_indices]
         if not train_idx or not val_idx:
             raise ValueError("explicit split requires non-empty train and val indices")
-        if (
-            set(train_idx) & set(val_idx)
-            or set(train_idx) | set(val_idx) != set(range(n))
+        if set(train_idx) & set(val_idx) or set(train_idx) | set(val_idx) != set(
+            range(n)
         ):
-            raise ValueError("explicit train/val indices must partition the dataset rows")
+            raise ValueError(
+                "explicit train/val indices must partition the dataset rows"
+            )
 
     train_ds = torch.utils.data.Subset(dataset, train_idx)
     val_ds = torch.utils.data.Subset(dataset, val_idx)
@@ -380,12 +403,8 @@ def train_regression_model(
     )
     if num_workers:
         loader_options.update(prefetch_factor=2, persistent_workers=True)
-    train_loader = torch.utils.data.DataLoader(
-        train_ds, shuffle=True, **loader_options
-    )
-    val_loader = torch.utils.data.DataLoader(
-        val_ds, shuffle=False, **loader_options
-    )
+    train_loader = torch.utils.data.DataLoader(train_ds, shuffle=True, **loader_options)
+    val_loader = torch.utils.data.DataLoader(val_ds, shuffle=False, **loader_options)
 
     sample_v, sample_t, sample_c, _, _ = dataset[0]
     model = ScenicRegressionModel(
@@ -395,7 +414,9 @@ def train_regression_model(
     ).to(device)
 
     criterion = nn.MSELoss(reduction="none")
-    optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=learning_rate, weight_decay=weight_decay
+    )
     scaler = torch.amp.GradScaler("cuda", enabled=cuda)
 
     best_val = float("inf")
@@ -442,7 +463,9 @@ def train_regression_model(
                 )
                 pred = model(vit_emb, terrain, logits)
                 per_sample_loss = criterion(pred.float(), score)
-                val_weight = sample_weight if use_sample_weights else torch.ones_like(score)
+                val_weight = (
+                    sample_weight if use_sample_weights else torch.ones_like(score)
+                )
                 val_loss_sum += float((per_sample_loss * val_weight).sum().item())
                 val_weight_sum += float(val_weight.sum().item())
                 preds.append(pred.float().cpu().numpy().reshape(-1))
@@ -450,13 +473,23 @@ def train_regression_model(
 
         # Aggregate over samples (weighted when enabled) so uneven final batches are not over-weighted.
         val_loss = val_loss_sum / val_weight_sum if val_weight_sum > 0 else 0.0
-        all_preds = np.concatenate(preds) if preds else np.array([0.0], dtype=np.float32)
-        all_targets = np.concatenate(targets) if targets else np.array([0.0], dtype=np.float32)
-        corr = float(np.corrcoef(all_preds, all_targets)[0, 1]) if len(all_preds) > 1 else 0.0
+        all_preds = (
+            np.concatenate(preds) if preds else np.array([0.0], dtype=np.float32)
+        )
+        all_targets = (
+            np.concatenate(targets) if targets else np.array([0.0], dtype=np.float32)
+        )
+        corr = (
+            float(np.corrcoef(all_preds, all_targets)[0, 1])
+            if len(all_preds) > 1
+            else 0.0
+        )
         if not np.isfinite(corr):
             corr = 0.0
 
-        history["train_loss"].append(float(np.mean(train_losses)) if train_losses else 0.0)
+        history["train_loss"].append(
+            float(np.mean(train_losses)) if train_losses else 0.0
+        )
         history["val_loss"].append(val_loss)
         history["val_corr"].append(corr)
 
@@ -478,5 +511,3 @@ def train_regression_model(
             )
 
     return best_corr
-
-

@@ -9,10 +9,9 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import torch
 import pytest
+import torch
 
-from scenicdriver.scenic_scorer.regression import ScenicRegressionModel
 from scenicdriver.scenic_scorer.active_training import (
     ActiveTrainingConfig,
     ActiveTrainingError,
@@ -21,6 +20,7 @@ from scenicdriver.scenic_scorer.active_training import (
     prepare_active_dataset,
     train_active_model,
 )
+from scenicdriver.scenic_scorer.regression import ScenicRegressionModel
 
 
 def _sha256(path: Path) -> str:
@@ -89,9 +89,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, Path, Path]:
             {
                 "schema": 1,
                 "rule": {"name": "stable-block", "seed": 0},
-                "regions": {
-                    "r1": {"b0": "train", "b1": "val", "b2": "test"}
-                },
+                "regions": {"r1": {"b0": "train", "b1": "val", "b2": "test"}},
             }
         ),
         encoding="utf-8",
@@ -353,7 +351,13 @@ def test_prepare_deduplicates_physical_tile_within_split(tmp_path: Path) -> None
         "human": 1,
         "weak": 4,
     }
-    expected_paths = ["tile-0.png", "tile-2.png", "tile-3.png", "tile-4.png", "tile-5.png"]
+    expected_paths = [
+        "tile-0.png",
+        "tile-2.png",
+        "tile-3.png",
+        "tile-4.png",
+        "tile-5.png",
+    ]
     with np.load(run / "prepared.npz", allow_pickle=False) as arrays:
         assert arrays["image_paths"].tolist() == expected_paths
         assert arrays["scenic_scores"].tolist() == [8, 3, 4, 5, 6]
@@ -366,9 +370,7 @@ def test_prepare_deduplicates_physical_tile_within_split(tmp_path: Path) -> None
     assert filtered_labels["image_path"].tolist() == expected_paths
 
 
-def _rebind_registry_active(
-    handoff: Path, run: Path, active: dict[str, Any]
-) -> None:
+def _rebind_registry_active(handoff: Path, run: Path, active: dict[str, Any]) -> None:
     registry = run / "registry.json"
     registry.write_text(json.dumps({"active": active}), encoding="utf-8")
     payload = json.loads(handoff.read_text(encoding="utf-8"))
@@ -861,7 +863,9 @@ def test_prepare_supplemental_requires_both_path_and_sha(tmp_path: Path) -> None
 def test_prepare_supplemental_verifies_hash_before_use(tmp_path: Path) -> None:
     handoff, _, run = _fixture(tmp_path)
     benchmark = _write_benchmark(run, _benchmark_rows())
-    with pytest.raises(ActiveTrainingError, match="supplemental benchmark hash mismatch"):
+    with pytest.raises(
+        ActiveTrainingError, match="supplemental benchmark hash mismatch"
+    ):
         prepare_active_dataset(
             handoff,
             run / "prepared.npz",
@@ -1375,9 +1379,7 @@ def test_human_only_training_fails_closed_without_human_train_rows(
     payload["artifacts"]["absolute_annotations"]["sha256"] = _sha256(
         run / "absolute_annotations.csv"
     )
-    payload["artifacts"]["mixed_labels"]["sha256"] = _sha256(
-        run / "mixed_labels.csv"
-    )
+    payload["artifacts"]["mixed_labels"]["sha256"] = _sha256(run / "mixed_labels.csv")
     handoff.write_text(json.dumps(payload), encoding="utf-8")
 
     dataset = run / "prepared.npz"
@@ -1422,9 +1424,7 @@ def test_human_only_training_resume_binding(tmp_path: Path) -> None:
             dataset,
             split_csv,
             output,
-            ActiveTrainingConfig(
-                epochs=2, batch_size=1, max_steps=8, device="cpu"
-            ),
+            ActiveTrainingConfig(epochs=2, batch_size=1, max_steps=8, device="cpu"),
             resume=True,
         )
 
@@ -1455,9 +1455,7 @@ def test_human_only_training_resume_binding(tmp_path: Path) -> None:
             dataset,
             split_csv,
             output,
-            ActiveTrainingConfig(
-                epochs=2, batch_size=1, max_steps=8, device="cpu"
-            ),
+            ActiveTrainingConfig(epochs=2, batch_size=1, max_steps=8, device="cpu"),
             resume=True,
         )
 
@@ -1638,8 +1636,10 @@ def test_metrics_bounds_inference_and_preserves_statistics(weighted: bool) -> No
     result = _metrics(model, arrays, np.arange(5), "cpu", weighted, batch_size=2)
     metric_weights = weights if weighted else np.ones_like(weights)
     error = prediction - target
-    assert result["mse"] == pytest.approx(np.average(error ** 2, weights=metric_weights))
-    assert result["mae"] == pytest.approx(np.average(abs(error), weights=metric_weights))
+    assert result["mse"] == pytest.approx(np.average(error**2, weights=metric_weights))
+    assert result["mae"] == pytest.approx(
+        np.average(abs(error), weights=metric_weights)
+    )
     assert result["pearson"] == pytest.approx(np.corrcoef(prediction, target)[0, 1])
     assert result["count"] == 5
     assert model.training
@@ -1717,7 +1717,9 @@ def test_sidecar_publication_failure_recovers_paused_and_completed_generations(
 
         return publish
 
-    monkeypatch.setattr(active_training, "_atomic_json", fail_summary_in_state("paused"))
+    monkeypatch.setattr(
+        active_training, "_atomic_json", fail_summary_in_state("paused")
+    )
     with pytest.raises(OSError, match="injected sidecar failure"):
         train_active_model(
             dataset,

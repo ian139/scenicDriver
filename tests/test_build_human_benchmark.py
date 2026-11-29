@@ -1,13 +1,12 @@
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pandas as pd
 import pytest
-
-import json
-import sys
-from unittest.mock import patch
 
 from scripts.annotation.build_human_benchmark import (
     _apply_geographic_splits,
@@ -267,7 +266,5 @@ def test_prepare_annotations_latest_skip_or_invalid_retracts_earlier_score(
     ann, total = _prepare_annotations(annotations_csv)
 
     assert total == 7
-    decisions = sorted(
-        zip(ann["image_path"], ann["annotator_id"], ann["scenic_human"])
-    )
+    decisions = sorted(zip(ann["image_path"], ann["annotator_id"], ann["scenic_human"]))
     assert decisions == [("skipped.png", "bob", 5.0), ("unskipped.png", "bob", 3.0)]

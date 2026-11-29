@@ -40,7 +40,7 @@ def load_app_region_bounds(
     path = Path(config_path)
     if not path.is_file():
         raise FileNotFoundError(f"App regions config not found: {path}")
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
 
     regions = {}
@@ -113,9 +113,7 @@ def enumerate_bbox_tiles(
             f"of {max_tiles:,}."
         )
     min_x, max_x, min_y, max_y = tile_range
-    return [
-        (x, y) for x in range(min_x, max_x + 1) for y in range(min_y, max_y + 1)
-    ]
+    return [(x, y) for x in range(min_x, max_x + 1) for y in range(min_y, max_y + 1)]
 
 
 _TO_EQUAL_AREA = Transformer.from_crs("EPSG:4326", "EPSG:5070", always_xy=True)
@@ -476,9 +474,7 @@ def _enumerate_jurisdiction_land_tiles(
     admitted = enumerate_land_tiles(
         land_union, zoom=zoom, threshold=threshold, max_tiles=max_tiles
     )
-    lands_equal_area = [
-        project_geometry_to_5070(land) for _, land in states_and_lands
-    ]
+    lands_equal_area = [project_geometry_to_5070(land) for _, land in states_and_lands]
     for land in lands_equal_area:
         shapely.prepare(land)
 

@@ -8,10 +8,10 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
+from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
 from scenicdriver.route_planner.cost import CostWeights, ScenicCostFunction
 from scenicdriver.route_planner.graph import Edge, Node, RoadGraph
 from scenicdriver.route_planner.planner import ScenicRoutePlanner
-from scenicdriver.data_pipeline.web_mercator import lat_lon_to_tile
 from scenicdriver.route_planner.service import apply_tile_scores_to_graph
 
 
@@ -3973,11 +3973,18 @@ def test_scenic_floor_is_proportional_below_one_microcost(road_type: str) -> Non
         ("second", "M", "G", 0.1),
         ("zero", "S", "G", 0.0),
     ):
-        graph.add_edge(Edge(
-            id=edge_id, start_node_id=start, end_node_id=end,
-            distance_km=distance, scenic_score=10.0, road_type=road_type,
-            speed_limit_kmh=60, one_way=True,
-        ))
+        graph.add_edge(
+            Edge(
+                id=edge_id,
+                start_node_id=start,
+                end_node_id=end,
+                distance_km=distance,
+                scenic_score=10.0,
+                road_type=road_type,
+                speed_limit_kmh=60,
+                one_way=True,
+            )
+        )
     cost = ScenicCostFunction(scenic_weight=1.0)
     whole = cost.calculate(graph.edges["whole"])
     assert 0.0 < whole < 1e-6
@@ -4002,11 +4009,17 @@ def test_direct_scenic_access_survives_disconnected_middle_search() -> None:
     for prefix in ("fast", "scenic"):
         graph.add_node(Node(id=f"{prefix}-S", lat=42.0, lon=-72.0))
         graph.add_node(Node(id=f"{prefix}-G", lat=42.0, lon=-71.98))
-        graph.add_edge(Edge(
-            id=prefix, start_node_id=f"{prefix}-S", end_node_id=f"{prefix}-G",
-            distance_km=2.0, scenic_score=0.0 if prefix == "fast" else 9.0,
-            speed_limit_kmh=60 if prefix == "fast" else 30, one_way=True,
-        ))
+        graph.add_edge(
+            Edge(
+                id=prefix,
+                start_node_id=f"{prefix}-S",
+                end_node_id=f"{prefix}-G",
+                distance_km=2.0,
+                scenic_score=0.0 if prefix == "fast" else 9.0,
+                speed_limit_kmh=60 if prefix == "fast" else 30,
+                one_way=True,
+            )
+        )
     planner = ScenicRoutePlanner(graph)
     request = planner._build_endpoint_access_request(
         (42.0, -71.995), (42.0, -71.985), avoid_highways=False
@@ -4014,19 +4027,30 @@ def test_direct_scenic_access_survives_disconnected_middle_search() -> None:
     assert len(request.direct_candidates) == 2
     planner.graph = request.overlay
     fastest = planner._multi_access_builtin_path(
-        request.overlay, request.start_projections, request.end_projections,
-        planner._make_fastest_cost_function(), request.direct_candidates,
+        request.overlay,
+        request.start_projections,
+        request.end_projections,
+        planner._make_fastest_cost_function(),
+        request.direct_candidates,
     )
     assert fastest is not None
     policy = resolve_routing_policy(scenic_weight=1.0, kappa=2.0)
     baseline = evaluate_path(
-        fastest[1], q=1.0, kappa=2.0, fastest_duration_minutes=fastest[0],
+        fastest[1],
+        q=1.0,
+        kappa=2.0,
+        fastest_duration_minutes=fastest[0],
         policy=policy,
     )
     path, evaluation, _diagnostics = planner._compact_lagrangian_scenic_search(
-        request, q=1.0, kappa=2.0, fastest_duration_minutes=fastest[0],
-        duration_cap_minutes=fastest[0] * 2.0, policy=policy,
-        fastest_edges=fastest[1], fastest_evaluation=baseline,
+        request,
+        q=1.0,
+        kappa=2.0,
+        fastest_duration_minutes=fastest[0],
+        duration_cap_minutes=fastest[0] * 2.0,
+        policy=policy,
+        fastest_edges=fastest[1],
+        fastest_evaluation=baseline,
     )
     assert evaluation.raw_scenic_score == pytest.approx(9.0)
     assert evaluation.duration_minutes <= fastest[0] * 2.0
@@ -4039,16 +4063,25 @@ def test_heuristic_zero_improvement_does_not_claim_absence(
     graph = RoadGraph()
     graph.add_node(Node(id="S", lat=42.0, lon=-72.0))
     graph.add_node(Node(id="G", lat=42.0, lon=-71.98))
-    graph.add_edge(Edge(
-        id="road", start_node_id="S", end_node_id="G", distance_km=2.0,
-        scenic_score=5.0, speed_limit_kmh=60, one_way=True,
-    ))
+    graph.add_edge(
+        Edge(
+            id="road",
+            start_node_id="S",
+            end_node_id="G",
+            distance_km=2.0,
+            scenic_score=5.0,
+            speed_limit_kmh=60,
+            one_way=True,
+        )
+    )
     planner = ScenicRoutePlanner(graph)
     monkeypatch.setattr(planner, "_EXACT_ORACLE_MAX_NODES", 0)
     monkeypatch.setattr(planner, "_ENDPOINT_OVERLAY_MAX_NODES", 0)
     monkeypatch.setattr(planner, "_COMPILED_SCENIC_MIN_NODES", 0)
     route = planner.find_scenic_route(
-        (42.0, -71.995), (42.0, -71.985), scenic_weight=1.0,
+        (42.0, -71.995),
+        (42.0, -71.985),
+        scenic_weight=1.0,
     )
     assert route.exact is False
     assert route.optimality_gap > 0.0
@@ -4058,6 +4091,7 @@ def test_heuristic_zero_improvement_does_not_claim_absence(
     assert route.optimality_gap == pytest.approx(1.0 - route.objective_value)
     assert route.search_diagnostics["upper_bound_kind"] == "universal-ceiling"
     from scenicdriver.route_planner.service import route_to_feature
+
     properties = route_to_feature(route, "scenic")["properties"]
     assert properties["exactness_status"] == "approximate-universal-ceiling"
     assert properties["search_diagnostics"]["upper_bound_kind"] == "universal-ceiling"
@@ -4066,7 +4100,8 @@ def test_heuristic_zero_improvement_does_not_claim_absence(
 
 @pytest.mark.parametrize("cache_kind", ["fastest", "reachability", "csr", "speed"])
 def test_shared_cache_lookup_survives_concurrent_invalidation(
-    monkeypatch: pytest.MonkeyPatch, cache_kind: str,
+    monkeypatch: pytest.MonkeyPatch,
+    cache_kind: str,
 ) -> None:
     from collections import OrderedDict
     from concurrent.futures import ThreadPoolExecutor
@@ -4112,20 +4147,31 @@ def test_shared_cache_lookup_survives_concurrent_invalidation(
     goal = Node(id="G", lat=42.0, lon=-71.99)
     graph.add_node(start)
     graph.add_node(goal)
-    graph.add_edge(Edge(
-        id="road", start_node_id="S", end_node_id="G", distance_km=1.0,
-        scenic_score=5.0, speed_limit_kmh=60, one_way=True,
-    ))
+    graph.add_edge(
+        Edge(
+            id="road",
+            start_node_id="S",
+            end_node_id="G",
+            distance_km=1.0,
+            scenic_score=5.0,
+            speed_limit_kmh=60,
+            one_way=True,
+        )
+    )
     planner = ScenicRoutePlanner(graph)
     cost = planner._make_fastest_cost_function()
 
     def lookup():
         if cache_kind == "fastest":
-            return [edge.id for edge in planner._cached_fastest_edges(start, goal, False)]
+            return [
+                edge.id for edge in planner._cached_fastest_edges(start, goal, False)
+            ]
         if cache_kind == "reachability":
             return planner._compiled_reachability_result(start, goal, cost)
         if cache_kind == "csr":
-            return planner._csr_data(cost, planner._built_in_cost_signature(cost)).weights.tolist()
+            return planner._csr_data(
+                cost, planner._built_in_cost_signature(cost)
+            ).weights.tolist()
         return planner._endpoint_geodesic_bound_speed(graph, False)
 
     if cache_kind == "reachability":
@@ -4152,14 +4198,20 @@ def test_shared_cache_lookup_survives_concurrent_invalidation(
 
 @pytest.mark.parametrize("score", [float("nan"), float("inf"), float("-inf")])
 def test_tile_score_admission_rejects_nonfinite_reports(
-    tmp_path: Path, score: float,
+    tmp_path: Path,
+    score: float,
 ) -> None:
     from scenicdriver.route_planner.service import load_tile_scores
 
     report = tmp_path / "scores.json"
-    report.write_text(json.dumps({
-        "tiles": [{"x": 1, "y": 2, "z": 3, "scenic_score": score}],
-    }), encoding="utf-8")
+    report.write_text(
+        json.dumps(
+            {
+                "tiles": [{"x": 1, "y": 2, "z": 3, "scenic_score": score}],
+            }
+        ),
+        encoding="utf-8",
+    )
     with pytest.raises(ValueError, match="finite"):
         load_tile_scores(report)
 
@@ -4169,12 +4221,19 @@ def test_scenic_multipliers_preserve_fixed_candidates_and_scale_to_cap(
     kappa: float,
 ) -> None:
     edge = Edge(
-        id="fast", start_node_id="S", end_node_id="G", distance_km=1.0,
-        scenic_score=8.0, speed_limit_kmh=60, one_way=True,
+        id="fast",
+        start_node_id="S",
+        end_node_id="G",
+        distance_km=1.0,
+        scenic_score=8.0,
+        speed_limit_kmh=60,
+        one_way=True,
     )
     cost = ScenicCostFunction(scenic_weight=1.0)
     multipliers = ScenicRoutePlanner._scenic_search_multipliers(
-        [edge], cost, fastest_duration_minutes=1.0,
+        [edge],
+        cost,
+        fastest_duration_minutes=1.0,
         duration_cap_minutes=kappa,
     )
     assert multipliers[:4] == (0.0, 0.25, 0.75, 1.5)
@@ -4190,19 +4249,30 @@ def test_scenic_multipliers_preserve_fixed_candidates_and_scale_to_cap(
 
 def test_scenic_multiplier_scaling_is_invariant_under_edge_split() -> None:
     whole = Edge(
-        id="whole", start_node_id="S", end_node_id="G", distance_km=1.0,
-        scenic_score=8.0, speed_limit_kmh=60, one_way=True,
+        id="whole",
+        start_node_id="S",
+        end_node_id="G",
+        distance_km=1.0,
+        scenic_score=8.0,
+        speed_limit_kmh=60,
+        one_way=True,
     )
     parts = [
         Edge(
-            id=str(index), start_node_id=str(index),
-            end_node_id=str(index + 1), distance_km=0.5,
-            scenic_score=8.0, speed_limit_kmh=60, one_way=True,
+            id=str(index),
+            start_node_id=str(index),
+            end_node_id=str(index + 1),
+            distance_km=0.5,
+            scenic_score=8.0,
+            speed_limit_kmh=60,
+            one_way=True,
         )
         for index in range(2)
     ]
     cost = ScenicCostFunction(scenic_weight=1.0)
     arguments = dict(fastest_duration_minutes=1.0, duration_cap_minutes=2.0)
     assert ScenicRoutePlanner._scenic_search_multipliers(
-        [whole], cost, **arguments,
+        [whole],
+        cost,
+        **arguments,
     ) == ScenicRoutePlanner._scenic_search_multipliers(parts, cost, **arguments)

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
+from typing import Any
+
 import numpy as np
 from PIL import Image
 from scipy.ndimage import uniform_filter
-from typing import Any, Mapping
 
 MAX_SELECTABLE_WATER_FRACTION: float = 0.50
 UNUSABLE_REASON_EXCESSIVE_WATER: str = "excessive_water"
@@ -78,11 +80,15 @@ def compute_satellite_water_fraction(
     weights = uniform_filter(land.astype(np.float32), size=3, mode="constant")
     mean = np.divide(
         uniform_filter(np.where(land, luminance, 0.0), size=3, mode="constant"),
-        weights, out=np.zeros_like(luminance), where=weights > 0,
+        weights,
+        out=np.zeros_like(luminance),
+        where=weights > 0,
     )
     mean_square = np.divide(
         uniform_filter(np.where(land, luminance**2, 0.0), size=3, mode="constant"),
-        weights, out=np.zeros_like(luminance), where=weights > 0,
+        weights,
+        out=np.zeros_like(luminance),
+        where=weights > 0,
     )
     texture = np.sqrt(np.maximum(mean_square - mean**2, 0.0))
     water_mask = (

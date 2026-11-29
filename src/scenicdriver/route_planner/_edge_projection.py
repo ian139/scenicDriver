@@ -1,3 +1,5 @@
+"""Spatial index that projects coordinates onto the nearest graph edge."""
+
 from __future__ import annotations
 
 import hashlib
@@ -8,9 +10,10 @@ import os
 import struct
 import tempfile
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -156,7 +159,7 @@ class EdgeProjectionIndex:
         self,
         edge_ranks: np.ndarray,
         total_edge_count: int,
-        road_type_names: Tuple[str, ...],
+        road_type_names: tuple[str, ...],
         road_type_codes: np.ndarray,
         start_latitudes: np.ndarray,
         start_longitudes: np.ndarray,
@@ -210,6 +213,7 @@ class EdgeProjectionIndex:
             raise ValueError("Graph edge count does not match sidecar total edge count")
         self._canonical_keys = canonical_keys
         self._canonical_keys_owner = owner
+
     def close(self) -> None:
         """Close backing memory-map and file handle if held."""
         self.edge_ranks = np.empty(0, dtype=np.int64)
@@ -240,12 +244,12 @@ class EdgeProjectionIndex:
             except Exception:
                 pass
             self._file = None
-    def __enter__(self) -> "EdgeProjectionIndex":
+
+    def __enter__(self) -> EdgeProjectionIndex:
         return self
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
-
 
     @property
     def edge_count(self) -> int:
@@ -261,7 +265,7 @@ class EdgeProjectionIndex:
         graph: Any,
         *,
         check_cancelled: Callable[[], None] | None = None,
-    ) -> "EdgeProjectionIndex":
+    ) -> EdgeProjectionIndex:
         """Build finite-segment arrays and a balanced BVH over edge order."""
         if check_cancelled is not None:
             check_cancelled()
@@ -392,12 +396,7 @@ class EdgeProjectionIndex:
                 0.0,
                 math.cos(math.radians((min_lat + max_lat) * 0.5)),
             )
-            axis = (
-                1
-                if (max_lon - min_lon) * longitude_scale
-                > max_lat - min_lat
-                else 0
-            )
+            axis = 1 if (max_lon - min_lon) * longitude_scale > max_lat - min_lat else 0
             mid = (lo + hi) // 2
             if axis == 0:
                 centers = (slat[segment] + elat[segment]) * 0.5
@@ -427,7 +426,9 @@ class EdgeProjectionIndex:
             check_cancelled()
 
         # Reorder arrays to match the BVH edge order so leaf ranges are contiguous.
-        edge_rank_values = np.asarray([edge_rank_values[i] for i in order], dtype=np.int64)  # type: ignore[assignment]
+        edge_rank_values = np.asarray(
+            [edge_rank_values[i] for i in order], dtype=np.int64
+        )  # type: ignore[assignment]
         codes = codes[order]
         slat = slat[order]
         slon = slon[order]
@@ -461,7 +462,7 @@ class EdgeProjectionIndex:
         return index
 
     @classmethod
-    def _empty(cls, total_edge_count: int = 0) -> "EdgeProjectionIndex":
+    def _empty(cls, total_edge_count: int = 0) -> EdgeProjectionIndex:
         return cls(
             edge_ranks=np.empty(0, dtype=np.int64),
             total_edge_count=total_edge_count,  # type: ignore[call-arg]
@@ -509,7 +510,7 @@ class EdgeProjectionIndex:
         end_longitudes: np.ndarray,
         start: int,
         stop: int,
-    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """Choose the spherical-nearest of the local-planar foot and endpoints.
 
         This endpoint-guarded approximation does not minimize the spherical
@@ -537,14 +538,22 @@ class EdgeProjectionIndex:
         with np.errstate(over="ignore", invalid="ignore"):
             query_cosine = math.cos(math.radians(query_lat))
             haversine = EdgeProjectionIndex._haversine_values(
-                query_lat, query_lon, query_cosine, projected_latitudes, projected_longitudes
+                query_lat,
+                query_lon,
+                query_cosine,
+                projected_latitudes,
+                projected_longitudes,
             )
             for endpoint_fraction, endpoint_latitudes, endpoint_longitudes in (
                 (0.0, start_lat, start_lon),
                 (1.0, end_latitudes[start:stop], end_longitudes[start:stop]),
             ):
                 endpoint_haversine = EdgeProjectionIndex._haversine_values(
-                    query_lat, query_lon, query_cosine, endpoint_latitudes, endpoint_longitudes
+                    query_lat,
+                    query_lon,
+                    query_cosine,
+                    endpoint_latitudes,
+                    endpoint_longitudes,
                 )
                 closer = endpoint_haversine < haversine
                 np.copyto(haversine, endpoint_haversine, where=closer)
@@ -567,10 +576,7 @@ class EdgeProjectionIndex:
         max_lat = float(self.bvh_max_lat[node])
         min_lon = float(self.bvh_min_lon[node])
         max_lon = float(self.bvh_max_lon[node])
-        if not (
-            -90.0 <= query_lat <= 90.0
-            and -90.0 <= min_lat <= max_lat <= 90.0
-        ):
+        if not (-90.0 <= query_lat <= 90.0 and -90.0 <= min_lat <= max_lat <= 90.0):
             return 0.0
 
         latitude_delta = max(
@@ -606,11 +612,7 @@ class EdgeProjectionIndex:
             * math.sin(math.radians(longitude_delta) * 0.5) ** 2
         )
         haversine = min(1.0, max(0.0, latitude_term + longitude_term))
-        return (
-            2.0
-            * _EARTH_RADIUS_KM
-            * math.asin(math.sqrt(haversine))
-        )
+        return 2.0 * _EARTH_RADIUS_KM * math.asin(math.sqrt(haversine))
 
     def query(
         self,
@@ -844,7 +846,7 @@ class EdgeProjectionIndex:
     @classmethod
     def write(
         cls,
-        index: "EdgeProjectionIndex",
+        index: EdgeProjectionIndex,
         graph_path: Path,
         sidecar_path: Path,
         *,
@@ -956,7 +958,7 @@ class EdgeProjectionIndex:
         *,
         check_cancelled: Callable[[], None] | None = None,
         verify: bool = True,
-    ) -> "EdgeProjectionIndex":
+    ) -> EdgeProjectionIndex:
         """Load a zero-copy sidecar with structural validation in every mode.
 
         BVH leaves must enclose their segments, even when digest checks are
@@ -990,6 +992,7 @@ class EdgeProjectionIndex:
         mm: mmap.mmap | None = None
         try:
             mm = mmap.mmap(file_obj.fileno(), 0, access=mmap.ACCESS_READ)
+
             def parse_mapping():
                 header = mm[:_EPI_HEADER_SIZE]
                 (
@@ -1004,28 +1007,28 @@ class EdgeProjectionIndex:
                     root_node,
                     bound_sha256,
                 ) = struct.unpack("<8sIIQQQQIi32s", header)
-        
+
                 if magic != _EPI_MAGIC:
                     raise _SidecarCorruptError("Sidecar magic mismatch")
                 if version != _EPI_VERSION:
                     raise _SidecarVersionError(
                         f"Unsupported sidecar version: {version}"
                     )
-        
+
                 expected_header_size = cls._aligned_size(
                     _EPI_HEADER_SIZE + _NUM_SECTIONS * _EPI_SECTION_DESCRIPTOR_SIZE
                 )
                 if header_size != expected_header_size:
                     raise _SidecarCorruptError("Sidecar header size mismatch")
-        
+
                 if file_size < header_size:
                     raise _SidecarTruncatedError(
                         f"Sidecar file size {file_size} is smaller than header directory {header_size}"
                     )
-        
+
                 if check_cancelled is not None:
                     check_cancelled()
-        
+
                 # Validate graph binding.
                 graph_stat = graph_path.stat()
                 if graph_stat.st_size != bound_file_size:
@@ -1042,10 +1045,10 @@ class EdgeProjectionIndex:
                             digest.update(chunk)
                     if digest.digest() != bound_sha256:
                         raise _SidecarStaleError("Graph file SHA-256 mismatch")
-        
+
                 if check_cancelled is not None:
                     check_cancelled()
-        
+
                 # Read section directory.
                 directory = []
                 for i in range(_NUM_SECTIONS):
@@ -1057,7 +1060,7 @@ class EdgeProjectionIndex:
                     directory.append(
                         (section_offset, section_size, section_count, dtype_code, sha)
                     )
-        
+
                 expected_section_offset = header_size
                 for section_index, (
                     section_offset,
@@ -1079,10 +1082,10 @@ class EdgeProjectionIndex:
                     raise _SidecarTruncatedError("Sidecar payload is truncated")
                 if expected_section_offset != file_size:
                     raise _SidecarCorruptError("Sidecar has trailing payload bytes")
-        
+
                 if check_cancelled is not None:
                     check_cancelled()
-        
+
                 # Load numeric/string sections.
                 def load_numeric(
                     idx: int, expected_dtype: str, expected_count: int | None = None
@@ -1104,7 +1107,7 @@ class EdgeProjectionIndex:
                     )
                     arr.flags.writeable = False
                     return arr
-        
+
                 def load_bytes(idx: int) -> memoryview:
                     offset, size, count, dtype_code, sha = directory[idx]
                     if dtype_code != 0:
@@ -1117,7 +1120,7 @@ class EdgeProjectionIndex:
                     if verify and _sha256_buffer(payload, check_cancelled) != sha:
                         raise _SidecarCorruptError(f"Section {idx} SHA-256 mismatch")
                     return payload
-        
+
                 def validate_offsets(offsets: np.ndarray, data_size: int) -> None:
                     if offsets.dtype.kind not in ("i", "u"):
                         raise _SidecarCorruptError("Offsets dtype must be integer")
@@ -1139,7 +1142,7 @@ class EdgeProjectionIndex:
                         raise _SidecarCorruptError("Final offset exceeds data size")
                     if offsets[-1] != data_size:
                         raise _SidecarCorruptError("Final offset must match data size")
-        
+
                 def decode_strings(
                     data: memoryview, offsets: np.ndarray
                 ) -> tuple[str, ...]:
@@ -1155,20 +1158,20 @@ class EdgeProjectionIndex:
                         except UnicodeDecodeError as exc:
                             raise _SidecarCorruptError("UTF-8 decode error") from exc
                     return tuple(strings)
-        
+
                 edge_ranks = load_numeric(_SECTION_EDGE_RANKS, "<i8", edge_count)
                 type_data = load_bytes(_SECTION_TYPE_NAMES_DATA)
                 type_offsets = load_numeric(_SECTION_TYPE_NAMES_OFFSETS, "<i8")
-        
+
                 road_type_codes = load_numeric(_SECTION_TYPE_CODES, "<i4", edge_count)
                 start_latitudes = load_numeric(_SECTION_START_LAT, "<f8", edge_count)
                 start_longitudes = load_numeric(_SECTION_START_LON, "<f8", edge_count)
                 end_latitudes = load_numeric(_SECTION_END_LAT, "<f8", edge_count)
                 end_longitudes = load_numeric(_SECTION_END_LON, "<f8", edge_count)
-        
+
                 if bvh_node_count == 0 and edge_count > 0:
                     raise _SidecarCorruptError("Missing BVH nodes")
-        
+
                 bvh_min_lat = load_numeric(_SECTION_BVH_MIN_LAT, "<f8", bvh_node_count)
                 bvh_min_lon = load_numeric(_SECTION_BVH_MIN_LON, "<f8", bvh_node_count)
                 bvh_max_lat = load_numeric(_SECTION_BVH_MAX_LAT, "<f8", bvh_node_count)
@@ -1177,10 +1180,10 @@ class EdgeProjectionIndex:
                 bvh_right = load_numeric(_SECTION_BVH_RIGHT, "<i8", bvh_node_count)
                 bvh_start = load_numeric(_SECTION_BVH_START, "<i8", bvh_node_count)
                 bvh_stop = load_numeric(_SECTION_BVH_STOP, "<i8", bvh_node_count)
-        
+
                 if check_cancelled is not None:
                     check_cancelled()
-        
+
                 road_type_names = decode_strings(type_data, type_offsets)
                 type_count = len(road_type_names)
                 if type_count == 0 and edge_count > 0:
@@ -1189,7 +1192,7 @@ class EdgeProjectionIndex:
                     road_type_codes.min() < 0 or road_type_codes.max() >= type_count
                 ):
                     raise _SidecarCorruptError("Road type code out of range")
-        
+
                 if not (
                     np.all(np.isfinite(start_latitudes))
                     and np.all(np.isfinite(start_longitudes))
@@ -1208,7 +1211,7 @@ class EdgeProjectionIndex:
                         raise _SidecarCorruptError("Edge rank out of bounds")
                     if len(np.unique(edge_ranks)) != edge_count:
                         raise _SidecarCorruptError("Edge ranks must be unique")
-        
+
                 if edge_count == 0:
                     if bvh_node_count != 0 or root_node != -1:
                         raise _SidecarCorruptError(
@@ -1251,7 +1254,7 @@ class EdgeProjectionIndex:
                         raise _SidecarCorruptError(
                             "Internal BVH nodes contain leaf ranges"
                         )
-        
+
                     visit_state = np.zeros(bvh_node_count, dtype=np.uint8)
                     stack = [(int(root_node), False)]
                     visits = 0
@@ -1268,9 +1271,7 @@ class EdgeProjectionIndex:
                         visits += 1
                         if (
                             check_cancelled is not None
-                            and visits
-                            & (_CANCELLATION_CHECK_INTERVAL - 1)
-                            == 0
+                            and visits & (_CANCELLATION_CHECK_INTERVAL - 1) == 0
                         ):
                             check_cancelled()
                         stack.append((node, True))
@@ -1278,10 +1279,8 @@ class EdgeProjectionIndex:
                             stack.append((int(bvh_right[node]), False))
                             stack.append((int(bvh_left[node]), False))
                     if not np.all(visit_state == 2):
-                        raise _SidecarCorruptError(
-                            "BVH contains unreachable nodes"
-                        )
-        
+                        raise _SidecarCorruptError("BVH contains unreachable nodes")
+
                     leaf_starts = bvh_start[leaves]
                     leaf_stops = bvh_stop[leaves]
                     leaf_order = np.argsort(leaf_starts)
@@ -1296,52 +1295,63 @@ class EdgeProjectionIndex:
                             "BVH leaves do not partition indexed edges"
                         )
                     for ordinal, node in enumerate(np.flatnonzero(leaves)):
-                        if check_cancelled is not None and ordinal & (_CANCELLATION_CHECK_INTERVAL - 1) == 0:
+                        if (
+                            check_cancelled is not None
+                            and ordinal & (_CANCELLATION_CHECK_INTERVAL - 1) == 0
+                        ):
                             check_cancelled()
                         start, stop = int(bvh_start[node]), int(bvh_stop[node])
                         if not (
-                            bvh_min_lat[node] <= min(start_latitudes[start:stop].min(), end_latitudes[start:stop].min())
-                            and bvh_max_lat[node] >= max(start_latitudes[start:stop].max(), end_latitudes[start:stop].max())
-                            and bvh_min_lon[node] <= min(start_longitudes[start:stop].min(), end_longitudes[start:stop].min())
-                            and bvh_max_lon[node] >= max(start_longitudes[start:stop].max(), end_longitudes[start:stop].max())
+                            bvh_min_lat[node]
+                            <= min(
+                                start_latitudes[start:stop].min(),
+                                end_latitudes[start:stop].min(),
+                            )
+                            and bvh_max_lat[node]
+                            >= max(
+                                start_latitudes[start:stop].max(),
+                                end_latitudes[start:stop].max(),
+                            )
+                            and bvh_min_lon[node]
+                            <= min(
+                                start_longitudes[start:stop].min(),
+                                end_longitudes[start:stop].min(),
+                            )
+                            and bvh_max_lon[node]
+                            >= max(
+                                start_longitudes[start:stop].max(),
+                                end_longitudes[start:stop].max(),
+                            )
                         ):
-                            raise _SidecarCorruptError("BVH leaf bounds do not contain segment endpoints")
-        
+                            raise _SidecarCorruptError(
+                                "BVH leaf bounds do not contain segment endpoints"
+                            )
+
                     internal_nodes = np.flatnonzero(internals)
                     left_nodes = bvh_left[internal_nodes]
                     right_nodes = bvh_right[internal_nodes]
                     if not (
-                        np.all(
-                            bvh_min_lat[internal_nodes]
-                            <= bvh_min_lat[left_nodes]
+                        np.all(bvh_min_lat[internal_nodes] <= bvh_min_lat[left_nodes])
+                        and np.all(
+                            bvh_min_lat[internal_nodes] <= bvh_min_lat[right_nodes]
                         )
                         and np.all(
-                            bvh_min_lat[internal_nodes]
-                            <= bvh_min_lat[right_nodes]
+                            bvh_min_lon[internal_nodes] <= bvh_min_lon[left_nodes]
                         )
                         and np.all(
-                            bvh_min_lon[internal_nodes]
-                            <= bvh_min_lon[left_nodes]
+                            bvh_min_lon[internal_nodes] <= bvh_min_lon[right_nodes]
                         )
                         and np.all(
-                            bvh_min_lon[internal_nodes]
-                            <= bvh_min_lon[right_nodes]
+                            bvh_max_lat[internal_nodes] >= bvh_max_lat[left_nodes]
                         )
                         and np.all(
-                            bvh_max_lat[internal_nodes]
-                            >= bvh_max_lat[left_nodes]
+                            bvh_max_lat[internal_nodes] >= bvh_max_lat[right_nodes]
                         )
                         and np.all(
-                            bvh_max_lat[internal_nodes]
-                            >= bvh_max_lat[right_nodes]
+                            bvh_max_lon[internal_nodes] >= bvh_max_lon[left_nodes]
                         )
                         and np.all(
-                            bvh_max_lon[internal_nodes]
-                            >= bvh_max_lon[left_nodes]
-                        )
-                        and np.all(
-                            bvh_max_lon[internal_nodes]
-                            >= bvh_max_lon[right_nodes]
+                            bvh_max_lon[internal_nodes] >= bvh_max_lon[right_nodes]
                         )
                     ):
                         raise _SidecarCorruptError(
@@ -1349,7 +1359,7 @@ class EdgeProjectionIndex:
                         )
                 if check_cancelled is not None:
                     check_cancelled()
-        
+
                 return cls(
                     edge_ranks=edge_ranks,
                     total_edge_count=total_edge_count,
@@ -1372,6 +1382,7 @@ class EdgeProjectionIndex:
                     mmap_ref=mm,
                     file_ref=file_obj,
                 )
+
             return parse_mapping()
         except BaseException as exc:
             # Parsing frames can retain exported NumPy buffers in a cancellation traceback.
@@ -1388,11 +1399,14 @@ class EdgeProjectionIndex:
                 pass
             if isinstance(exc, _SidecarError):
                 raise
-            if isinstance(exc, (struct.error, ValueError, TypeError, KeyError, OSError)):
+            if isinstance(
+                exc, (struct.error, ValueError, TypeError, KeyError, OSError)
+            ):
                 raise _SidecarCorruptError(
                     "Sidecar payload could not be parsed"
                 ) from exc
             raise
+
     @staticmethod
     def sidecar_path(graph_path: Path) -> Path:
         return Path(f"{graph_path}.edge_projection_index")

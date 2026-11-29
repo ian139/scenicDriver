@@ -2,14 +2,15 @@
 Active model evaluation, atomic promotion, and rollback module for Stage-Two scenic regression models.
 """
 
-from datetime import datetime, timezone
 import fcntl
 import hashlib
 import io
 import json
 import math
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 import numpy as np
 import torch
@@ -34,7 +35,7 @@ def file_sha256(path: str | Path) -> str:
     return h.hexdigest()
 
 
-def _load_model_checkpoint(
+def load_model_checkpoint(
     checkpoint_path: str | Path, device: str = "cpu", is_candidate: bool = True
 ) -> ScenicRegressionModel:
     """Load and validate a canonical ScenicRegressionModel checkpoint."""
@@ -174,7 +175,7 @@ def _read_benchmark_csv(
     return records, hashlib.sha256(csv_bytes).hexdigest()
 
 
-def _predict_dataset(
+def predict_dataset(
     model: ScenicRegressionModel,
     vit_embeddings: np.ndarray,
     terrain_features: np.ndarray,
@@ -274,12 +275,6 @@ def _compute_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]
         "pearson_corr": pearson_corr,
         "spearman_corr": spearman_corr,
     }
-
-
-load_model_checkpoint = _load_model_checkpoint
-read_benchmark_csv = _read_benchmark_csv
-predict_dataset = _predict_dataset
-compute_metrics = _compute_metrics
 
 
 def _load_dataset_npz(
@@ -450,21 +445,21 @@ def evaluate_active_baseline(
         )
 
     # 2. Load model and run double CPU inference for determinism check on both datasets
-    model = _load_model_checkpoint(ckpt_path, device="cpu", is_candidate=False)
+    model = load_model_checkpoint(ckpt_path, device="cpu", is_candidate=False)
     ckpt_sha256 = model.checkpoint_sha256
 
-    preds_run1 = _predict_dataset(
+    preds_run1 = predict_dataset(
         model, expanded["vit"], expanded["terr"], expanded["cls_logits"], device="cpu"
     )
-    preds_run2 = _predict_dataset(
+    preds_run2 = predict_dataset(
         model, expanded["vit"], expanded["terr"], expanded["cls_logits"], device="cpu"
     )
     max_delta_expanded = float(np.max(np.abs(preds_run1 - preds_run2)))
 
-    ctrl_preds_run1 = _predict_dataset(
+    ctrl_preds_run1 = predict_dataset(
         model, control["vit"], control["terr"], control["cls_logits"], device="cpu"
     )
-    ctrl_preds_run2 = _predict_dataset(
+    ctrl_preds_run2 = predict_dataset(
         model, control["vit"], control["terr"], control["cls_logits"], device="cpu"
     )
     max_delta_control = float(np.max(np.abs(ctrl_preds_run1 - ctrl_preds_run2)))
@@ -708,9 +703,6 @@ def evaluate_active_baseline(
     return summary
 
 
-reproduce_active_baseline = evaluate_active_baseline
-
-
 def _verify_training_provenance(
     model: ScenicRegressionModel, checkpoint: str | Path, expanded: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -719,7 +711,9 @@ def _verify_training_provenance(
     try:
         provenance = model.training_provenance
         if provenance.get("dataset_sha256") != expanded["sha256"]:
-            raise ValueError("candidate training dataset does not match expanded dataset")
+            raise ValueError(
+                "candidate training dataset does not match expanded dataset"
+            )
         split_sha = provenance.get("split_sha256")
         artifact_sha = provenance.get("split_artifact_sha256")
         if (
@@ -728,7 +722,9 @@ def _verify_training_provenance(
             or any(char not in "0123456789abcdef" for char in split_sha.lower())
             or artifact_sha != split_sha
         ):
-            raise ValueError("candidate requires matching split_sha256 and split_artifact_sha256")
+            raise ValueError(
+                "candidate requires matching split_sha256 and split_artifact_sha256"
+            )
         summary_path = Path(checkpoint).parent / "training_summary.json"
         summary_bytes = summary_path.read_bytes()
         summary = json.loads(summary_bytes)
@@ -740,7 +736,9 @@ def _verify_training_provenance(
             ("split_sha256", split_sha),
         ):
             if summary.get(key) != expected:
-                raise ValueError(f"training summary {key} does not match candidate evidence")
+                raise ValueError(
+                    f"training summary {key} does not match candidate evidence"
+                )
         raw_path = summary.get("split_path")
         if not isinstance(raw_path, str) or not raw_path:
             raise ValueError("training summary requires the exact training split_path")
@@ -756,13 +754,20 @@ def _verify_training_provenance(
         _load_training_splits(
             io.BytesIO(split_bytes), expanded["image_paths"], expanded["splits"]
         )
-        evidence.update({
-            "pass": True,
-            "summary": {"path": str(summary_path), "sha256": hashlib.sha256(summary_bytes).hexdigest()},
-            "split_artifact": {"path": str(split_path), "sha256": actual_split_sha},
-        })
+        evidence.update(
+            {
+                "pass": True,
+                "summary": {
+                    "path": str(summary_path),
+                    "sha256": hashlib.sha256(summary_bytes).hexdigest(),
+                },
+                "split_artifact": {"path": str(split_path), "sha256": actual_split_sha},
+            }
+        )
     except (OSError, ValueError, TypeError, UnicodeDecodeError) as exc:
-        evidence["reason"] = f"Holdout integrity uncertified: {exc}. Supply the candidate run's completed training summary and exact split artifact."
+        evidence["reason"] = (
+            f"Holdout integrity uncertified: {exc}. Supply the candidate run's completed training summary and exact split artifact."
+        )
     return evidence
 
 
@@ -837,7 +842,9 @@ def evaluate_stage_two(
                 raise ValueError(f"Threshold {key!r} must be a positive integer")
         if not lower <= value <= upper:
             raise ValueError(f"Threshold {key!r} must be in [{lower}, {upper}]")
-        resolved_policy[key] = int(value) if key == "min_supported_slice_samples" else value
+        resolved_policy[key] = (
+            int(value) if key == "min_supported_slice_samples" else value
+        )
     min_expanded_corr = resolved_policy["min_expanded_corr"]
     max_expanded_mse = resolved_policy["max_expanded_mse"]
     min_expanded_mse_improvement = resolved_policy["min_expanded_mse_improvement"]
@@ -868,10 +875,10 @@ def evaluate_stage_two(
     resolved_device = resolve_device(device)
 
     # 2. Load models
-    candidate_model = _load_model_checkpoint(
+    candidate_model = load_model_checkpoint(
         candidate_checkpoint, device=resolved_device, is_candidate=True
     )
-    baseline_model = _load_model_checkpoint(
+    baseline_model = load_model_checkpoint(
         baseline_checkpoint, device=resolved_device, is_candidate=False
     )
 
@@ -881,28 +888,28 @@ def evaluate_stage_two(
     control_dataset_sha256 = control["sha256"]
 
     # 3. Model inference on both datasets independently
-    cand_npz_preds = _predict_dataset(
+    cand_npz_preds = predict_dataset(
         candidate_model,
         expanded["vit"],
         expanded["terr"],
         expanded["cls_logits"],
         device=resolved_device,
     )
-    base_npz_preds = _predict_dataset(
+    base_npz_preds = predict_dataset(
         baseline_model,
         expanded["vit"],
         expanded["terr"],
         expanded["cls_logits"],
         device=resolved_device,
     )
-    cand_ctrl_preds = _predict_dataset(
+    cand_ctrl_preds = predict_dataset(
         candidate_model,
         control["vit"],
         control["terr"],
         control["cls_logits"],
         device=resolved_device,
     )
-    base_ctrl_preds = _predict_dataset(
+    base_ctrl_preds = predict_dataset(
         baseline_model,
         control["vit"],
         control["terr"],
@@ -1332,7 +1339,7 @@ def evaluate_stage_two(
     all_gates_pass = all(gates.values())
 
     decision_dict = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "all_gates_pass": all_gates_pass,
         "candidate": {
             "checkpoint": str(candidate_checkpoint),
@@ -1426,24 +1433,24 @@ def evaluate_candidate_validation(
     resolved_device = resolve_device(device)
 
     # 2. Load models
-    candidate_model = _load_model_checkpoint(
+    candidate_model = load_model_checkpoint(
         cand_ckpt_path, device=resolved_device, is_candidate=True
     )
-    baseline_model = _load_model_checkpoint(
+    baseline_model = load_model_checkpoint(
         base_ckpt_path, device=resolved_device, is_candidate=False
     )
     candidate_sha256 = candidate_model.checkpoint_sha256
     baseline_sha256 = baseline_model.checkpoint_sha256
 
     # 3. Model inference over dataset arrays
-    cand_npz_preds = _predict_dataset(
+    cand_npz_preds = predict_dataset(
         candidate_model,
         expanded["vit"],
         expanded["terr"],
         expanded["cls_logits"],
         device=resolved_device,
     )
-    base_npz_preds = _predict_dataset(
+    base_npz_preds = predict_dataset(
         baseline_model,
         expanded["vit"],
         expanded["terr"],
@@ -1588,7 +1595,7 @@ def evaluate_candidate_validation(
         worst_slice_mse = cand_metrics["mse"]
 
     validation_summary = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "candidate": {
             "checkpoint": str(candidate_checkpoint),
             "sha256": candidate_sha256,
@@ -1643,7 +1650,9 @@ def _write_registry_locked(reg_path: Path, registry_data: dict[str, Any]) -> str
     """Durably replace and reread a registry while caller holds its lock."""
     atomic_write(
         reg_path,
-        lambda handle: handle.write(json.dumps(registry_data, indent=2).encode("utf-8")),
+        lambda handle: handle.write(
+            json.dumps(registry_data, indent=2).encode("utf-8")
+        ),
     )
     reread = json.loads(reg_path.read_text(encoding="utf-8"))
     if reread != registry_data:
@@ -1661,6 +1670,7 @@ def _publish_checkpoint(cand_path: Path, cand_sha: str, ckpt_dir: Path) -> Path:
                 f"Existing content-addressed checkpoint at {published_ckpt_path} hash mismatch"
             )
     else:
+
         def copy_candidate(handle) -> None:
             with open(cand_path, "rb") as source:
                 while chunk := source.read(65536):
@@ -1803,7 +1813,7 @@ def promote_from_decision(
     cand_sha = file_sha256(cand_path)
     if not isinstance(dec_sha, str) or dec_sha.strip().lower() != cand_sha:
         raise ValueError("Candidate SHA256 mismatch or missing decision evidence")
-    _load_model_checkpoint(cand_path, is_candidate=True)
+    load_model_checkpoint(cand_path, is_candidate=True)
     formatted_metrics = _validated_candidate_metrics(
         decision_data, "Promotion rejected"
     )
@@ -1850,7 +1860,7 @@ def promote_from_decision(
         ckpt_dir = reg_path.parent / "checkpoints"
         _publish_checkpoint(cand_path, cand_sha, ckpt_dir)
 
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         new_active = {
             "checkpoint": f"checkpoints/{cand_sha.lower()}.pt",
             "promoted_at": now_iso,
@@ -2043,7 +2053,7 @@ def promote_with_user_override(
     )
 
     # 5. Candidate must be a valid canonical checkpoint
-    _load_model_checkpoint(cand_path, is_candidate=True)
+    load_model_checkpoint(cand_path, is_candidate=True)
 
     override_sha = file_sha256(ovr_path)
     lock = _locked_registry(reg_path)
@@ -2090,7 +2100,7 @@ def promote_with_user_override(
             key: {"path": str(ev_file.resolve()), "sha256": ev_sha}
             for key, (ev_file, ev_sha) in bound_files.items()
         }
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         new_active = {
             "checkpoint": f"checkpoints/{cand_sha.lower()}.pt",
             "promoted_at": now_iso,
@@ -2201,7 +2211,7 @@ def rollback_registry(
         if not checkpoint.is_file() or file_sha256(checkpoint) != target_sha:
             raise ValueError("Historical checkpoint identity validation failed")
         new_active["sha256"] = target_sha
-        _load_model_checkpoint(checkpoint, is_candidate=False)
+        load_model_checkpoint(checkpoint, is_candidate=False)
         prior = dict(data["active"])
         history.append(
             {

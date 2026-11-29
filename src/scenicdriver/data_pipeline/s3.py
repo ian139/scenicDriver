@@ -4,16 +4,9 @@ from __future__ import annotations
 
 import argparse
 import base64
-from dataclasses import dataclass
 import hashlib
 from pathlib import Path, PureWindowsPath
 from typing import Any
-
-
-@dataclass(frozen=True)
-class S3Uri:
-    bucket: str
-    key: str
 
 
 def _client(client: Any | None) -> Any:

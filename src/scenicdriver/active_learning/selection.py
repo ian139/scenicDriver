@@ -16,9 +16,10 @@ import json
 import math
 import re
 from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -42,13 +43,6 @@ SCHEMA_VERSION = 1
 GEOGRAPHIC_REGISTRY_SCHEMA = "scenic-geographic-split-registry/1"
 GEOGRAPHIC_SPLIT_RULE = "sha256-physical-block-threshold/1"
 
-IMAGE_COLUMNS = (
-    "image_path",
-    "satellite_path",
-    "image_id",
-    "tile_id",
-    "image_identity",
-)
 MODEL_COLUMNS = (
     "model_score",
     "model_prediction",
@@ -181,7 +175,7 @@ def _normalise_nonnegative(values: pd.Series) -> pd.Series:
 
 
 def _stable_int(seed: int, key: str) -> int:
-    payload = f"{int(seed)}\0{key}".encode("utf-8")
+    payload = f"{int(seed)}\0{key}".encode()
     return int.from_bytes(hashlib.sha256(payload).digest()[:8], "big", signed=False)
 
 
@@ -532,9 +526,7 @@ def _prepare_for_selection(
         raise ValueError("candidate input contains no eligible scored candidates")
     # Choose a physical-tile representative only among eligible rows, so an
     # unavailable or unscored alias cannot hide usable imagery for the tile.
-    out = out.drop_duplicates(subset=["_tile_key"], keep="first").reset_index(
-        drop=True
-    )
+    out = out.drop_duplicates(subset=["_tile_key"], keep="first").reset_index(drop=True)
     model = _column_numeric(out, MODEL_COLUMNS)
     heuristic = _column_numeric(out, HEURISTIC_COLUMNS)
     uncertainty = _column_numeric(out, UNCERTAINTY_COLUMNS)
@@ -1407,7 +1399,10 @@ def _geographic_registry(
     if registry is None:
         return {"schema": GEOGRAPHIC_REGISTRY_SCHEMA, "rule": rule, "regions": {}}
     payload = json.loads(json.dumps(registry))
-    if not isinstance(payload, dict) or payload.get("schema") != GEOGRAPHIC_REGISTRY_SCHEMA:
+    if (
+        not isinstance(payload, dict)
+        or payload.get("schema") != GEOGRAPHIC_REGISTRY_SCHEMA
+    ):
         raise ValueError("unsupported geographic split registry schema")
     recorded_rule = payload.get("rule")
     # Selection randomness may change across rounds. Split randomness is frozen
@@ -1415,7 +1410,9 @@ def _geographic_registry(
     if not isinstance(recorded_rule, dict) or {
         key: value for key, value in recorded_rule.items() if key != "seed"
     } != {key: value for key, value in rule.items() if key != "seed"}:
-        raise ValueError("geographic split registry rule changed; use a new run name and registry")
+        raise ValueError(
+            "geographic split registry rule changed; use a new run name and registry"
+        )
     if not isinstance(recorded_rule.get("seed"), int):
         raise ValueError("geographic split registry requires an integer seed")
     regions = payload.get("regions")
@@ -1425,7 +1422,9 @@ def _geographic_registry(
         if not isinstance(region, str) or not isinstance(assignments, dict):
             raise ValueError("geographic split registry has invalid region mapping")
         for block, split in assignments.items():
-            if not isinstance(block, str) or split != _registry_assignment(block, recorded_rule):
+            if not isinstance(block, str) or split != _registry_assignment(
+                block, recorded_rule
+            ):
                 raise ValueError("geographic split registry assignment changed")
     return payload
 
@@ -1484,7 +1483,8 @@ def build_geographic_splits(
 
     if prepared[["z", "x", "y"]].notna().all(axis=None):
         prepared["geographic_block"] = (
-            "z" + prepared["z"].astype("Int64").astype(str)
+            "z"
+            + prepared["z"].astype("Int64").astype(str)
             + "|b"
             + (prepared["x"].astype("Int64") // block_size).astype(str)
             + "|"
@@ -1503,7 +1503,9 @@ def build_geographic_splits(
             assignments.setdefault(str(block), _registry_assignment(str(block), rule))
     block_split = {
         block: regions[str(region)][block]
-        for region, block in zip(prepared["region"], prepared["geographic_block"], strict=True)
+        for region, block in zip(
+            prepared["region"], prepared["geographic_block"], strict=True
+        )
     }
     prepared["split"] = prepared["geographic_block"].map(block_split)
     prepared["split_seed"] = int(rule["seed"])
@@ -1736,7 +1738,9 @@ def _existing_selection_matches(
     if manifest != artifacts.batch_manifest or diagnostics != artifacts.diagnostics:
         raise ValueError(error)
     for key in (
-        "annotation_batch_csv", "geographic_splits_csv", "leakage_audit_json",
+        "annotation_batch_csv",
+        "geographic_splits_csv",
+        "leakage_audit_json",
         "geographic_split_registry_json",
     ):
         record = manifest["outputs"][key]
@@ -1766,8 +1770,11 @@ def run_selection(
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
         try:
             return _run_selection(
-                candidate_input, output_dir=root, run_name=run_name,
-                config=config, prior_annotations=prior_annotations,
+                candidate_input,
+                output_dir=root,
+                run_name=run_name,
+                config=config,
+                prior_annotations=prior_annotations,
             )
         finally:
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
@@ -1806,10 +1813,13 @@ def _run_selection(
     registry_source = snapshot_path if snapshot_path.is_file() else registry_path
     registry = (
         json.loads(registry_source.read_text(encoding="utf-8"))
-        if registry_source.is_file() else None
+        if registry_source.is_file()
+        else None
     )
     artifacts = select_batch(
-        candidates, config=config, prior_annotations=prior_annotations,
+        candidates,
+        config=config,
+        prior_annotations=prior_annotations,
         split_registry=registry,
     )
     registry = artifacts.geographic_splits.attrs["geographic_split_registry"]

@@ -24,17 +24,17 @@ once per batch.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import nullcontext
-from dataclasses import dataclass
 import hashlib
 import io
 import json
 import math
 import os
+import tempfile
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
+from dataclasses import dataclass
 from pathlib import Path
 from queue import Empty, Full, Queue
-import tempfile
 from threading import Event, Thread
 from typing import Any
 from urllib.parse import urlparse
@@ -43,8 +43,12 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 from torch.utils.data import IterableDataset
-from .common import validate_run_name
 
+from scenicdriver.data_pipeline.web_mercator import tile_pixel_ground_spacing_m
+from scenicdriver.terrain.features import (
+    compute_terrain_features,
+    compute_terrain_valid_mask,
+)
 
 from .common import (
     atomic_write_json,
@@ -52,6 +56,7 @@ from .common import (
     jsonable,
     sha256_bytes,
     sha256_file,
+    validate_run_name,
 )
 from .water import (
     MAX_SELECTABLE_WATER_FRACTION,
@@ -61,8 +66,6 @@ from .water import (
     is_excessive_water,
     weak_score_water_components,
 )
-from scenicdriver.data_pipeline.web_mercator import tile_pixel_ground_spacing_m
-from scenicdriver.terrain.features import compute_terrain_features, compute_terrain_valid_mask
 
 SCORING_SCHEMA_VERSION = 4
 SCHEMA_VERSION = SCORING_SCHEMA_VERSION
@@ -620,8 +623,12 @@ def _terrain_values(result: Any) -> tuple[np.ndarray, dict[str, float]]:
     return terrain_array, metrics
 
 
-def _satellite_metrics(image: Image.Image, *, land_mask: np.ndarray) -> dict[str, float]:
-    return {"water_fraction": compute_satellite_water_fraction(image, land_mask=land_mask)}
+def _satellite_metrics(
+    image: Image.Image, *, land_mask: np.ndarray
+) -> dict[str, float]:
+    return {
+        "water_fraction": compute_satellite_water_fraction(image, land_mask=land_mask)
+    }
 
 
 def _requires_acquisition_provenance(row: Mapping[str, Any]) -> bool:
@@ -629,20 +636,29 @@ def _requires_acquisition_provenance(row: Mapping[str, Any]) -> bool:
     sources = [
         _clean_text(row.get(key)).lower()
         for key in (
-            "provider", "satellite_provider", "terrain_provider",
-            "satellite_collection", "satellite_source",
-            "terrain_collection", "terrain_source",
+            "provider",
+            "satellite_provider",
+            "terrain_provider",
+            "satellite_collection",
+            "satellite_source",
+            "terrain_collection",
+            "terrain_source",
         )
     ]
     acquisition_claim = any(
         _clean_text(row.get(key))
         for key in (
-            "grid_sha256", "preprocessing_contract_sha256",
-            "satellite_output_sha256", "terrain_output_sha256",
-            "acquisition_tile_identity_sha256", "acquisition_tile_sha256",
+            "grid_sha256",
+            "preprocessing_contract_sha256",
+            "satellite_output_sha256",
+            "terrain_output_sha256",
+            "acquisition_tile_identity_sha256",
+            "acquisition_tile_sha256",
         )
     )
-    if acquisition_claim or any("naip" in source or "3dep" in source for source in sources):
+    if acquisition_claim or any(
+        "naip" in source or "3dep" in source for source in sources
+    ):
         return True
     attributed = [source for source in sources if source]
     if attributed and all(source.startswith("mapbox") for source in attributed):
@@ -650,16 +666,23 @@ def _requires_acquisition_provenance(row: Mapping[str, Any]) -> bool:
     if _clean_text(row.get("source_contract_sha256")):
         return True
     if attributed:
-        raise ValueError("unrecognized_source_attribution: tile source cannot be attributed")
+        raise ValueError(
+            "unrecognized_source_attribution: tile source cannot be attributed"
+        )
     raise ValueError("missing_source_attribution: tile source cannot be attributed")
 
 
 def _acquisition_digest(value: Any) -> str:
     """Match the acquisition producer's canonical JSON identity."""
-    return sha256_bytes(json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-        allow_nan=False,
-    ).encode("utf-8"))
+    return sha256_bytes(
+        json.dumps(
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+    )
 
 
 def _acquisition_preprocessing(
@@ -670,12 +693,15 @@ def _acquisition_preprocessing(
         "execution_plan.json", manifest_dir=manifest_dir, run_root=run_root
     )
     if plan_path is None:
-        raise ValueError("missing_acquisition_metadata: execution_plan.json is required")
+        raise ValueError(
+            "missing_acquisition_metadata: execution_plan.json is required"
+        )
     try:
         plan = json.loads(plan_path.read_bytes())
         contract_path = _resolve_local_path(
             plan["inputs"]["source_contract_path"],
-            manifest_dir=plan_path.parent, run_root=run_root,
+            manifest_dir=plan_path.parent,
+            run_root=run_root,
         )
         if contract_path is None:
             raise ValueError("missing source contract")
@@ -700,7 +726,10 @@ def _acquisition_preprocessing(
         if preprocessing["target_crs"] != "EPSG:3857":
             raise ValueError("target_crs must be EPSG:3857 for slippy tiles")
         for field in ("satellite_resampling", "terrain_resampling"):
-            if not isinstance(preprocessing[field], str) or not preprocessing[field].strip():
+            if (
+                not isinstance(preprocessing[field], str)
+                or not preprocessing[field].strip()
+            ):
                 raise ValueError(f"{field} is required")
         grid = plan["grid_contract"]
         if (
@@ -763,7 +792,9 @@ class _ScoringDataset(IterableDataset):
             # Scoring reads persisted canonical PNGs; black DEM is reserved sea fill.
             valid_mask = compute_terrain_valid_mask(terrain)
             terrain_result = self._terrain_feature_fn(
-                terrain, satellite, valid_mask=valid_mask,
+                terrain,
+                satellite,
+                valid_mask=valid_mask,
                 pixel_spacing_m=item.pixel_spacing_m,
             )
             terrain_features, terrain_metrics = _terrain_values(terrain_result)
@@ -1154,7 +1185,9 @@ def _preprocessing_contract(dependencies: ScoringDependencies) -> dict[str, str]
             TERRAIN_FEATURE_CONTRACT, sort_keys=True, separators=(",", ":")
         )
     else:
-        raise ValueError("injected terrain_feature_fn requires terrain_feature_identity")
+        raise ValueError(
+            "injected terrain_feature_fn requires terrain_feature_identity"
+        )
     contract = {
         "classifier_transform": classifier_transform,
         "water_filter": f"schema-{SCORING_SCHEMA_VERSION}:inclusive-{MAX_SELECTABLE_WATER_FRACTION}",
@@ -1320,9 +1353,8 @@ def _call_classifier(
     *,
     transformed_batch: Any | None = None,
 ) -> tuple[Any, Any]:
-    use_torch = (
-        dependencies.classifier_predictor is None
-        and _torch_module(dependencies.classifier)
+    use_torch = dependencies.classifier_predictor is None and _torch_module(
+        dependencies.classifier
     )
     transformed: Any
     if transformed_batch is None:
@@ -1398,7 +1430,9 @@ def _call_classifier(
         if not isinstance(logits_value, torch.Tensor) or not isinstance(
             features_value, torch.Tensor
         ):
-            raise ValueError("Torch classifier must return tensor logits and embeddings")
+            raise ValueError(
+                "Torch classifier must return tensor logits and embeddings"
+            )
         logits, embeddings = logits_value, features_value
     else:
         logits, embeddings = _to_numpy(logits_value), _to_numpy(features_value)
@@ -1780,9 +1814,8 @@ def score_tile_manifest(
 
     def score_chunk(chunk: list[_PendingRow]) -> None:
         try:
-            use_torch = (
-                dependencies.classifier_predictor is None
-                and _torch_module(dependencies.classifier)
+            use_torch = dependencies.classifier_predictor is None and _torch_module(
+                dependencies.classifier
             )
             transformed = _stack_transforms(
                 [item.transformed for item in chunk], use_torch=use_torch
@@ -1924,7 +1957,6 @@ def score_tile_manifest(
             for item in chunk:
                 record_error(item.index, message)
 
-
     def iter_inputs():
         nonlocal cache_hits, acquisition_contract, acquisition_metadata
         for index, (_, source_row) in enumerate(frame.iterrows()):
@@ -1934,8 +1966,10 @@ def score_tile_manifest(
             try:
                 requires_provenance = _requires_acquisition_provenance(row)
                 if requires_provenance:
-                    from scenicdriver.data_pipeline.tile_inventory import acquisition_provenance_reason
-    
+                    from scenicdriver.data_pipeline.tile_inventory import (
+                        acquisition_provenance_reason,
+                    )
+
                     reason = acquisition_provenance_reason(row)
                     if reason is not None:
                         raise ValueError(reason)
@@ -1946,16 +1980,22 @@ def score_tile_manifest(
                     contract, contract_hash, preprocessing_hash = acquisition_contract
                     if (
                         _clean_text(row.get("source_contract_sha256")) != contract_hash
-                        or _clean_text(row.get("preprocessing_contract_sha256")) != preprocessing_hash
+                        or _clean_text(row.get("preprocessing_contract_sha256"))
+                        != preprocessing_hash
                     ):
                         raise ValueError("acquisition_contract_hash_mismatch")
                     if _finite(row.get("z")) != contract["zoom"]:
                         raise ValueError("acquisition_zoom_mismatch")
-                    grid_hash = _acquisition_digest({
-                        "z": int(row["z"]), "x": int(row["x"]), "y": int(row["y"]),
-                        "width": contract["tile_width"], "height": contract["tile_height"],
-                        "crs": contract["target_crs"],
-                    })
+                    grid_hash = _acquisition_digest(
+                        {
+                            "z": int(row["z"]),
+                            "x": int(row["x"]),
+                            "y": int(row["y"]),
+                            "width": contract["tile_width"],
+                            "height": contract["tile_height"],
+                            "crs": contract["target_crs"],
+                        }
+                    )
                     if _clean_text(row.get("grid_sha256")) != grid_hash:
                         raise ValueError("acquisition_grid_mismatch")
             except Exception as exc:
@@ -1966,7 +2006,9 @@ def score_tile_manifest(
                 or not result["manifest_terrain_present"]
             ):
                 missing_style = (
-                    "satellite" if not result["manifest_satellite_present"] else "terrain"
+                    "satellite"
+                    if not result["manifest_satellite_present"]
+                    else "terrain"
                 )
                 record_error(
                     index,
@@ -1992,23 +2034,34 @@ def score_tile_manifest(
                     style="terrain",
                 )
                 assert (
-                    satellite.content_hash is not None and terrain.content_hash is not None
+                    satellite.content_hash is not None
+                    and terrain.content_hash is not None
                 )
                 if requires_provenance:
-                    for style, source in (("satellite", satellite), ("terrain", terrain)):
-                        if source.content_hash != _clean_text(row.get(f"{style}_output_sha256")):
+                    for style, source in (
+                        ("satellite", satellite),
+                        ("terrain", terrain),
+                    ):
+                        if source.content_hash != _clean_text(
+                            row.get(f"{style}_output_sha256")
+                        ):
                             raise ValueError(f"{style}_output_sha256_mismatch")
                 dimensions = []
                 for source in (satellite, terrain):
                     with Image.open(io.BytesIO(source.payload)) as image:
                         dimensions.append(image.size)
                 if dimensions[0] != dimensions[1]:
-                    raise ValueError("satellite and terrain imagery must have matching dimensions")
+                    raise ValueError(
+                        "satellite and terrain imagery must have matching dimensions"
+                    )
                 width, height = dimensions[0]
                 if requires_provenance:
                     assert acquisition_contract is not None
                     contract = acquisition_contract[0]
-                    if (width, height) != (contract["tile_width"], contract["tile_height"]):
+                    if (width, height) != (
+                        contract["tile_width"],
+                        contract["tile_height"],
+                    ):
                         raise ValueError("acquisition_dimensions_mismatch")
                 else:
                     contract = {}
@@ -2016,26 +2069,44 @@ def score_tile_manifest(
                 if zoom is None or zoom != int(zoom) or not 0 <= zoom <= 22:
                     raise ValueError("invalid_acquisition_zoom")
                 tile_x, tile_y = _finite(row.get("x")), _finite(row.get("y"))
-                if tile_x is None or tile_y is None or tile_x != int(tile_x) or tile_y != int(tile_y):
-                    raise ValueError("invalid_acquisition_tile: x/y required for pixel spacing")
+                if (
+                    tile_x is None
+                    or tile_y is None
+                    or tile_x != int(tile_x)
+                    or tile_y != int(tile_y)
+                ):
+                    raise ValueError(
+                        "invalid_acquisition_tile: x/y required for pixel spacing"
+                    )
                 pixel_spacing_m = tile_pixel_ground_spacing_m(
                     int(tile_x), int(tile_y), int(zoom), width, height
                 )
                 metadata = {
-                    "zoom": int(zoom), "width": width, "height": height,
+                    "zoom": int(zoom),
+                    "width": width,
+                    "height": height,
                     "crs": contract.get("target_crs", "EPSG:3857"),
                     "satellite_resampling": contract.get("satellite_resampling"),
                     "terrain_resampling": contract.get("terrain_resampling"),
                 }
                 for field, expected in metadata.items():
-                    if field in row and _clean_text(row[field]) and _clean_text(row[field]) != _clean_text(expected):
+                    if (
+                        field in row
+                        and _clean_text(row[field])
+                        and _clean_text(row[field]) != _clean_text(expected)
+                    ):
                         raise ValueError(f"acquisition_{field}_mismatch")
-                if acquisition_metadata is not None and metadata != acquisition_metadata:
+                if (
+                    acquisition_metadata is not None
+                    and metadata != acquisition_metadata
+                ):
                     raise ValueError("mixed_acquisition_metadata")
                 acquisition_metadata = metadata
                 result["satellite_content_sha256"] = satellite.content_hash
                 result["terrain_content_sha256"] = terrain.content_hash
-                cached_row = cache.rows.get(result["source_identity"]) if cache else None
+                cached_row = (
+                    cache.rows.get(result["source_identity"]) if cache else None
+                )
                 cached_index = (
                     _cache_match(
                         result,
@@ -2052,7 +2123,9 @@ def score_tile_manifest(
                     _copy_cached_fields(result, cached_row)
                     sat_wf = result.get("water_fraction")
                     terr_wf = result.get("terrain_sea_level_fraction")
-                    effective_wf, water_status, _ = evaluate_water_status(sat_wf, terr_wf)
+                    effective_wf, water_status, _ = evaluate_water_status(
+                        sat_wf, terr_wf
+                    )
                     if (
                         is_excessive_water(effective_wf)
                         or _clean_text(cached_row.get("unusable_reason"))
@@ -2121,7 +2194,9 @@ def score_tile_manifest(
                     cache_hits += 1
                     continue
                 yield _ScoringInput(
-                    index=index, satellite=satellite, terrain=terrain,
+                    index=index,
+                    satellite=satellite,
+                    terrain=terrain,
                     pixel_spacing_m=pixel_spacing_m,
                 )
             except Exception as exc:
@@ -2140,7 +2215,9 @@ def score_tile_manifest(
         pass
     # Bound encoded inputs separately from DataLoader's decoded prefetch window.
     # At most one additional source pair is being acquired by the producer.
-    queue_capacity = batch_size * max(1, effective_num_workers) * SCORING_PREFETCH_FACTOR
+    queue_capacity = (
+        batch_size * max(1, effective_num_workers) * SCORING_PREFETCH_FACTOR
+    )
     if effective_num_workers:
         context = mp.get_context("spawn")
         inputs = context.Queue(maxsize=queue_capacity)
@@ -2182,7 +2259,9 @@ def score_tile_manifest(
         ),
         **loader_options,
     )
-    producer = Thread(target=produce_inputs, name="scoring-source-producer", daemon=True)
+    producer = Thread(
+        target=produce_inputs, name="scoring-source-producer", daemon=True
+    )
     iterator = None
     try:
         iterator = iter(loader)
@@ -2369,7 +2448,8 @@ def score_tile_manifest(
                 for field in ("zoom", "width", "height", "crs")
             },
             "has_coords": all(
-                _finite(row.get("lat")) is not None and _finite(row.get("lon")) is not None
+                _finite(row.get("lat")) is not None
+                and _finite(row.get("lon")) is not None
                 for row in results
             ),
         },
@@ -2377,7 +2457,9 @@ def score_tile_manifest(
             "mosaic_order": "deterministic",
         },
         "datum": {
-            "horizontal_crs": acquisition_metadata.get("crs") if acquisition_metadata else None,
+            "horizontal_crs": acquisition_metadata.get("crs")
+            if acquisition_metadata
+            else None,
             "vertical_datum": "NAVD88",
         },
         "nodata": {
@@ -2403,12 +2485,17 @@ def score_tile_manifest(
         "preprocessing": {
             **preprocessing,
             "preprocess_sha256": preprocessing.get("pipeline_sha256"),
-            "satellite_resampling": acquisition_metadata.get("satellite_resampling") if acquisition_metadata else None,
-            "terrain_resampling": acquisition_metadata.get("terrain_resampling") if acquisition_metadata else None,
+            "satellite_resampling": acquisition_metadata.get("satellite_resampling")
+            if acquisition_metadata
+            else None,
+            "terrain_resampling": acquisition_metadata.get("terrain_resampling")
+            if acquisition_metadata
+            else None,
             "resample_alg": (
                 acquisition_metadata["satellite_resampling"]
                 if acquisition_metadata
-                and acquisition_metadata["satellite_resampling"] == acquisition_metadata["terrain_resampling"]
+                and acquisition_metadata["satellite_resampling"]
+                == acquisition_metadata["terrain_resampling"]
                 else None
             ),
             "batch_size": int(batch_size),
