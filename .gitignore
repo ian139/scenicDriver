@@ -1,49 +1,47 @@
 # Python
 __pycache__/
 *.py[cod]
-*.so
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-
-# Virtual env
+.coverage
+.coverage.*
+htmlcov/
 .venv/
 venv/
 
-# Build artifacts
+# Build outputs, including the host-built native compact-search library
+*.so
 build/
 dist/
 *.egg-info/
 
-# Local env / secrets
+# Node (tests/browser also has its own .gitignore)
+node_modules/
+
+# Local env and secrets
 .env
 .env.*
-!.env.beta.example
 !.env.example
+!.env.beta.example
 .secrets/
 *.pem
 *.key
 
-# Local env / tooling
-.claude/
+# Operator state and worktrees
 .todos/
 .worktrees/
-# Active CMUX lifecycle state.
 .cmux-vast/
 
-# Data (generated / large)
-data/raw/
-data/processed/
-data/NWPU-RESISC45/
-data/data/
-data/tiles/
-
-# Models (keep only placeholders in git)
+# Generated data and models (keep only the placeholders in git)
+data/*
+!data/README.md
 models/**
 !models/.gitkeep
 
-# Caches / local runtime state
+# Caches and local runtime state
 cache/
+scenic_artifacts/
 notebooks/__marimo__/
 
 # Archive working snapshots (keep manifest and curated archive entries)
@@ -51,8 +49,6 @@ archive/*
 !archive/archive.md
 !archive/scripts/
 !archive/scripts/**/*.py
-!archive/notebooks/
-!archive/notebooks/**/*.py
 !archive/apps/
 !archive/apps/**/*.html
 !archive/apps/**/*.css
@@ -63,7 +59,6 @@ archive/*
 !archive/notes/
 !archive/notes/**/*.md
 
-# Misc local files
+# Misc
 *.log
 .DS_Store
-scenic_artifacts/

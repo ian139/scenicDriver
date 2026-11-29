@@ -5,39 +5,38 @@
 .venv/
 venv/
 
-# Operator workspaces and build outputs
+# Operator workspaces and state
 .worktrees/
 .todos/
 .omp/
+.cmux-vast/
+.secrets/
+
+# Build outputs, host-built native libraries, and tool caches
 **/*.egg-info/
 **/build/
 **/dist/
-
-# Host-built native libraries and Python/tool caches
 **/*.so
 **/*.pyc
 **/__pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+htmlcov/
+**/node_modules/
 notebooks/__marimo__/
 
-# Local operator secrets and logs
+# Local secrets and logs
 .env
 .env.*
 *.pem
 *.key
 *.log
-.secrets/
-# Active CMUX lifecycle state.
-.cmux-vast/
 
-# Large local/generated artifacts stay out of container build contexts
-data/raw/
-data/processed/
-data/NWPU-RESISC45/
-data/data/
-data/tiles/
+# Generated data and models stay out of build contexts (data/README.md is copied)
+data/*
+!data/README.md
 models/**
 cache/
 scenic_artifacts/

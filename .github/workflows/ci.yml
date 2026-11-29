@@ -2,11 +2,22 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# Superseded runs on the same ref are cancelled; runs on main always finish.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # Single source of truth for the uv version used by every job.
+  UV_VERSION: "0.13.10"
+  NODE_VERSION: "26"
 
 jobs:
   tests:
@@ -19,26 +30,32 @@ jobs:
         python-version: ["3.11", "3.12"]
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v10.4.0
         with:
-          version: "0.9.16"
+          version: ${{ env.UV_VERSION }}
           python-version: ${{ matrix.python-version }}
           enable-cache: true
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: ${{ env.NODE_VERSION }}
 
       # The default dev group installs every extra from the checked-in lockfile.
       - name: Install locked Python dependencies
         run: uv sync --frozen
 
+      - name: Check lockfile is current
+        run: uv lock --check
+
       - name: Lint
         run: uv run --frozen ruff check
+
+      - name: Check formatting
+        run: uv run --frozen ruff format --check
 
       # Includes tests/test_tracked_artifact_policy.py (no tracked data, weights, caches, builds).
       - name: Run Python tests
@@ -53,12 +70,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: tests/browser/package-lock.json
 
       - name: Install browser test dependencies
         run: |
@@ -74,12 +93,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v10.4.0
         with:
-          version: "0.9.16"
+          version: ${{ env.UV_VERSION }}
           python-version: "3.12"
           enable-cache: true
 
@@ -95,12 +114,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v10.4.0
         with:
-          version: "0.9.16"
+          version: ${{ env.UV_VERSION }}
           python-version: "3.12"
           enable-cache: true
 
@@ -136,7 +155,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build image
         run: docker build --file Dockerfile.beta-api --tag scenicdriver/beta-api:ci .
