@@ -59,8 +59,8 @@ At beta startup, required-preload mode validates and opens the configured graph,
 | `src/scenicdriver/route_planner/` | Graph representation, endpoint projection, route objectives, execution safety |
 | `config/app_regions.json` | Region bounds and active artifact paths |
 | `deploy/beta_artifacts.json` | Versioned release artifact identity, sizes, and digests |
-| `Dockerfile.beta-api` | Hosted API image (core dependencies only) |
-| `apps/new_england_north/Dockerfile` | Hosted frontend image (nginx, stamped static assets) |
+| `Dockerfile.beta-api` | Hosted API image (core dependencies only, runs as UID 10001) |
+| `apps/new_england_north/Dockerfile` | Hosted frontend image (unprivileged nginx on port 8080, stamped static assets) |
 | `Dockerfile.remote-training` | Canonical CUDA training image |
 
 ## Artifact contract
@@ -77,7 +77,7 @@ The JSON deployment manifest is authoritative. `scripts/deploy/bootstrap_beta_ar
 
 ## Deployment topology
 
-The hosted beta is the Compose topology in [`compose.beta.yml`](../../compose.beta.yml): the API image is built from `Dockerfile.beta-api` and the frontend image from `apps/new_england_north/Dockerfile`. `Dockerfile.remote-training` is the GPU training image only. Local development keeps direct uvicorn and static-server workflows.
+The hosted beta is the Compose topology in [`compose.beta.yml`](../../compose.beta.yml): the API image is built from `Dockerfile.beta-api` and the frontend image from `apps/new_england_north/Dockerfile`. Both run as non-root users on digest-pinned base images; a one-shot `contrib-init` service hands the contributor volume to the API user before the API starts. `Dockerfile.remote-training` is the GPU training image only. Local development keeps direct uvicorn and static-server workflows.
 
 Credentials are runtime-only. Image builds contain source and dependencies, never datasets, model weights, generated reports, graphs, or tokens.
 

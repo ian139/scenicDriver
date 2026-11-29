@@ -1,6 +1,15 @@
 {
   "Rules": [
     {
+      "ID": "naip-3dep-v1-images-transition",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "raw/sources/naip_3dep_v1/images/" },
+      "Transitions": [
+        { "Days": 30, "StorageClass": "STANDARD_IA" },
+        { "Days": 180, "StorageClass": "GLACIER" }
+      ]
+    },
+    {
       "ID": "raw-images-transition",
       "Status": "Enabled",
       "Filter": { "Prefix": "raw/images/" },

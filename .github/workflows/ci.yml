@@ -160,10 +160,14 @@ jobs:
       - name: Build image
         run: docker build --file Dockerfile.beta-api --tag scenicdriver/beta-api:ci .
 
-      - name: Import API and load native library in the image
+      # Runs as the image's default (non-root) user; importing the API opens the
+      # contributor store, so this also proves the writable contrib directory.
+      - name: Import API and load native library in the image as the runtime user
         run: |
           docker run --rm --network none scenicdriver/beta-api:ci python -c '
           import importlib.util
+          import os
+          assert (os.getuid(), os.getgid()) == (10001, 10001), (os.getuid(), os.getgid())
           import scenicdriver.app_api.main
           from scenicdriver.route_planner._compact_search import compact_search_available
           assert compact_search_available(), "native compact search failed to load"

@@ -55,7 +55,7 @@ The script syncs `data/raw/` (excluding `*.tif` and `*.npy`), `data/processed/`,
 
 ## 6) Apply Lifecycle Rules (Optional)
 
-Moves older data under `raw/images/` and `processed/` to cheaper storage.
+Moves older tile images and `processed/` artifacts to cheaper storage.
 
 ```bash
 aws s3api put-bucket-lifecycle-configuration \
@@ -63,7 +63,15 @@ aws s3api put-bucket-lifecycle-configuration \
   --lifecycle-configuration file://config/s3_lifecycle.json
 ```
 
-The lifecycle config targets `raw/images/` as the parent prefix for satellite and terrain tiles. It does not define a model retention policy.
+The lifecycle config transitions tile images under the active acquisition root
+`raw/sources/naip_3dep_v1/images/` (synced from
+`data/raw/sources/naip_3dep_v1/images/`) and under the legacy Mapbox root
+`raw/images/`, which the heuristic labeler and region report tooling still read.
+Both move to `STANDARD_IA` after 30 days and `GLACIER` after 180 days; restore
+GLACIER objects before S3-only thumbnail or annotator reads. `processed/` moves
+after 60 and 365 days. Other `raw/` keys, including the NAIP/3DEP `cache/` and
+`catalog/` snapshots, stay in `STANDARD`. It does not define a model retention
+policy.
 
 ## 7) S3 Report Thumbnail Reads
 

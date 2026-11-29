@@ -105,3 +105,87 @@ def test_remote_image_builds_and_loads_target_native_library() -> None:
     assert "--constraint /tmp/cuda-constraints.txt" in runtime
     assert 'assert torch.version.cuda == "12.8"' in runtime
     assert "apt-get install" in runtime and "libc6-dev" not in runtime
+
+
+BETA_DOCKERFILES = ("Dockerfile.beta-api", "apps/new_england_north/Dockerfile")
+DIGEST = r"@sha256:[0-9a-f]{64}"
+
+
+def _compose_service(name: str) -> str:
+    """Return one top-level service block of compose.beta.yml as text."""
+    text = (ROOT / "compose.beta.yml").read_text()
+    match = re.search(
+        rf"^  {re.escape(name)}:\n((?:    .*\n|\s*\n)+)", text, flags=re.MULTILINE
+    )
+    assert match, f"compose.beta.yml has no {name} service"
+    return match.group(1)
+
+
+@pytest.mark.parametrize("dockerfile", BETA_DOCKERFILES)
+def test_beta_base_images_are_digest_pinned(dockerfile: str) -> None:
+    text = (ROOT / dockerfile).read_text()
+    stages = set(re.findall(r"^FROM\s+\S+\s+AS\s+(\S+)", text, flags=re.MULTILINE))
+    images = re.findall(r"^FROM\s+(\S+)", text, flags=re.MULTILINE)
+    images += re.findall(r"^COPY\s+--from=(\S+)", text, flags=re.MULTILINE)
+    external = [image for image in images if image not in stages]
+    assert external
+    for image in external:
+        assert re.fullmatch(rf"[\w./-]+:[\w.-]+{DIGEST}", image), image
+
+
+def test_beta_api_runs_as_fixed_non_root_user() -> None:
+    text = (ROOT / "Dockerfile.beta-api").read_text()
+    runtime = text[text.index("AS runtime") :]
+    users = re.findall(r"^USER\s+(\S+)", runtime, flags=re.MULTILINE)
+    assert users == ["10001:10001"]
+    user_at = runtime.index("USER 10001:10001")
+    # The native library is checked (never compiled) before dropping root.
+    assert runtime.index("compact_search_available()") < user_at
+    assert "useradd --system --uid 10001 --gid 10001" in runtime
+    assert "chown 10001:10001 data/processed/contrib" in runtime
+    assert runtime.index("chown 10001:10001 data/processed/contrib") < user_at
+    assert re.search(r"^EXPOSE 8080$", runtime, flags=re.MULTILINE)
+
+
+def test_beta_frontend_runs_unprivileged_nginx_on_8080() -> None:
+    text = (ROOT / "apps/new_england_north/Dockerfile").read_text()
+    final = re.findall(r"^FROM\s+(\S+)", text, flags=re.MULTILINE)[-1]
+    assert re.fullmatch(
+        rf"nginxinc/nginx-unprivileged:1\.28\.\d+-alpine{DIGEST}", final
+    )
+    assert "RUN python scripts/deploy/stamp_frontend_version.py --check" in text
+    assert not re.search(r"^USER\s+(?:0|root)\b", text, flags=re.MULTILINE)
+    assert re.search(r"^EXPOSE 8080$", text, flags=re.MULTILINE)
+    conf = (ROOT / "apps/new_england_north/nginx.beta.conf").read_text()
+    listens = re.findall(r"^\s*listen\s+([^;]+);", conf, flags=re.MULTILINE)
+    assert listens == ["8080", "[::]:8080"]
+    assert re.search(r"^\s*absolute_redirect off;", conf, flags=re.MULTILINE)
+
+
+def test_compose_publishes_frontend_8080_on_host_loopback_80() -> None:
+    frontend = _compose_service("frontend")
+    assert '- "127.0.0.1:80:8080"' in frontend
+    assert "http://127.0.0.1:8080/index.html" in frontend
+    api = _compose_service("api")
+    assert '- "127.0.0.1:8080:8080"' in api
+
+
+def test_compose_migrates_contrib_volume_before_api_starts() -> None:
+    init = _compose_service("contrib-init")
+    api = _compose_service("api")
+    image = re.search(r"^    image: (.+)$", api, flags=re.MULTILINE).group(1)
+    assert f"    image: {image}\n" in init
+    assert "build:" not in init
+    assert 'user: "0:0"' in init
+    assert (
+        'entrypoint: ["chown", "-R", "10001:10001", "/app/data/processed/contrib"]'
+        in init
+    )
+    assert "network_mode: none" in init
+    assert "cap_drop: [ALL]" in init
+    assert "- contrib-data:/app/data/processed/contrib" in init
+    assert re.search(
+        r"depends_on:\n\s+contrib-init:\n\s+condition: service_completed_successfully",
+        api,
+    )
+    assert "- contrib-data:/app/data/processed/contrib" in api
