@@ -41,6 +41,5 @@ models/**
 cache/
 scenic_artifacts/
 
-# Archive and OS noise
-archive/
+# OS noise
 .DS_Store

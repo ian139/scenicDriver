@@ -45,21 +45,6 @@ cache/
 scenic_artifacts/
 notebooks/__marimo__/
 
-# Archive working snapshots (keep manifest and curated archive entries)
-archive/*
-!archive/archive.md
-!archive/scripts/
-!archive/scripts/**/*.py
-!archive/apps/
-!archive/apps/**/*.html
-!archive/apps/**/*.css
-!archive/apps/**/*.js
-!archive/apps/**/*.ts
-!archive/apps/**/*.tsx
-!archive/apps/**/*.json
-!archive/notes/
-!archive/notes/**/*.md
-
 # Misc
 *.log
 .DS_Store

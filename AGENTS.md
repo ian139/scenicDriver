@@ -16,7 +16,6 @@ Scenic Drive scores scenic beauty from satellite imagery and terrain data, then 
 - `uv sync` — installs the default `dev` group, including `ml` and `ingest` extras; CI uses `uv sync --frozen`. For the lean API environment use `uv sync --no-dev`; add `--extra ml` or `--extra ingest` for those workflows.
 - `uv run uvicorn scenicdriver.app_api.main:app --host 0.0.0.0 --port 8080 --reload`
 - `cd apps/new_england_north && python3 -m http.server 3000`
-- `uv run marimo edit notebooks/train.mo.py`
 - `uv run marimo edit notebooks/regression.mo.py`
 - `uv run marimo edit notebooks/learned_scoring.mo.py`
 - `uv run marimo edit notebooks/annotate_scenic.mo.py`
@@ -32,7 +31,6 @@ Scenic Drive scores scenic beauty from satellite imagery and terrain data, then 
 - Keep large data, generated reports, caches, and model weights out of git.
 - Local generated paths are `data/raw/`, `data/processed/`, `data/NWPU-RESISC45/`, `models/`, `cache/`, and `scenic_artifacts/`.
 - Preserve `data/README.md` as the canonical data layout contract.
-- Preserve `archive/archive.md` as the archive manifest.
 - Beta deployment requires the canonical processed graph, learned run, registry, and active model checkpoint mounted from ignored `data/processed/` and `models/`; they remain outside Git and Docker image layers.
 
 ## OMP Credential Authority

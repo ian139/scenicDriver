@@ -91,7 +91,6 @@ tests/                                Python, viewer, and browser (Playwright) t
 config/                               Region and storage configuration
 deploy/                               Versioned beta artifact manifests
 docs/                                 Architecture, setup, design, research, and roadmap
-archive/                              Curated historical material
 ```
 
 Python imports use the installed `scenicdriver` namespace. Setuptools discovers
@@ -112,7 +111,7 @@ repository/deployment root, outside the Python package.
 | Compare routes | `scripts/routing/route_compare_service.py` |
 | Run remote training | `scripts/remote/` and the [Vast.ai runbook](docs/setup/vast-training.md) |
 
-Run a marimo workflow with, for example:
+Marimo notebooks: `regression.mo.py`, `learned_scoring.mo.py`, `annotate_scenic.mo.py`, and `classifier.mo.py`. Run one with, for example:
 
 ```bash
 uv run marimo edit notebooks/regression.mo.py
@@ -264,7 +263,6 @@ uv run python scripts/modeling/export_prediction_heatmap.py \
 - [ML research log](docs/research/ml-research-log.md) — learned-score model history and promotion evidence
 - [Nationwide streaming score-map proposal](docs/research/nationwide-streaming-score-map.md) — proposed score-only CONUS architecture, cost hypothesis, and required gates
 - [Routing performance research](docs/research/routing-performance-autoresearch.md) — current conclusions, benchmark evidence, rejected experiments, and reproducible figures
-- [Archive manifest](archive/archive.md) — historical, non-primary material
 - [Changelog](CHANGELOG.md) — user-visible contract changes
 
 ## Development checks
@@ -285,7 +283,7 @@ macOS and wheel and beta API image smoke tests. See
 ## Project boundaries
 
 - Model weights, datasets, generated reports, road graphs, caches, and credentials stay outside Git.
-- The responsive web app is canonical; the archived native app is not active.
+- The responsive web app is canonical; it is the only client in this repository.
 - Remote training is operator-run, not a hosted training service.
 - The repository is a private source preview, not a self-contained data or model release.
 

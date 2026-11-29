@@ -74,8 +74,6 @@ markers = [
 ]
 
 [tool.ruff]
-# archive/ holds frozen historical snapshots that are never imported or run.
-extend-exclude = ["archive"]
 
 [tool.ruff.lint]
 # Ruff defaults (E4, E7, E9, F) plus import sorting and pyupgrade.

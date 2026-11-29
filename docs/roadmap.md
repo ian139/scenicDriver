@@ -49,7 +49,6 @@ Carried over from the retired 2026-10 audit tracker; everything else from that a
 
 ### Owner decisions and release follow-ups
 
-- **`archive/` retention.** Delete the frozen snapshots per the clean-cutover policy, or keep them with a documented exception ([`archive/archive.md`](../archive/archive.md)).
 - **Publish the remote-training image** `ian139/scenicdriver-remote-training:torch2.10.0-cu128-20261006` (recipe: `Dockerfile.remote-training`) before the next rental; vast.ai has no instance-expiry knob, so the in-run timeout stops training but not billing ([Vast.ai runbook](setup/vast-training.md)).
 - **Regenerate derived data before the next training round.** Feature datasets and score caches produced before terrain contract v2 are superseded; legacy classifier checkpoints need `python -m scenicdriver.classifier.model migrate` or retraining.
 - **Verify shipped sidecars.** Score sidecar JSONs on the artifact host must carry `tile_scores_sha256` equal to the report digest before release (`deploy/beta_artifacts.json`).
@@ -58,7 +57,6 @@ Carried over from the retired 2026-10 audit tracker; everything else from that a
 ### Scripts and systems
 
 - **Duplicated `sys.path` bootstrap** in 29 files under `scripts/` — consolidate into one importable helper that respects the grouped-CLI layout.
-- **Stale allowlists** in `scripts/reports/autoresearch_cleanup_metric.py` (`ROOT_FILES` and related).
 - **`autoresearch.sh` location/naming** at the repo root (it execs the Northeast Expanded routing benchmark).
 - **Brandkit worktree ownership** decision (`.worktrees/` is ignored; ownership is undecided).
 
