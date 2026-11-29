@@ -150,7 +150,7 @@ jobs:
           '
 
   image:
-    name: beta API image smoke
+    name: beta image smoke
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -173,3 +173,20 @@ jobs:
           assert compact_search_available(), "native compact search failed to load"
           assert all(importlib.util.find_spec(n) is None for n in ("torch", "rasterio", "boto3", "marimo"))
           '
+
+      - name: Validate the beta Compose file
+        run: SCENIC_RELEASE_TAG=ci docker compose --file compose.beta.yml config --quiet
+
+      - name: Build frontend image
+        run: docker build --file apps/new_england_north/Dockerfile --tag scenicdriver/beta-frontend:ci .
+
+      # nginx resolves the `api` upstream at startup, so give it a loopback address.
+      - name: Serve the viewer as the unprivileged nginx user
+        run: |
+          docker run --detach --name frontend --add-host api:127.0.0.1 \
+            --publish 127.0.0.1:8080:8080 scenicdriver/beta-frontend:ci
+          test "$(docker exec frontend id -u)" != 0
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 \
+            --output /dev/null http://127.0.0.1:8080/index.html
+          docker logs frontend
+          docker rm --force frontend
