@@ -15,7 +15,10 @@ const LOCAL_ASSETS = new Map([
   ["https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js", ["maplibre-gl.js", "text/javascript"]],
   ["https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css", ["maplibre-gl.css", "text/css"]],
 ]);
-const BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+const BASEMAP_STYLE_URLS = new Set([
+  "https://tiles.openfreemap.org/styles/liberty",
+  "https://tiles.openfreemap.org/styles/dark",
+]);
 const BASEMAP_TILE = /^https:\/\/tiles\.openfreemap\.org\/test-raster\/\d+\/\d+\/\d+\.png$/;
 // Minimal offline style: no glyphs, sprites or vector tiles.
 const BASEMAP_STYLE = {
@@ -83,7 +86,7 @@ export const test = base.extend({
           const body = await fs.readFile(path.join(MAPLIBRE_DIST, asset[0]));
           return route.fulfill({ status: 200, contentType: asset[1], body });
         }
-        if (url === BASEMAP_STYLE_URL) {
+        if (BASEMAP_STYLE_URLS.has(url)) {
           return route.fulfill({
             status: 200,
             contentType: "application/json",

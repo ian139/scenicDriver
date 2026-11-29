@@ -7,6 +7,16 @@
   --faint: #98a39d;
   --hairline: rgba(13, 27, 20, 0.09);
   --hairline-strong: rgba(13, 27, 20, 0.16);
+  --page-bg: #e9eee9;
+  --tile: rgba(255, 255, 255, 0.62);
+  --tile-soft: rgba(255, 255, 255, 0.52);
+  --tile-strong: rgba(255, 255, 255, 0.72);
+  --tile-focus: rgba(255, 255, 255, 0.88);
+  --tile-hover: rgba(255, 255, 255, 0.5);
+  --rim: rgba(255, 255, 255, 0.95);
+  --grabber: rgba(13, 27, 20, 0.22);
+  --grabber-strong: rgba(13, 27, 20, 0.32);
+  --scenic-card-bg: linear-gradient(160deg, rgba(220, 252, 231, 0.9) 0%, rgba(240, 253, 244, 0.6) 100%);
   --fill: rgba(120, 132, 126, 0.13);
   --fill-strong: rgba(120, 132, 126, 0.2);
   --surface-solid: #fbfcfb;
@@ -24,13 +34,13 @@
   --glass-blur: blur(26px) saturate(190%) brightness(1.04);
   --glass-border: rgba(255, 255, 255, 0.72);
   --glass-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 1px 0 var(--rim),
     inset 0 -1px 0 rgba(255, 255, 255, 0.28),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.4),
     0 28px 64px -18px rgba(16, 32, 24, 0.34),
     0 10px 24px -10px rgba(16, 32, 24, 0.2);
   --glass-shadow-sm:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 1px 0 var(--rim),
     inset 0 0 0 0.5px rgba(255, 255, 255, 0.4),
     0 10px 28px -10px rgba(16, 32, 24, 0.3),
     0 2px 6px rgba(16, 32, 24, 0.1);
@@ -65,7 +75,7 @@ body {
   margin: 0;
   overflow: hidden;
   color: var(--ink);
-  background: #e9eee9;
+  background: var(--page-bg);
   font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.4;
@@ -73,7 +83,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  color-scheme: light;
+  color-scheme: light dark;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -109,8 +119,7 @@ dialog {
 
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass,
-  .maplibregl-ctrl-group,
-  .maplibregl-ctrl-attrib {
+  .maplibregl-ctrl-group {
     background: var(--glass-bg);
     backdrop-filter: var(--glass-blur);
     -webkit-backdrop-filter: var(--glass-blur);
@@ -359,7 +368,7 @@ input[role="switch"]:checked::before {
 }
 
 .maplibregl-ctrl-group button:hover {
-  background-color: rgba(255, 255, 255, 0.5);
+  background-color: var(--tile-hover);
 }
 
 .maplibregl-ctrl-group button + button {
@@ -374,9 +383,11 @@ input[role="switch"]:checked::before {
   margin: 0 10px 10px 0;
 }
 
-.maplibregl-ctrl-attrib {
+.maplibregl-ctrl.maplibregl-ctrl-attrib {
   border-radius: 999px;
-  background: var(--glass-fallback);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   box-shadow: var(--glass-shadow-sm);
   color: var(--muted);
   font-size: 11px;
@@ -582,7 +593,7 @@ input[role="switch"]:checked::before {
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.62);
+  background: var(--tile);
   box-shadow: inset 0 0 0 0.5px var(--hairline-strong), 0 1px 2px rgba(16, 32, 24, 0.05);
 }
 
@@ -683,7 +694,7 @@ input[role="switch"]:checked::before {
 
 .waypoints .field:focus-within {
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--tile-focus);
 }
 
 .input-shell input[aria-invalid="true"] {
@@ -803,7 +814,7 @@ input[role="switch"]:checked::before {
   flex-direction: column;
   overflow: hidden;
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.5);
+  background: var(--tile-soft);
   box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
 }
 
@@ -955,7 +966,7 @@ input[role="switch"]:checked::before {
   gap: 8px;
   padding: 12px;
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--tile-soft);
   box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
 }
 
@@ -1138,12 +1149,12 @@ input[role="switch"]:checked::before {
   gap: 12px;
   padding: 14px;
   border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.6);
+  background: var(--tile);
   box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
 }
 
 .route-card[data-route-kind="scenic"] {
-  background: linear-gradient(160deg, rgba(220, 252, 231, 0.9) 0%, rgba(240, 253, 244, 0.6) 100%);
+  background: var(--scenic-card-bg);
   box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.35), 0 8px 20px -12px rgba(22, 163, 74, 0.5);
 }
 
@@ -1187,7 +1198,7 @@ input[role="switch"]:checked::before {
   min-width: 0;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.7);
+  background: var(--tile-strong);
 }
 
 .metric-grid dt {
@@ -1244,7 +1255,7 @@ input[role="switch"]:checked::before {
 }
 
 .route-diagnostics-card .metric-grid > div {
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--tile-soft);
 }
 
 .dialog-actions {
@@ -1274,7 +1285,7 @@ input[role="switch"]:checked::before {
     border-bottom: 0;
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      inset 0 1px 0 var(--rim),
       0 -12px 40px -12px rgba(16, 32, 24, 0.3),
       0 -2px 10px rgba(16, 32, 24, 0.06);
     transition: max-height 0.4s var(--spring);
@@ -1300,14 +1311,14 @@ input[role="switch"]:checked::before {
     width: 38px;
     height: 5px;
     border-radius: 999px;
-    background: rgba(13, 27, 20, 0.22);
+    background: var(--grabber);
     transition: background-color 0.2s var(--ease), width 0.2s var(--ease);
   }
 
   .sheet-grabber:hover::before,
   .sheet-grabber[aria-expanded="true"]::before {
     width: 44px;
-    background: rgba(13, 27, 20, 0.32);
+    background: var(--grabber-strong);
   }
 
   .sheet-grabber:active:not(:disabled) {
@@ -1425,7 +1436,7 @@ input[role="switch"]:checked::before {
     width: 38px;
     height: 5px;
     border-radius: 999px;
-    background: rgba(13, 27, 20, 0.22);
+    background: var(--grabber);
   }
 
   .dialog-header h2 {
@@ -1459,6 +1470,103 @@ input[role="switch"]:checked::before {
   .status-chip {
     padding: 0 8px;
     font-size: 11px;
+  }
+}
+
+/* ---------- Dark mode: smoked glass over the dark basemap ---------- */
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #eef3f0;
+    --ink-2: #c3cec8;
+    --muted: #8e9c95;
+    --faint: #65716b;
+    --hairline: rgba(255, 255, 255, 0.07);
+    --hairline-strong: rgba(255, 255, 255, 0.13);
+    --page-bg: #0b0f0d;
+    --tile: rgba(255, 255, 255, 0.06);
+    --tile-soft: rgba(255, 255, 255, 0.045);
+    --tile-strong: rgba(255, 255, 255, 0.08);
+    --tile-focus: rgba(255, 255, 255, 0.1);
+    --tile-hover: rgba(255, 255, 255, 0.1);
+    --rim: rgba(255, 255, 255, 0.16);
+    --grabber: rgba(255, 255, 255, 0.26);
+    --grabber-strong: rgba(255, 255, 255, 0.4);
+    --scenic-card-bg: linear-gradient(160deg, rgba(34, 197, 94, 0.22) 0%, rgba(34, 197, 94, 0.07) 100%);
+    --fill: rgba(150, 165, 158, 0.16);
+    --fill-strong: rgba(150, 165, 158, 0.26);
+    --surface-solid: #1b211e;
+    --accent-soft: rgba(34, 197, 94, 0.18);
+    --accent-deep: #4ade80;
+    --warn: #fb923c;
+    --warn-soft: rgba(251, 146, 60, 0.16);
+    --danger: #f87171;
+
+    --glass-bg: linear-gradient(180deg, rgba(34, 40, 37, 0.72) 0%, rgba(18, 22, 20, 0.62) 100%);
+    --glass-fallback: rgba(22, 27, 24, 0.96);
+    --glass-blur: blur(26px) saturate(160%) brightness(0.92);
+    --glass-border: rgba(255, 255, 255, 0.11);
+    --glass-shadow:
+      inset 0 1px 0 var(--rim),
+      inset 0 0 0 0.5px rgba(255, 255, 255, 0.05),
+      0 28px 64px -18px rgba(0, 0, 0, 0.7),
+      0 10px 24px -10px rgba(0, 0, 0, 0.5);
+    --glass-shadow-sm:
+      inset 0 1px 0 var(--rim),
+      0 10px 28px -10px rgba(0, 0, 0, 0.65),
+      0 2px 6px rgba(0, 0, 0, 0.35);
+  }
+
+  .waypoints {
+    box-shadow: inset 0 0 0 0.5px var(--hairline-strong);
+  }
+
+  .waypoint-dot.start {
+    background: var(--page-bg);
+  }
+
+  .waypoint-dot.end {
+    box-shadow: 0 0 0 2.5px var(--page-bg), 0 0 0 3px rgba(239, 68, 68, 0.4);
+  }
+
+  .input-clear {
+    color: var(--page-bg);
+    background: var(--muted);
+  }
+
+  .btn-primary:disabled {
+    color: var(--muted);
+  }
+
+  .route-card[data-route-kind="scenic"] {
+    box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.4), 0 8px 24px -12px rgba(22, 163, 74, 0.45);
+  }
+
+  .route-key.baseline::before,
+  .route-card-key.baseline {
+    background: repeating-linear-gradient(90deg, #94a3b8 0 5px, transparent 5px 8px);
+  }
+
+  .route-card-header .route-card-key.baseline {
+    background: repeating-linear-gradient(180deg, #94a3b8 0 6px, transparent 6px 10px);
+  }
+
+  /* MapLibre ships dark glyph icons; flip them for the smoked glass. */
+  .maplibregl-ctrl button .maplibregl-ctrl-icon,
+  .maplibregl-ctrl-attrib-button {
+    filter: invert(1);
+  }
+
+  #routeResultsDialog::backdrop {
+    background: rgba(0, 0, 0, 0.25);
+  }
+
+  @media (max-width: 760px) {
+    .control-panel {
+      box-shadow:
+        inset 0 1px 0 var(--rim),
+        0 -12px 40px -12px rgba(0, 0, 0, 0.7);
+    }
   }
 }
 

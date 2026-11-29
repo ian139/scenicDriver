@@ -1218,7 +1218,7 @@ test("public form status exposes validation and request errors with invalid endp
   }
 });
 
-function makeStartupHarness(search = "") {
+function makeStartupHarness(search = "", { matchMedia } = {}) {
   const elements = new Map();
   const element = (id) => {
     if (!elements.has(id)) elements.set(id, new FakeElement());
@@ -1244,6 +1244,7 @@ function makeStartupHarness(search = "") {
       this.canvas = new FakeElement("canvas");
       this.styleLoaded = false;
       this.boundsCalls = [];
+      this.styleCalls = [];
       this.minimumZooms = [];
       map = this;
     }
@@ -1273,7 +1274,14 @@ function makeStartupHarness(search = "") {
     removeSource(id) { this.sources.delete(id); }
     removeLayer(id) { this.layers.delete(id); }
     moveLayer() {}
-    getStyle() { return { layers: [] }; }
+    getStyle() {
+      return {
+        version: 8,
+        sources: Object.fromEntries(this.sources),
+        layers: [...this.layers.values()],
+      };
+    }
+    setStyle(style, options) { this.styleCalls.push({ style, options }); }
     fitBounds() {}
     jumpTo(camera) { this.camera = camera; }
   }
@@ -1293,6 +1301,7 @@ function makeStartupHarness(search = "") {
       activeElement: null,
     },
     window: {
+      matchMedia,
       location, innerWidth: 1200, innerHeight: 900,
       history: { replaceState: (_state, _title, url) => { context.window.location = new URL(url); } },
       setTimeout: () => {},
@@ -1306,7 +1315,7 @@ function makeStartupHarness(search = "") {
     fetch: (url, options) => new Promise((resolve, reject) => {
       const request = { path: new URL(url).pathname, url: String(url), options, resolve, reject };
       requests.push(request);
-      options.signal.addEventListener("abort", () => {
+      options?.signal?.addEventListener("abort", () => {
         const error = new Error("aborted");
         error.name = "AbortError";
         reject(error);
@@ -1411,6 +1420,8 @@ test("startup constructs basemap and initiates independent resources concurrentl
   const harness = makeStartupHarness();
   assert.ok(harness.map);
   assert.equal(harness.map.options.style, "https://tiles.openfreemap.org/styles/liberty");
+  const dark = makeStartupHarness("", { matchMedia: () => ({ matches: true, addEventListener() {} }) });
+  assert.equal(dark.map.options.style, "https://tiles.openfreemap.org/styles/dark");
   assert.deepEqual(Array.from(harness.map.options.center), [0, 0]);
   assert.equal(harness.map.options.zoom, 1);
   harness.map.emit("resize");
@@ -1427,6 +1438,50 @@ test("startup constructs basemap and initiates independent resources concurrentl
   assert.ok(harness.requests.every((request) => request.options.signal.aborted));
   assert.equal(harness.element("submitRoute").disabled, true);
   assert.match(harness.element("routeStatus").textContent, /metadata unavailable.*timed out/i);
+});
+
+test("a color-scheme change swaps the basemap and keeps heatmap and route layers", async () => {
+  let onChange;
+  const query = { matches: false, addEventListener: (_event, callback) => { onChange = callback; } };
+  const harness = makeStartupHarness("", { matchMedia: () => query });
+  resolveStartupResources(harness);
+  harness.map.emit("load");
+  await tick(0);
+  harness.request("/api/v1/validated-route").resolve(response(validatedArtifact()));
+  await harness.startup;
+  assert.equal(harness.map.layers.has("route-scenic"), true);
+  query.matches = true;
+  onChange();
+  const styleRequest = harness.requests.find((request) => request.path === "/styles/dark");
+  assert.ok(styleRequest);
+  // A newer change supersedes the first fetch; the stale response is ignored.
+  query.matches = false;
+  onChange();
+  const lightRequest = harness.requests.find((request) => request.path === "/styles/liberty");
+  const basemap = (id) => ({
+    version: 8,
+    sources: { base: { type: "vector", url: "https://example.test/base" } },
+    layers: [
+      { id: `${id}-bg`, type: "background" },
+      { id: `${id}-labels`, type: "symbol", source: "base", "source-layer": "poi" },
+    ],
+  });
+  styleRequest.resolve({ ok: true, json: async () => basemap("dark") });
+  await tick(0);
+  assert.equal(harness.map.styleCalls.length, 0);
+  lightRequest.resolve({ ok: true, json: async () => basemap("light") });
+  await tick(0);
+  assert.equal(harness.map.styleCalls.length, 1);
+  const { style } = harness.map.styleCalls[0];
+  const ids = style.layers.map((layer) => layer.id);
+  assert.equal(ids[0], "light-bg");
+  assert.ok(ids.indexOf("scenic-heatmap-fill") < ids.indexOf("light-labels"));
+  for (const id of ["route-baseline-casing", "route-baseline", "route-scenic-casing", "route-scenic", "route-markers"]) {
+    assert.ok(ids.indexOf(id) > ids.indexOf("light-labels"), id);
+  }
+  for (const id of ["scenic-heatmap-source", "route-source", "route-marker-source", "base"]) {
+    assert.ok(style.sources[id], id);
+  }
 });
 
 test("unknown region metadata keeps every planning control disabled and forbids planning", async () => {

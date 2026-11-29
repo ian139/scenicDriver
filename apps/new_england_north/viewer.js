@@ -50,7 +50,64 @@ const ROUTE_BASELINE_CASING = "route-baseline-casing";
 const ROUTE_SCENIC_CASING = "route-scenic-casing";
 const ROUTE_MARKER_SOURCE = "route-marker-source";
 const ROUTE_MARKERS = "route-markers";
-const BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+const BASEMAP_STYLE_URLS = {
+  light: "https://tiles.openfreemap.org/styles/liberty",
+  dark: "https://tiles.openfreemap.org/styles/dark",
+};
+const APP_SOURCE_IDS = new Set([
+  HEATMAP_SOURCE, ROUTE_SOURCE, ROUTE_ENDPOINT_SOURCE, ROUTE_MARKER_SOURCE,
+]);
+const APP_LAYER_IDS = new Set([
+  HEATMAP_FILL, ROUTE_BASELINE_CASING, ROUTE_BASELINE, ROUTE_SCENIC_CASING, ROUTE_SCENIC,
+  ROUTE_ENDPOINT_CONNECTORS, ROUTE_MARKERS,
+]);
+const DARK_SCHEME_QUERY = "(prefers-color-scheme: dark)";
+let basemapSwitchSequence = 0;
+
+function preferredBasemapScheme() {
+  const query = typeof window !== "undefined" && typeof window.matchMedia === "function"
+    ? window.matchMedia(DARK_SCHEME_QUERY)
+    : null;
+  return query && query.matches ? "dark" : "light";
+}
+
+async function switchBasemap(scheme) {
+  const sequence = ++basemapSwitchSequence;
+  const response = await fetch(BASEMAP_STYLE_URLS[scheme]);
+  if (!response.ok) throw new Error(`Basemap style unavailable (${response.status})`);
+  const nextStyle = await response.json();
+  // A newer scheme change superseded this fetch; its own switch wins.
+  if (sequence !== basemapSwitchSequence) return false;
+  const current = map.getStyle() || {};
+  const appLayers = (current.layers || []).filter((layer) => APP_LAYER_IDS.has(layer.id));
+  const sources = { ...(nextStyle.sources || {}) };
+  for (const [id, source] of Object.entries(current.sources || {})) {
+    if (APP_SOURCE_IDS.has(id)) sources[id] = source;
+  }
+  const baseLayers = (nextStyle.layers || []).filter((layer) => !APP_LAYER_IDS.has(layer.id));
+  const heatmapLayer = appLayers.find((layer) => layer.id === HEATMAP_FILL);
+  const routeLayers = appLayers.filter((layer) => layer.id !== HEATMAP_FILL);
+  const layers = [...baseLayers];
+  if (heatmapLayer) {
+    const symbolIndex = layers.findIndex((layer) => layer.type === "symbol");
+    layers.splice(symbolIndex < 0 ? layers.length : symbolIndex, 0, heatmapLayer);
+  }
+  layers.push(...routeLayers);
+  map.setStyle({ ...nextStyle, sources, layers }, { diff: false });
+  return true;
+}
+
+function installBasemapSchemeListener() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+  const query = window.matchMedia(DARK_SCHEME_QUERY);
+  const onChange = () => {
+    switchBasemap(preferredBasemapScheme()).catch((error) => {
+      console.warn("Basemap switch failed", error);
+    });
+  };
+  if (typeof query.addEventListener === "function") query.addEventListener("change", onChange);
+  else if (typeof query.addListener === "function") query.addListener(onChange);
+}
 
 const el = {
   apiStatus: document.getElementById("apiStatus"),
@@ -1860,7 +1917,7 @@ async function main() {
   const startupRequestId = routeRequestSequence;
   map = new maplibregl.Map({
     container: "map",
-    style: BASEMAP_STYLE_URL,
+    style: BASEMAP_STYLE_URLS[preferredBasemapScheme()],
     center: [0, 0],
     zoom: DEFAULTS.zoom,
     attributionControl: true,
@@ -1885,6 +1942,7 @@ async function main() {
     if (selectedRegionMetadata) alignCamera();
   });
   installRouteRenderLifecycle();
+  installBasemapSchemeListener();
   map.on("resize", syncZoomElasticity);
   const mapLoaded = new Promise((resolve) => map.on("load", resolve));
 
@@ -1977,7 +2035,7 @@ async function main() {
       id: HEATMAP_FILL,
       type: "raster",
       source: HEATMAP_SOURCE,
-      paint: { "raster-opacity": 0.78, "raster-resampling": "nearest" },
+      paint: { "raster-opacity": 0.6, "raster-resampling": "nearest" },
     }, beforeId);
     const inspectorReady = Boolean(heatmap.scoreGrid);
     installHeatmapInspector(heatmap);

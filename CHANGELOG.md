@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Basemap switched to OpenFreeMap "liberty" vector tiles (no API key); CARTO
   raster tiles now return an "API KEY REQUIRED" watermark. Scenic heatmap now
   renders beneath basemap labels.
+- Web viewer dark mode follows the OS colour scheme: smoked-glass UI and the
+  OpenFreeMap "dark" basemap, switched live without losing heatmap or routes.
+  Heatmap opacity lowered from 0.78 to 0.6 so the basemap reads through.
 - Repository hygiene pass: notes merged into `docs/`, audit tracker retired into
   `docs/roadmap.md`, ruff format + import sorting enforced in CI.
 
