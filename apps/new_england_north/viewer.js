@@ -46,6 +46,11 @@ const ROUTE_BASELINE = "route-baseline";
 const ROUTE_SCENIC = "route-scenic";
 const ROUTE_ENDPOINT_SOURCE = "route-endpoint-source";
 const ROUTE_ENDPOINT_CONNECTORS = "route-endpoint-connectors";
+const ROUTE_BASELINE_CASING = "route-baseline-casing";
+const ROUTE_SCENIC_CASING = "route-scenic-casing";
+const ROUTE_MARKER_SOURCE = "route-marker-source";
+const ROUTE_MARKERS = "route-markers";
+const BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 
 const el = {
   apiStatus: document.getElementById("apiStatus"),
@@ -110,6 +115,8 @@ const el = {
   noBetterRouteReason: document.getElementById("noBetterRouteReason"),
   shareRouteBtn: document.getElementById("shareRouteBtn"),
   closeRouteDialogBtn: document.getElementById("closeRouteDialogBtn"),
+  sheetToggle: document.getElementById("sheetToggle"),
+  controlPanel: document.getElementById("controlPanel"),
 };
 let routeRequestSequence = 0;
 let activeRouteRequest = null;
@@ -430,24 +437,6 @@ function lngLatToTile(lng, lat, zoom) {
 }
 
 
-function cartoVoyagerStyle() {
-  return {
-    version: 8,
-    sources: {
-      voyager: {
-        type: "raster",
-        tiles: [
-          "https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
-          "https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
-          "https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png",
-        ],
-        tileSize: 256,
-        attribution: "© OpenStreetMap contributors © CARTO",
-      },
-    },
-    layers: [{ id: "voyager", type: "raster", source: "voyager" }],
-  };
-}
 
 
 function removeLayer(id) {
@@ -483,15 +472,26 @@ function boundsForGeojson(geojson) {
   return bounds;
 }
 
+// Keep fitted routes clear of the floating panel: a left sidebar on desktop,
+// a bottom sheet on mobile.
+function routeFitPadding() {
+  const panel = el.controlPanel?.getBoundingClientRect?.();
+  if (window.innerWidth > 760) {
+    const left = panel ? Math.round(panel.right) + 48 : 440;
+    return { top: 64, right: 80, bottom: 72, left };
+  }
+  const bottom = panel ? Math.round(window.innerHeight - panel.top) + 28 : 340;
+  return { top: 84, right: 36, bottom, left: 36 };
+}
+
 function fitToGeojson(geojson, options = {}) {
   const bounds = boundsForGeojson(geojson);
   if (!bounds) return;
-  const bottomPadding = window.innerWidth > 760 ? 320 : Math.round(Math.min(window.innerHeight * 0.44, 380)) + 36;
   cancelZoomBounce();
   map.fitBounds(
     bounds,
     {
-      padding: { top: 58, right: 54, bottom: bottomPadding, left: 54 },
+      padding: routeFitPadding(),
       duration: 600,
       maxZoom: options.maxZoom ?? 12,
     },
@@ -658,7 +658,7 @@ function routeLayer(filterKind, color, width, opacity) {
     "line-opacity": opacity,
   };
   if (filterKind === "baseline") {
-    paint["line-dasharray"] = [2, 2];
+    paint["line-dasharray"] = [1.5, 1.6];
   }
   return {
     id: filterKind === "scenic" ? ROUTE_SCENIC : ROUTE_BASELINE,
@@ -669,6 +669,16 @@ function routeLayer(filterKind, color, width, opacity) {
     paint,
   };
 }
+function routeCasingLayer(filterKind, width, opacity) {
+  return {
+    id: filterKind === "scenic" ? ROUTE_SCENIC_CASING : ROUTE_BASELINE_CASING,
+    type: "line",
+    source: ROUTE_SOURCE,
+    filter: ["==", ["get", "route_kind"], filterKind],
+    layout: { "line-join": "round", "line-cap": "round" },
+    paint: { "line-color": "#ffffff", "line-width": width, "line-opacity": opacity },
+  };
+}
 function routeEndpointConnectorLayer() {
   return {
     id: ROUTE_ENDPOINT_CONNECTORS,
@@ -676,10 +686,45 @@ function routeEndpointConnectorLayer() {
     source: ROUTE_ENDPOINT_SOURCE,
     layout: { "line-join": "round", "line-cap": "round" },
     paint: {
-      "line-color": "#f5c66b",
+      "line-color": "#d97706",
       "line-width": 3,
-      "line-opacity": 0.9,
-      "line-dasharray": [1.5, 1.5],
+      "line-opacity": 0.95,
+      "line-dasharray": [1, 1.5],
+    },
+  };
+}
+
+function routeMarkers(geojson) {
+  const lines = (kind) => geojson.features.find((feature) =>
+    feature?.properties?.route_kind === kind &&
+    feature.geometry?.type === "LineString" &&
+    feature.geometry.coordinates.length >= 2
+  );
+  const feature = lines("scenic") || lines("baseline");
+  if (!feature) return { type: "FeatureCollection", features: [] };
+  const coordinates = feature.geometry.coordinates;
+  const point = (coordinate, kind) => ({
+    type: "Feature",
+    properties: { marker_kind: kind },
+    geometry: { type: "Point", coordinates: coordinate },
+  });
+  return {
+    type: "FeatureCollection",
+    features: [point(coordinates[0], "start"), point(coordinates[coordinates.length - 1], "end")],
+  };
+}
+
+function routeMarkerLayer() {
+  const isStart = ["==", ["get", "marker_kind"], "start"];
+  return {
+    id: ROUTE_MARKERS,
+    type: "circle",
+    source: ROUTE_MARKER_SOURCE,
+    paint: {
+      "circle-radius": ["case", isStart, 7, 8],
+      "circle-color": ["case", isStart, "#ffffff", "#ef4444"],
+      "circle-stroke-color": ["case", isStart, "#22c55e", "#ffffff"],
+      "circle-stroke-width": ["case", isStart, 4, 3],
     },
   };
 }
@@ -810,11 +855,17 @@ function renderRoute(geojson, request = null) {
   } else {
     if (source) removeSource(ROUTE_SOURCE);
     map.addSource(ROUTE_SOURCE, { type: "geojson", data: geojson });
+    if (!map.getLayer(ROUTE_BASELINE_CASING)) {
+      map.addLayer(routeCasingLayer("baseline", 7, 0.85));
+    }
     if (!map.getLayer(ROUTE_BASELINE)) {
-      map.addLayer(routeLayer("baseline", "#ffffff", 4, 0.62));
+      map.addLayer(routeLayer("baseline", "#64748b", 4, 0.9));
+    }
+    if (!map.getLayer(ROUTE_SCENIC_CASING)) {
+      map.addLayer(routeCasingLayer("scenic", 10, 0.95));
     }
     if (!map.getLayer(ROUTE_SCENIC)) {
-      map.addLayer(routeLayer("scenic", "#62c58a", 5.5, 0.96));
+      map.addLayer(routeLayer("scenic", "#22c55e", 6, 1));
     }
   }
   const connectorSource = map.getSource(ROUTE_ENDPOINT_SOURCE);
@@ -831,6 +882,20 @@ function renderRoute(geojson, request = null) {
   } else {
     removeLayer(ROUTE_ENDPOINT_CONNECTORS);
     removeSource(ROUTE_ENDPOINT_SOURCE);
+  }
+  const markers = routeMarkers(geojson);
+  const markerSource = map.getSource(ROUTE_MARKER_SOURCE);
+  if (markerSource && typeof markerSource.setData === "function") {
+    markerSource.setData(markers);
+  } else {
+    if (markerSource) removeSource(ROUTE_MARKER_SOURCE);
+    map.addSource(ROUTE_MARKER_SOURCE, { type: "geojson", data: markers });
+  }
+  if (map.getLayer(ROUTE_MARKERS)) {
+    // Keep markers above connectors that may have been added after them.
+    map.moveLayer(ROUTE_MARKERS);
+  } else {
+    map.addLayer(routeMarkerLayer());
   }
   fitToGeojson(
     { type: "FeatureCollection", features: [...geojson.features, ...connectors.features] },
@@ -888,9 +953,13 @@ function clearRoute() {
   setShareState(false);
   el.routeResultsDialog?.close();
   setPublicRouteStatus("Enter start/end coordinates or choose address suggestions, then plan a route.");
+  removeLayer(ROUTE_MARKERS);
   removeLayer(ROUTE_ENDPOINT_CONNECTORS);
   removeLayer(ROUTE_SCENIC);
+  removeLayer(ROUTE_SCENIC_CASING);
   removeLayer(ROUTE_BASELINE);
+  removeLayer(ROUTE_BASELINE_CASING);
+  removeSource(ROUTE_MARKER_SOURCE);
   removeSource(ROUTE_ENDPOINT_SOURCE);
   removeSource(ROUTE_SOURCE);
   if (el.submitRoute) {
@@ -1711,6 +1780,11 @@ function initBindings() {
     if (event.target === el.routeResultsDialog) el.routeResultsDialog.close();
   });
   el.routeResultsDialog?.addEventListener("close", () => el.submitRoute.focus());
+  el.sheetToggle?.addEventListener("click", () => {
+    const expanded = el.sheetToggle.getAttribute("aria-expanded") !== "true";
+    el.sheetToggle.setAttribute("aria-expanded", String(expanded));
+    el.sheetToggle.setAttribute("aria-label", expanded ? "Hide route options" : "Show route options");
+  });
 }
 
 function initAddressSearch() {
@@ -1786,14 +1860,17 @@ async function main() {
   const startupRequestId = routeRequestSequence;
   map = new maplibregl.Map({
     container: "map",
-    style: cartoVoyagerStyle(),
+    style: BASEMAP_STYLE_URL,
     center: [0, 0],
     zoom: DEFAULTS.zoom,
     attributionControl: true,
     dragRotate: false,
     pitchWithRotate: false,
   });
-  map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), "top-right");
+  map.addControl(
+    new maplibregl.NavigationControl({ visualizePitch: false, showCompass: false }),
+    "top-right"
+  );
   map.on("zoomstart", handleZoomStart);
   map.on("zoomend", handleZoomEnd);
   const alignCamera = () => {
@@ -1891,12 +1968,17 @@ async function main() {
         [heatmap.bounds.min_lon, heatmap.bounds.min_lat],
       ],
     });
+    const styleLayers = (map.getStyle() || {}).layers || [];
+    const firstSymbol = styleLayers.find((layer) => layer.type === "symbol");
+    const beforeId = firstSymbol
+      ? firstSymbol.id
+      : (map.getLayer(ROUTE_BASELINE_CASING) ? ROUTE_BASELINE_CASING : undefined);
     map.addLayer({
       id: HEATMAP_FILL,
       type: "raster",
       source: HEATMAP_SOURCE,
       paint: { "raster-opacity": 0.78, "raster-resampling": "nearest" },
-    }, map.getLayer(ROUTE_BASELINE) ? ROUTE_BASELINE : undefined);
+    }, beforeId);
     const inspectorReady = Boolean(heatmap.scoreGrid);
     installHeatmapInspector(heatmap);
     // Do not hold the image hostage to a slow or failed binary grid.

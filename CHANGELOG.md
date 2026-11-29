@@ -7,6 +7,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Web viewer redesign: light "liquid glass" maps UI — floating sidebar on
+  desktop, collapsible bottom sheet on mobile, route comparison as a side card /
+  bottom sheet, iOS-style switch and slider, start/end route markers with cased
+  route lines, and route fitting that keeps routes clear of the panel.
+- Basemap switched to OpenFreeMap "liberty" vector tiles (no API key); CARTO
+  raster tiles now return an "API KEY REQUIRED" watermark. Scenic heatmap now
+  renders beneath basemap labels.
 - Repository hygiene pass: notes merged into `docs/`, audit tracker retired into
   `docs/roadmap.md`, ruff format + import sorting enforced in CI.
 

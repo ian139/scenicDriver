@@ -2,7 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#eef2ef" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <title>Scenic Drive</title>
     <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
     <link rel="stylesheet" href="/styles.css?v=8491770fedf844df0bb1a858d5eee19907ec0e770f1cf1959ffda3905ec9018f" />
@@ -11,41 +14,61 @@
     <main class="viewer-shell">
       <section class="map-stage" aria-label="Scenic map viewer">
         <div id="map" role="application" aria-label="Map with scenic heatmap and route overlays"></div>
-
       </section>
 
-      <div class="bottom-overlay">
-        <aside class="control-panel" aria-label="Route controls">
-          <header class="panel-header">
-            <div class="panel-meta">
-              <div id="inspector" class="inspector" role="group" aria-label="Scenic score readout" aria-live="off" aria-atomic="true">
-                <span class="overline">Scenic score</span>
-                <strong id="inspectorScore">--</strong>
-                <span id="inspectorCoords">Move over a heatmap cell or focus the map to inspect its center</span>
-              </div>
-              <span class="status-chip" id="apiStatus">API: checking</span>
-            </div>
-          </header>
+      <div id="inspector" class="inspector glass" role="group" aria-label="Scenic score readout" aria-live="off" aria-atomic="true">
+        <span class="inspector-swatch" aria-hidden="true"></span>
+        <span class="inspector-text">
+          <span class="overline">Scenic score</span>
+          <strong id="inspectorScore">--</strong>
+        </span>
+        <span id="inspectorCoords">Move over a heatmap cell or focus the map to inspect its center</span>
+      </div>
+      <aside id="controlPanel" class="control-panel glass" aria-label="Route controls">
+        <button id="sheetToggle" class="sheet-grabber" type="button" aria-expanded="false" aria-controls="routeOptions" aria-label="Show route options"></button>
 
-          <form id="routeForm" class="route-form">
+        <header class="panel-header">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m3 19 6.5-10 4 6 2.5-3.5L21 19z" />
+                <circle cx="17" cy="6" r="1.6" fill="currentColor" stroke="none" />
+              </svg>
+            </span>
+            <div class="brand-text">
+              <h1>Scenic Drive</h1>
+              <p>New England North</p>
+            </div>
+          </div>
+          <span class="status-chip" id="apiStatus">API: checking</span>
+        </header>
+
+        <form id="routeForm" class="route-form">
+          <div class="waypoints">
+            <span class="waypoint-rail" aria-hidden="true">
+              <i class="waypoint-dot start"></i>
+              <i class="waypoint-line"></i>
+              <i class="waypoint-dot end"></i>
+            </span>
             <label class="field">
-              <span class="field-label">Start point</span>
+              <span class="field-label">From</span>
               <span class="input-shell">
-                <input id="startInput" name="start" autocomplete="off" value="44.475884, -73.214003" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="startSuggestions" aria-describedby="routeStatus" aria-invalid="false" />
+                <input id="startInput" name="start" autocomplete="off" placeholder="Start — address or lat, lon" value="44.475884, -73.214003" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="startSuggestions" aria-describedby="routeStatus" aria-invalid="false" />
                 <button id="clearStartBtn" type="button" class="input-clear" aria-label="Clear start point" title="Clear start point">×</button>
               </span>
               <div id="startSuggestions" class="address-suggestions" role="listbox" aria-label="Start point suggestions"></div>
             </label>
             <label class="field">
-              <span class="field-label">End point</span>
+              <span class="field-label">To</span>
               <span class="input-shell">
-                <input id="endInput" name="end" autocomplete="off" value="44.801616, -68.771305" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="endSuggestions" aria-describedby="routeStatus" aria-invalid="false" />
+                <input id="endInput" name="end" autocomplete="off" placeholder="Destination — address or lat, lon" value="44.801616, -68.771305" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="endSuggestions" aria-describedby="routeStatus" aria-invalid="false" />
                 <button id="clearEndBtn" type="button" class="input-clear" aria-label="Clear end point" title="Clear end point">×</button>
               </span>
               <div id="endSuggestions" class="address-suggestions" role="listbox" aria-label="End point suggestions"></div>
             </label>
-            <button id="submitRoute" type="submit" class="btn-primary" aria-describedby="routeStatus" disabled>Plan route</button>
+          </div>
 
+          <div id="routeOptions" class="route-options">
             <div class="range-row">
               <label for="detourFactor" class="range-label">
                 <span>Max detour</span>
@@ -54,92 +77,98 @@
               <input id="detourFactor" type="range" min="1" max="3" step="0.1" value="1.8" />
             </div>
             <label class="toggle-row" for="avoidHighways">
-              <input id="avoidHighways" type="checkbox" checked />
-              <span>Avoid highways and major roads when possible</span>
+              <span>Avoid highways</span>
+              <input id="avoidHighways" type="checkbox" role="switch" checked />
             </label>
-          </form>
-          <p id="routeStatus" class="route-output" role="status" aria-live="polite">Loading supported region capabilities…</p>
+          </div>
 
-          <details class="dev-panel">
-            <summary>
-              <span>Developer panel</span>
-              <span class="dev-panel-hint">Diagnostics &amp; route output</span>
-            </summary>
-            <div class="region-controls" role="group" aria-label="Region selection">
-              <label class="field" for="regionSelect">
-                <span class="field-label">Supported region</span>
-                <select id="regionSelect" name="region" aria-describedby="regionStatus" disabled>
-                  <option>Loading regions…</option>
-                </select>
-              </label>
-              <label class="field" for="runSelect">
-                <span class="field-label">Scenic run</span>
-                <select id="runSelect" name="run" aria-describedby="regionStatus" disabled>
-                  <option>Loading runs…</option>
-                </select>
-              </label>
-              <span id="regionStatus" class="field-label" role="status" aria-live="polite">Loading supported regions…</span>
-              <label class="toggle-row" for="verboseRouteResults">
-                <input id="verboseRouteResults" type="checkbox" aria-controls="routeDiagnostics" />
-                <span>Show route diagnostics</span>
-              </label>
-            </div>
-            <div class="output-stack">
-              <section class="output-card" aria-label="Remote training">
-                <div class="output-header">
-                  <div>
-                    <p class="overline">Remote training</p>
-                    <h2>Active model evaluation</h2>
+          <button id="submitRoute" type="submit" class="btn-primary" aria-describedby="routeStatus" disabled>Plan route</button>
+        </form>
+        <p id="routeStatus" class="route-status" role="status" aria-live="polite">Loading supported region capabilities…</p>
+
+        <details class="dev-panel">
+          <summary>
+            <span>Developer panel</span>
+            <span class="dev-panel-hint">Diagnostics &amp; route output</span>
+          </summary>
+          <div class="region-controls" role="group" aria-label="Region selection">
+            <label class="field" for="regionSelect">
+              <span class="field-label">Supported region</span>
+              <select id="regionSelect" name="region" aria-describedby="regionStatus" disabled>
+                <option>Loading regions…</option>
+              </select>
+            </label>
+            <label class="field" for="runSelect">
+              <span class="field-label">Scenic run</span>
+              <select id="runSelect" name="run" aria-describedby="regionStatus" disabled>
+                <option>Loading runs…</option>
+              </select>
+            </label>
+            <span id="regionStatus" class="field-label" role="status" aria-live="polite">Loading supported regions…</span>
+            <label class="toggle-row" for="verboseRouteResults">
+              <span>Show route diagnostics</span>
+              <input id="verboseRouteResults" type="checkbox" role="switch" aria-controls="routeDiagnostics" />
+            </label>
+          </div>
+          <div class="output-stack">
+            <section class="output-card" aria-label="Remote training">
+              <div class="output-header">
+                <div>
+                  <p class="overline">Remote training</p>
+                  <h2>Active model evaluation</h2>
+                </div>
+              </div>
+              <div id="trainingResults" class="route-output" aria-live="polite">
+                Loading remote training results…
+              </div>
+            </section>
+
+            <section class="output-card route-status-card" aria-label="Route output">
+              <div class="output-header">
+                <div>
+                  <p class="overline">Route output</p>
+                  <h2 id="routeTitle">Waiting for submit</h2>
+                  <div class="route-legend" aria-label="Route legend">
+                    <span class="route-key scenic">Scenic</span>
+                    <span class="route-key baseline">Baseline</span>
                   </div>
                 </div>
-                <div id="trainingResults" class="route-output" aria-live="polite">
-                  Loading remote training results…
-                </div>
-              </section>
+                <button id="clearRoute" type="button" class="btn-secondary">Clear</button>
+              </div>
+              <div id="routeOutput" class="route-output" aria-live="polite">
+                Enter start/end coordinates as <code>lat, lon</code>, then submit.
+              </div>
+            </section>
+          </div>
+        </details>
+      </aside>
 
-              <section class="output-card route-status-card" aria-label="Route output">
-                <div class="output-header">
-                  <div>
-                    <p class="overline">Route output</p>
-                    <h2 id="routeTitle">Waiting for submit</h2>
-                    <div class="route-legend" aria-label="Route legend">
-                      <span class="route-key scenic">Scenic</span>
-                      <span class="route-key baseline">Baseline</span>
-                    </div>
-                  </div>
-                  <button id="clearRoute" type="button" class="btn-secondary">Clear</button>
-                </div>
-                <div id="routeOutput" class="route-output" aria-live="polite">
-                  Enter start/end coordinates as <code>lat, lon</code>, then submit.
-                </div>
-              </section>
-            </div>
-          </details>
-        </aside>
-      </div>
-
-      <dialog id="routeResultsDialog" aria-labelledby="routeResultsTitle">
+      <dialog id="routeResultsDialog" class="glass" aria-labelledby="routeResultsTitle">
         <div class="dialog-shell">
+          <span class="dialog-grabber" aria-hidden="true"></span>
           <header class="dialog-header">
             <div>
-              <p class="overline">Route output</p>
+              <p class="overline">Your drive</p>
               <h2 id="routeResultsTitle">Route comparison</h2>
             </div>
+            <button id="closeRouteDialogBtn" type="button" class="btn-close" aria-label="Close route comparison" title="Close">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
           </header>
 
           <div class="route-comparison">
             <article class="route-card" data-route-kind="scenic">
               <header class="route-card-header">
-                <div>
-                  <p class="overline">Scenic route</p>
-                  <h3>Scenic</h3>
-                </div>
                 <span class="route-card-key scenic" aria-hidden="true"></span>
+                <div>
+                  <h3>Scenic route</h3>
+                  <p class="route-card-sub">Most beautiful within your detour</p>
+                </div>
               </header>
               <dl class="metric-grid">
                 <div><dt>Distance</dt><dd><span id="scenicDistance">--</span></dd></div>
                 <div><dt>Duration</dt><dd><span id="scenicDuration">--</span></dd></div>
-                <div><dt>Average scenic score</dt><dd><span id="scenicScore">--</span></dd></div>
+                <div><dt>Scenic score</dt><dd><span id="scenicScore">--</span></dd></div>
                 <div class="route-detail-metric"><dt>Raw scenic score</dt><dd><span id="scenicRawScore">--</span> / 10</dd></div>
                 <div class="route-detail-metric"><dt>Normalized scenic score</dt><dd><span id="scenicNormalizedScore">--</span></dd></div>
                 <div class="route-detail-metric"><dt>Distance vs baseline</dt><dd><span id="scenicDistanceDelta">--</span></dd></div>
@@ -150,16 +179,16 @@
 
             <article class="route-card" data-route-kind="baseline">
               <header class="route-card-header">
-                <div>
-                  <p class="overline">Fastest route</p>
-                  <h3>Baseline</h3>
-                </div>
                 <span class="route-card-key baseline" aria-hidden="true"></span>
+                <div>
+                  <h3>Fastest route</h3>
+                  <p class="route-card-sub">Baseline for comparison</p>
+                </div>
               </header>
               <dl class="metric-grid">
                 <div><dt>Distance</dt><dd><span id="baselineDistance">--</span></dd></div>
                 <div><dt>Duration</dt><dd><span id="baselineDuration">--</span></dd></div>
-                <div><dt>Average scenic score</dt><dd><span id="baselineScore">--</span></dd></div>
+                <div><dt>Scenic score</dt><dd><span id="baselineScore">--</span></dd></div>
                 <div class="route-detail-metric"><dt>Raw scenic score</dt><dd><span id="baselineRawScore">--</span> / 10</dd></div>
                 <div class="route-detail-metric"><dt>Normalized scenic score</dt><dd><span id="baselineNormalizedScore">--</span></dd></div>
               </dl>
@@ -192,7 +221,6 @@
 
           <div class="dialog-actions">
             <button id="shareRouteBtn" type="button" class="btn-primary" aria-describedby="routeStatus" disabled>Share unavailable</button>
-            <button id="closeRouteDialogBtn" type="button" class="btn-secondary">Close</button>
           </div>
         </div>
       </dialog>
