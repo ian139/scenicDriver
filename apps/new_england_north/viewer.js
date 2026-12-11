@@ -50,9 +50,24 @@ const ROUTE_ENDPOINT_CONNECTORS = "route-endpoint-connectors";
 const ROUTE_SCENIC_GLOW = "route-scenic-glow";
 const ROUTE_MARKER_SOURCE = "route-marker-source";
 const ROUTE_MARKERS = "route-markers";
-const BASEMAP_STYLE_URLS = {
-  light: "https://tiles.openfreemap.org/styles/liberty",
-  dark: "https://tiles.openfreemap.org/styles/dark",
+// One OpenMapTiles style for both themes: the light/dark look is entirely the
+// palette below, so every theme gets the same landcover detail.
+const BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+const TERRAIN_SOURCE = "terrain-dem";
+const TERRAIN_HILLSHADE = "terrain-hillshade";
+// AWS Open Data Terrain Tiles (Tilezen Joerd), keyless; attribution per
+// https://github.com/tilezen/joerd/blob/master/docs/attribution.md for the
+// sources covering this region.
+const TERRAIN_DEM_SOURCE = {
+  type: "raster-dem",
+  tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+  encoding: "terrarium",
+  tileSize: 256,
+  maxzoom: 15,
+  attribution:
+    '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>: ' +
+    "USGS 3DEP, SRTM, GMTED2010; NOAA ETOPO1; " +
+    "contains information licensed under the Open Government Licence – Canada",
 };
 const APP_SOURCE_IDS = new Set([
   HEATMAP_SOURCE, ROUTE_SOURCE, ROUTE_ENDPOINT_SOURCE, ROUTE_MARKER_SOURCE,
@@ -83,16 +98,21 @@ const SCENIC_RAMP = [
 const SCENIC_RAMP_CSS = `linear-gradient(to top, ${SCENIC_RAMP.map(
   ([score, color]) => `${color} ${score * 100}%`
 ).join(", ")})`;
-// Basemap muting: each fetched layer gets a palette role from the first rule
+// Basemap theming: each fetched layer gets a palette role from the first rule
 // it matches (type, source-layer and id); layers without a rule keep their paint.
+// The "relief" role marks the style's own shaded-relief raster, which the
+// terrain hillshade replaces.
 const BASEMAP_ROLE_RULES = [
   ["ground", { type: "background" }],
-  ["relief", { type: "raster" }],
+  ["relief", { type: "raster", match: /natural_earth/ }],
+  ["shield", { type: "symbol", match: /shield/ }],
   ["waterLabel", { type: "symbol", match: /water/ }],
   ["label", { type: "symbol" }],
   ["waterway", { sourceLayer: "waterway" }],
   ["water", { sourceLayer: "water" }],
   ["wood", { match: /wood|forest/ }],
+  // National/state forests and parks: mostly woodland here, so not meadow-pale.
+  ["protected", { sourceLayer: "park" }],
   ["park", { match: /park|grass|pitch|track|cemetery|wetland/ }],
   ["building", { sourceLayer: "building" }],
   ["ground", { sourceLayer: "transportation", match: /pier|dashline/ }],
@@ -102,21 +122,46 @@ const BASEMAP_ROLE_RULES = [
   ["landuse", { sourceLayer: /^(landuse|landcover|aeroway)$/ }],
   ["boundary", { sourceLayer: "boundary" }],
 ];
+// Lime and yellow stay off the basemap: they belong to the route and overlay.
 const BASEMAP_PALETTES = {
   light: {
-    ground: "#eef1e6", landuse: "#e6eadd", park: "#d3e2c4", wood: "#bed5ae",
-    water: "#a3c6c2", waterway: "#93bab6", building: "#e1e4d8",
-    road: "#fdfdf9", casing: "#d3d9cb", rail: "#c3c9bd", boundary: "#8e9a90",
-    label: "#171b19", waterLabel: "#3b6863", halo: "rgba(247, 248, 242, 0.9)",
+    ground: "#c8dca6", landuse: "#d2e0b6", park: "#d8e9ba", wood: "#93bc78", protected: "#a3c78a",
+    water: "#7fb5c2", waterway: "#5f9cab", building: "#d6dcc6",
+    road: "#fdfcf6", casing: "#9fae92", rail: "#8f9c88", boundary: "#5d7564",
+    label: "#171b19", waterLabel: "#245d69", shield: "#171b19",
+    halo: "rgba(247, 248, 242, 0.9)", waterHalo: "rgba(247, 248, 242, 0.75)",
   },
   dark: {
-    ground: "#18201b", landuse: "#1c2520", park: "#2a3824", wood: "#2f3e27",
-    water: "#1d3537", waterway: "#24413f", building: "#222b25",
-    road: "rgba(224, 233, 216, 0.3)", casing: "#141a16", rail: "#34403a", boundary: "#56635a",
-    label: "#e0e9d8", waterLabel: "#8db3ae", halo: "rgba(23, 27, 25, 0.85)",
+    ground: "#768659", landuse: "#7f8f64", park: "#8da06f", wood: "#5e6c47", protected: "#65744d",
+    water: "#a6c5c8", waterway: "#8fb3b7", building: "#85916c",
+    road: "#efe9cf", casing: "#4c573a", rail: "#c9c4a8", boundary: "#e0dcc0",
+    label: "#f7f4e2", waterLabel: "#24464c", shield: "#171b19",
+    halo: "rgba(42, 50, 32, 0.85)", waterHalo: "rgba(198, 219, 220, 0.8)",
   },
 };
+// Landcover fills are opaque enough to read as forest/meadow at regional zoom.
+const BASEMAP_FILL_OPACITY = { wood: 0.9, protected: 0.6, park: 0.75, landuse: 0.8 };
+// Casings fade in from z9 unless the style already fades them itself.
+const BASEMAP_CASING_OPACITY = ["interpolate", ["linear"], ["zoom"], 8, 0, 10, 1];
 const BASEMAP_ROAD_WIDTH_SCALE = 0.7;
+// Hillshade sits above land fills and below water, roads, overlay and labels.
+const TERRAIN_BELOW_ROLES = new Set(["ground", "landuse", "protected", "park", "wood"]);
+const TERRAIN_HILLSHADE_PAINT = {
+  light: {
+    "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 5, 1, 9, 0.75, 13, 0.5],
+    "hillshade-shadow-color": "#1a4a2c",
+    "hillshade-highlight-color": "rgba(252, 249, 230, 0.7)",
+    "hillshade-accent-color": "#24573a",
+    "hillshade-illumination-direction": 315,
+  },
+  dark: {
+    "hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"], 5, 1, 9, 0.8, 13, 0.55],
+    "hillshade-shadow-color": "#192b1b",
+    "hillshade-highlight-color": "rgba(238, 233, 196, 0.6)",
+    "hillshade-accent-color": "#26391f",
+    "hillshade-illumination-direction": 315,
+  },
+};
 const DARK_SCHEME_QUERY = "(prefers-color-scheme: dark)";
 let basemapSwitchSequence = 0;
 
@@ -148,33 +193,56 @@ function scaleLineWidth(width, factor) {
   return width;
 }
 
+function themeBasemapLayer(layer, role, palette) {
+  const paint = { ...(layer.paint || {}) };
+  if (layer.type === "symbol") {
+    paint["text-color"] = palette[role];
+    paint["text-halo-color"] = role === "waterLabel" ? palette.waterHalo : palette.halo;
+  } else if (layer.type === "background") {
+    paint["background-color"] = palette[role];
+  } else if (layer.type === "fill") {
+    paint["fill-color"] = palette[role];
+    if ("fill-outline-color" in paint) paint["fill-outline-color"] = palette[role];
+    if (role in BASEMAP_FILL_OPACITY) paint["fill-opacity"] = BASEMAP_FILL_OPACITY[role];
+  } else if (layer.type === "fill-extrusion") {
+    paint["fill-extrusion-color"] = palette[role];
+  } else if (layer.type === "line") {
+    paint["line-color"] = palette[role];
+    if ((role === "road" || role === "casing") && "line-width" in paint) {
+      paint["line-width"] = scaleLineWidth(paint["line-width"], BASEMAP_ROAD_WIDTH_SCALE);
+    }
+    if (role === "casing" && !("line-opacity" in paint)) paint["line-opacity"] = BASEMAP_CASING_OPACITY;
+  }
+  return { ...layer, paint };
+}
+
+// Recolours the fetched style for the scheme and adds terrain hillshade in
+// place of the style's own shaded-relief raster.
 function muteBasemapStyle(style, scheme) {
   const palette = BASEMAP_PALETTES[scheme];
-  const layers = (style.layers || []).map((layer) => {
+  const sources = { ...(style.sources || {}), [TERRAIN_SOURCE]: TERRAIN_DEM_SOURCE };
+  const layers = [];
+  const reliefSources = new Set();
+  let hillshadeIndex = -1;
+  for (const layer of style.layers || []) {
     const role = basemapRole(layer);
-    if (!role) return layer;
-    const paint = { ...(layer.paint || {}) };
     if (role === "relief") {
-      paint["raster-saturation"] = -0.6;
-    } else if (layer.type === "symbol") {
-      paint["text-color"] = palette[role];
-      paint["text-halo-color"] = palette.halo;
-    } else if (layer.type === "background") {
-      paint["background-color"] = palette[role];
-    } else if (layer.type === "fill") {
-      paint["fill-color"] = palette[role];
-      if ("fill-outline-color" in paint) paint["fill-outline-color"] = palette[role];
-    } else if (layer.type === "fill-extrusion") {
-      paint["fill-extrusion-color"] = palette[role];
-    } else if (layer.type === "line") {
-      paint["line-color"] = palette[role];
-      if ((role === "road" || role === "casing") && "line-width" in paint) {
-        paint["line-width"] = scaleLineWidth(paint["line-width"], BASEMAP_ROAD_WIDTH_SCALE);
-      }
+      reliefSources.add(layer.source);
+      continue;
     }
-    return { ...layer, paint };
+    if (hillshadeIndex < 0 && role && !TERRAIN_BELOW_ROLES.has(role)) hillshadeIndex = layers.length;
+    layers.push(role ? themeBasemapLayer(layer, role, palette) : layer);
+  }
+  for (const source of reliefSources) {
+    if (!layers.some((layer) => layer.source === source)) delete sources[source];
+  }
+  layers.splice(hillshadeIndex < 0 ? layers.length : hillshadeIndex, 0, {
+    id: TERRAIN_HILLSHADE,
+    type: "hillshade",
+    source: TERRAIN_SOURCE,
+    paint: { ...TERRAIN_HILLSHADE_PAINT[scheme] },
   });
-  return { ...style, layers };
+  return { ...style, sources, layers };
 }
 
 function preferredBasemapScheme() {
@@ -186,7 +254,7 @@ function preferredBasemapScheme() {
 
 async function switchBasemap(scheme) {
   const sequence = ++basemapSwitchSequence;
-  const response = await fetch(BASEMAP_STYLE_URLS[scheme]);
+  const response = await fetch(BASEMAP_STYLE_URL);
   if (!response.ok) throw new Error(`Basemap style unavailable (${response.status})`);
   const nextStyle = muteBasemapStyle(await response.json(), scheme);
   // A newer scheme change superseded this fetch; its own switch wins.
@@ -2057,7 +2125,7 @@ async function main() {
     dragRotate: false,
     pitchWithRotate: false,
   });
-  map.setStyle(BASEMAP_STYLE_URLS[scheme], {
+  map.setStyle(BASEMAP_STYLE_URL, {
     transformStyle: (_previous, next) => muteBasemapStyle(next, scheme),
   });
   map.addControl(

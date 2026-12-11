@@ -1459,16 +1459,14 @@ test("startup constructs basemap and initiates independent resources concurrentl
   assert.equal(harness.map.styleCalls.length, 1);
   assert.equal(harness.map.styleCalls[0].style, "https://tiles.openfreemap.org/styles/liberty");
   const fetched = { version: 8, sources: {}, layers: [{ id: "bg", type: "background" }] };
-  assert.equal(
-    harness.map.styleCalls[0].options.transformStyle(undefined, fetched).layers[0].paint["background-color"],
-    "#eef1e6"
-  );
+  const lightStyle = harness.map.styleCalls[0].options.transformStyle(undefined, fetched);
+  assert.equal(lightStyle.layers[0].paint["background-color"], "#c8dca6");
+  assert.equal(lightStyle.layers[1].paint["hillshade-shadow-color"], "#1a4a2c");
   const dark = makeStartupHarness("", { matchMedia: () => ({ matches: true, addEventListener() {} }) });
-  assert.equal(dark.map.styleCalls[0].style, "https://tiles.openfreemap.org/styles/dark");
-  assert.equal(
-    dark.map.styleCalls[0].options.transformStyle(undefined, fetched).layers[0].paint["background-color"],
-    "#18201b"
-  );
+  assert.equal(dark.map.styleCalls[0].style, "https://tiles.openfreemap.org/styles/liberty");
+  const darkStyle = dark.map.styleCalls[0].options.transformStyle(undefined, fetched);
+  assert.equal(darkStyle.layers[0].paint["background-color"], "#768659");
+  assert.equal(darkStyle.layers[1].paint["hillshade-shadow-color"], "#192b1b");
   assert.deepEqual(Array.from(harness.map.options.center), [0, 0]);
   assert.equal(harness.map.options.zoom, 1);
   harness.map.emit("resize");
@@ -1499,12 +1497,14 @@ test("a color-scheme change swaps the basemap and keeps heatmap and route layers
   assert.equal(harness.map.layers.has("route-scenic"), true);
   query.matches = true;
   onChange();
-  const styleRequest = harness.requests.find((request) => request.path === "/styles/dark");
+  const styleRequests = () => harness.requests.filter((request) => request.path === "/styles/liberty");
+  const [styleRequest] = styleRequests();
   assert.ok(styleRequest);
   // A newer change supersedes the first fetch; the stale response is ignored.
   query.matches = false;
   onChange();
-  const lightRequest = harness.requests.find((request) => request.path === "/styles/liberty");
+  const lightRequest = styleRequests()[1];
+  assert.ok(lightRequest);
   const basemap = (id) => ({
     version: 8,
     sources: { base: { type: "vector", url: "https://example.test/base" } },
@@ -1520,52 +1520,96 @@ test("a color-scheme change swaps the basemap and keeps heatmap and route layers
   await tick(0);
   assert.equal(harness.map.styleCalls.length, 2);
   const { style } = harness.map.styleCalls[1];
-  assert.equal(style.layers[0].paint["background-color"], "#eef1e6");
+  assert.equal(style.layers[0].paint["background-color"], "#c8dca6");
   assert.equal(style.layers.find((layer) => layer.id === "light-labels").paint["text-color"], "#171b19");
   const ids = style.layers.map((layer) => layer.id);
   assert.equal(ids[0], "light-bg");
+  assert.ok(ids.indexOf("terrain-hillshade") < ids.indexOf("scenic-heatmap-fill"));
   assert.ok(ids.indexOf("scenic-heatmap-fill") < ids.indexOf("light-labels"));
   for (const id of ["route-baseline", "route-scenic-glow", "route-scenic", "route-scenic-core", "route-markers"]) {
     assert.ok(ids.indexOf(id) > ids.indexOf("light-labels"), id);
   }
-  for (const id of ["scenic-heatmap-source", "route-source", "route-marker-source", "base"]) {
+  for (const id of ["scenic-heatmap-source", "route-source", "route-marker-source", "base", "terrain-dem"]) {
     assert.ok(style.sources[id], id);
   }
 });
 
-test("basemap muting recolours known roles, thins roads and leaves unknown layers alone", () => {
+test("basemap theming recolours known roles, thins roads and leaves unknown layers alone", () => {
   const harness = makeStartupHarness();
   const style = {
     version: 8,
-    sources: {},
+    sources: {
+      ne2_shaded: { type: "raster", tiles: ["https://example.test/{z}/{x}/{y}.png"] },
+      openmaptiles: { type: "vector", url: "https://example.test/planet" },
+    },
     layers: [
+      { id: "background", type: "background" },
+      { id: "natural_earth", type: "raster", source: "ne2_shaded" },
       { id: "park", type: "fill", "source-layer": "park", paint: { "fill-color": "#d8e8c8", "fill-outline-color": "#5fd064" } },
       { id: "landcover_wood", type: "fill", "source-layer": "landcover", paint: { "fill-opacity": 0.4 } },
+      { id: "landcover_grass", type: "fill", "source-layer": "landcover" },
+      { id: "waterway_river", type: "line", "source-layer": "waterway" },
       { id: "water", type: "fill", "source-layer": "water" },
       { id: "road_minor_casing", type: "line", "source-layer": "transportation", paint: { "line-width": { base: 1.2, stops: [[12, 0.5], [20, 13]] } } },
+      { id: "road_trunk_casing", type: "line", "source-layer": "transportation", paint: { "line-opacity": 0.5 } },
       { id: "road_minor", type: "line", "source-layer": "transportation", paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 5, 2, 10, 4] } },
       { id: "railway_dashline", type: "line", "source-layer": "transportation", paint: { "line-color": "#0c0c0c" } },
       { id: "water_name", type: "symbol", "source-layer": "water_name", paint: {} },
-      { id: "natural_earth", type: "raster", source: "ne2_shaded" },
+      { id: "road_shield_us", type: "symbol", "source-layer": "transportation_name" },
       { id: "mystery", type: "line", "source-layer": "unknown", paint: { "line-color": "#123456" } },
     ],
   };
   const muted = harness.context.muteBasemapStyle(style, "light");
   const paint = (id) => JSON.parse(JSON.stringify(muted.layers.find((layer) => layer.id === id).paint));
-  assert.deepEqual(paint("park"), { "fill-color": "#d3e2c4", "fill-outline-color": "#d3e2c4" });
-  assert.deepEqual(paint("landcover_wood"), { "fill-opacity": 0.4, "fill-color": "#bed5ae" });
-  assert.equal(paint("water")["fill-color"], "#a3c6c2");
+  assert.deepEqual(paint("park"), { "fill-color": "#a3c78a", "fill-outline-color": "#a3c78a", "fill-opacity": 0.6 });
+  assert.deepEqual(paint("landcover_wood"), { "fill-opacity": 0.9, "fill-color": "#93bc78" });
+  assert.deepEqual(paint("landcover_grass"), { "fill-color": "#d8e9ba", "fill-opacity": 0.75 });
+  assert.equal(paint("water")["fill-color"], "#7fb5c2");
+  assert.equal(paint("waterway_river")["line-color"], "#5f9cab");
   assert.deepEqual(paint("road_minor_casing")["line-width"].stops, [[12, 0.35], [20, 13 * 0.7]]);
-  assert.equal(paint("road_minor_casing")["line-color"], "#d3d9cb");
+  assert.equal(paint("road_minor_casing")["line-color"], "#9fae92");
+  assert.deepEqual(paint("road_minor_casing")["line-opacity"], ["interpolate", ["linear"], ["zoom"], 8, 0, 10, 1]);
+  assert.equal(paint("road_trunk_casing")["line-opacity"], 0.5);
   assert.deepEqual(paint("road_minor")["line-width"], ["interpolate", ["linear"], ["zoom"], 5, 2 * 0.7, 10, 4 * 0.7]);
-  assert.equal(paint("road_minor")["line-color"], "#fdfdf9");
-  assert.equal(paint("railway_dashline")["line-color"], "#eef1e6");
-  assert.equal(paint("water_name")["text-color"], "#3b6863");
-  assert.equal(paint("water_name")["text-halo-color"], "rgba(247, 248, 242, 0.9)");
-  assert.equal(paint("natural_earth")["raster-saturation"], -0.6);
+  assert.equal(paint("road_minor")["line-color"], "#fdfcf6");
+  assert.equal(paint("road_minor")["line-opacity"], undefined);
+  assert.equal(paint("railway_dashline")["line-color"], "#c8dca6");
+  assert.equal(paint("water_name")["text-color"], "#245d69");
+  assert.equal(paint("water_name")["text-halo-color"], "rgba(247, 248, 242, 0.75)");
+  assert.equal(paint("road_shield_us")["text-halo-color"], "rgba(247, 248, 242, 0.9)");
+  assert.equal(paint("road_shield_us")["text-color"], "#171b19");
   assert.equal(muted.layers.at(-1), style.layers.at(-1));
-  assert.equal(style.layers[0].paint["fill-color"], "#d8e8c8");
-  assert.equal(harness.context.muteBasemapStyle({ version: 8 }, "dark").layers.length, 0);
+  assert.equal(style.layers[2].paint["fill-color"], "#d8e8c8");
+  // Terrain hillshade replaces the style's raster relief: above land fills,
+  // below water and everything drawn after it.
+  assert.deepEqual(Array.from(muted.layers, (layer) => layer.id).slice(0, 6), [
+    "background", "park", "landcover_wood", "landcover_grass", "terrain-hillshade", "waterway_river",
+  ]);
+  assert.equal(muted.sources.ne2_shaded, undefined);
+  assert.equal(muted.sources.openmaptiles, style.sources.openmaptiles);
+  assert.deepEqual(JSON.parse(JSON.stringify(muted.sources["terrain-dem"])), {
+    type: "raster-dem",
+    tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+    encoding: "terrarium",
+    tileSize: 256,
+    maxzoom: 15,
+    attribution:
+      '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>: ' +
+      "USGS 3DEP, SRTM, GMTED2010; NOAA ETOPO1; " +
+      "contains information licensed under the Open Government Licence – Canada",
+  });
+  const hillshade = muted.layers.find((layer) => layer.id === "terrain-hillshade");
+  assert.equal(hillshade.type, "hillshade");
+  assert.equal(hillshade.source, "terrain-dem");
+  assert.equal(hillshade.paint["hillshade-highlight-color"], "rgba(252, 249, 230, 0.7)");
+  const dark = harness.context.muteBasemapStyle(style, "dark");
+  assert.equal(dark.layers.find((layer) => layer.id === "landcover_wood").paint["fill-color"], "#5e6c47");
+  assert.equal(dark.layers.find((layer) => layer.id === "water_name").paint["text-halo-color"], "rgba(198, 219, 220, 0.8)");
+  assert.equal(dark.layers.find((layer) => layer.id === "terrain-hillshade").paint["hillshade-shadow-color"], "#192b1b");
+  // Missing layers: the hillshade still lands, on top of whatever exists.
+  const empty = harness.context.muteBasemapStyle({ version: 8 }, "dark");
+  assert.deepEqual(Array.from(empty.layers, (layer) => layer.id), ["terrain-hillshade"]);
+  assert.ok(empty.sources["terrain-dem"]);
 });
 
 test("unknown region metadata keeps every planning control disabled and forbids planning", async () => {
