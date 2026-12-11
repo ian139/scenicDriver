@@ -85,7 +85,7 @@ export function solidPng(width, height, [r, g, b, a]) {
   ]);
 }
 // Neutral grey basemap and a translucent blue heatmap: neither contains the
-// scenic route green, so screenshot pixels prove the route layer rendered.
+// scenic route lime, so screenshot pixels prove the route layer rendered.
 export const BASEMAP_TILE_PNG = solidPng(256, 256, [232, 232, 232, 255]);
 const HEATMAP_PNG = solidPng(16, 16, [59, 76, 192, 150]);
 

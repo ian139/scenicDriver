@@ -44,6 +44,7 @@ const HEATMAP_FILL = "scenic-heatmap-fill";
 const ROUTE_SOURCE = "route-source";
 const ROUTE_BASELINE = "route-baseline";
 const ROUTE_SCENIC = "route-scenic";
+const ROUTE_SCENIC_CORE = "route-scenic-core";
 const ROUTE_ENDPOINT_SOURCE = "route-endpoint-source";
 const ROUTE_ENDPOINT_CONNECTORS = "route-endpoint-connectors";
 const ROUTE_SCENIC_GLOW = "route-scenic-glow";
@@ -57,11 +58,124 @@ const APP_SOURCE_IDS = new Set([
   HEATMAP_SOURCE, ROUTE_SOURCE, ROUTE_ENDPOINT_SOURCE, ROUTE_MARKER_SOURCE,
 ]);
 const APP_LAYER_IDS = new Set([
-  HEATMAP_FILL, ROUTE_BASELINE, ROUTE_SCENIC_GLOW, ROUTE_SCENIC,
+  HEATMAP_FILL, ROUTE_BASELINE, ROUTE_SCENIC_GLOW, ROUTE_SCENIC, ROUTE_SCENIC_CORE,
   ROUTE_ENDPOINT_CONNECTORS, ROUTE_MARKERS,
 ]);
+// Identity palette for map layers (mirrors the --forest/--fern/--lime/--ivory tokens).
+const MAP_COLORS = {
+  forest: "#142c22",
+  fern: "#367652",
+  lime: "#bceb69",
+  ivory: "#f7f8f2",
+  white: "#ffffff",
+  fastest: "#9aa89c",
+};
+// Scenic overlay ramp: [normalized score, hex, alpha 0-255]. Mirrors
+// SCENIC_HEATMAP_RAMP in src/scenicdriver/app_api/main.py, which paints the PNG.
+const SCENIC_RAMP = [
+  [0, "#142c22", 0],
+  [0.3, "#367652", 72],
+  [0.6, "#86c45c", 150],
+  [0.8, "#bceb69", 200],
+  [1, "#f5eb5f", 235],
+];
+// Legend swatch key: the ramp's hues, opaque, low at the bottom.
+const SCENIC_RAMP_CSS = `linear-gradient(to top, ${SCENIC_RAMP.map(
+  ([score, color]) => `${color} ${score * 100}%`
+).join(", ")})`;
+// Basemap muting: each fetched layer gets a palette role from the first rule
+// it matches (type, source-layer and id); layers without a rule keep their paint.
+const BASEMAP_ROLE_RULES = [
+  ["ground", { type: "background" }],
+  ["relief", { type: "raster" }],
+  ["waterLabel", { type: "symbol", match: /water/ }],
+  ["label", { type: "symbol" }],
+  ["waterway", { sourceLayer: "waterway" }],
+  ["water", { sourceLayer: "water" }],
+  ["wood", { match: /wood|forest/ }],
+  ["park", { match: /park|grass|pitch|track|cemetery|wetland/ }],
+  ["building", { sourceLayer: "building" }],
+  ["ground", { sourceLayer: "transportation", match: /pier|dashline/ }],
+  ["casing", { sourceLayer: "transportation", match: /casing/ }],
+  ["rail", { sourceLayer: "transportation", match: /rail/ }],
+  ["road", { sourceLayer: "transportation" }],
+  ["landuse", { sourceLayer: /^(landuse|landcover|aeroway)$/ }],
+  ["boundary", { sourceLayer: "boundary" }],
+];
+const BASEMAP_PALETTES = {
+  light: {
+    ground: "#eef1e6", landuse: "#e6eadd", park: "#d3e2c4", wood: "#bed5ae",
+    water: "#a3c6c2", waterway: "#93bab6", building: "#e1e4d8",
+    road: "#fdfdf9", casing: "#d3d9cb", rail: "#c3c9bd", boundary: "#8e9a90",
+    label: "#171b19", waterLabel: "#3b6863", halo: "rgba(247, 248, 242, 0.9)",
+  },
+  dark: {
+    ground: "#18201b", landuse: "#1c2520", park: "#2a3824", wood: "#2f3e27",
+    water: "#1d3537", waterway: "#24413f", building: "#222b25",
+    road: "rgba(224, 233, 216, 0.3)", casing: "#141a16", rail: "#34403a", boundary: "#56635a",
+    label: "#e0e9d8", waterLabel: "#8db3ae", halo: "rgba(23, 27, 25, 0.85)",
+  },
+};
+const BASEMAP_ROAD_WIDTH_SCALE = 0.7;
 const DARK_SCHEME_QUERY = "(prefers-color-scheme: dark)";
 let basemapSwitchSequence = 0;
+
+function basemapRole(layer) {
+  const sourceLayer = layer["source-layer"] || "";
+  const key = `${sourceLayer} ${layer.id}`;
+  const rule = BASEMAP_ROLE_RULES.find(([, test]) =>
+    (!test.type || test.type === layer.type) &&
+    (!test.sourceLayer || (test.sourceLayer instanceof RegExp
+      ? test.sourceLayer.test(sourceLayer)
+      : test.sourceLayer === sourceLayer)) &&
+    (!test.match || test.match.test(key))
+  );
+  return rule ? rule[0] : null;
+}
+
+// Scales numeric widths, legacy {stops} functions and interpolate/step outputs.
+function scaleLineWidth(width, factor) {
+  if (typeof width === "number") return width * factor;
+  if (width && Array.isArray(width.stops)) {
+    return { ...width, stops: width.stops.map(([zoom, value]) => [zoom, scaleLineWidth(value, factor)]) };
+  }
+  if (Array.isArray(width) && (width[0] === "interpolate" || width[0] === "step")) {
+    const firstOutput = width[0] === "interpolate" ? 4 : 2;
+    return width.map((item, index) =>
+      index >= firstOutput && (index - firstOutput) % 2 === 0 ? scaleLineWidth(item, factor) : item
+    );
+  }
+  return width;
+}
+
+function muteBasemapStyle(style, scheme) {
+  const palette = BASEMAP_PALETTES[scheme];
+  const layers = (style.layers || []).map((layer) => {
+    const role = basemapRole(layer);
+    if (!role) return layer;
+    const paint = { ...(layer.paint || {}) };
+    if (role === "relief") {
+      paint["raster-saturation"] = -0.6;
+    } else if (layer.type === "symbol") {
+      paint["text-color"] = palette[role];
+      paint["text-halo-color"] = palette.halo;
+    } else if (layer.type === "background") {
+      paint["background-color"] = palette[role];
+    } else if (layer.type === "fill") {
+      paint["fill-color"] = palette[role];
+      if ("fill-outline-color" in paint) paint["fill-outline-color"] = palette[role];
+    } else if (layer.type === "fill-extrusion") {
+      paint["fill-extrusion-color"] = palette[role];
+    } else if (layer.type === "line") {
+      paint["line-color"] = palette[role];
+      if ((role === "road" || role === "casing") && "line-width" in paint) {
+        paint["line-width"] = scaleLineWidth(paint["line-width"], BASEMAP_ROAD_WIDTH_SCALE);
+      }
+    }
+    return { ...layer, paint };
+  });
+  return { ...style, layers };
+}
 
 function preferredBasemapScheme() {
   const query = typeof window !== "undefined" && typeof window.matchMedia === "function"
@@ -74,7 +188,7 @@ async function switchBasemap(scheme) {
   const sequence = ++basemapSwitchSequence;
   const response = await fetch(BASEMAP_STYLE_URLS[scheme]);
   if (!response.ok) throw new Error(`Basemap style unavailable (${response.status})`);
-  const nextStyle = await response.json();
+  const nextStyle = muteBasemapStyle(await response.json(), scheme);
   // A newer scheme change superseded this fetch; its own switch wins.
   if (sequence !== basemapSwitchSequence) return false;
   const current = map.getStyle() || {};
@@ -708,37 +822,41 @@ async function checkApiHealth() {
 
 
 
-function routeLayer(filterKind, color, width, opacity) {
-  const paint = {
-    "line-color": color,
-    "line-width": width,
-    "line-opacity": opacity,
-  };
-  if (filterKind === "baseline") {
-    paint["line-dasharray"] = [1.2, 1.8];
-  }
+// Route lines bottom to top: fastest baseline, then the scenic route as a soft
+// forest halo, a lime body and a white core, legible on light and dark basemaps.
+const ROUTE_LINE_LAYERS = [
+  [ROUTE_BASELINE, "baseline", {
+    "line-color": MAP_COLORS.fastest,
+    "line-width": 3,
+    "line-opacity": 0.9,
+    "line-dasharray": [1.2, 1.8],
+  }],
+  [ROUTE_SCENIC_GLOW, "scenic", {
+    "line-color": MAP_COLORS.forest,
+    "line-width": 14,
+    "line-opacity": 0.4,
+    "line-blur": 6,
+  }],
+  [ROUTE_SCENIC, "scenic", {
+    "line-color": MAP_COLORS.lime,
+    "line-width": 6,
+    "line-opacity": 1,
+  }],
+  [ROUTE_SCENIC_CORE, "scenic", {
+    "line-color": MAP_COLORS.white,
+    "line-width": 2,
+    "line-opacity": 0.9,
+  }],
+];
+
+function routeLineLayer(id, routeKind, paint) {
   return {
-    id: filterKind === "scenic" ? ROUTE_SCENIC : ROUTE_BASELINE,
+    id,
     type: "line",
     source: ROUTE_SOURCE,
-    filter: ["==", ["get", "route_kind"], filterKind],
+    filter: ["==", ["get", "route_kind"], routeKind],
     layout: { "line-join": "round", "line-cap": "round" },
-    paint,
-  };
-}
-function routeScenicGlowLayer() {
-  return {
-    id: ROUTE_SCENIC_GLOW,
-    type: "line",
-    source: ROUTE_SOURCE,
-    filter: ["==", ["get", "route_kind"], "scenic"],
-    layout: { "line-join": "round", "line-cap": "round" },
-    paint: {
-      "line-color": "#22c55e",
-      "line-width": 14,
-      "line-opacity": 0.28,
-      "line-blur": 8,
-    },
+    paint: { ...paint },
   };
 }
 function routeEndpointConnectorLayer() {
@@ -748,9 +866,9 @@ function routeEndpointConnectorLayer() {
     source: ROUTE_ENDPOINT_SOURCE,
     layout: { "line-join": "round", "line-cap": "round" },
     paint: {
-      "line-color": "#f59e0b",
+      "line-color": MAP_COLORS.fern,
       "line-width": 2,
-      "line-opacity": 0.9,
+      "line-opacity": 0.95,
       "line-dasharray": [1, 1.5],
     },
   };
@@ -784,8 +902,8 @@ function routeMarkerLayer() {
     source: ROUTE_MARKER_SOURCE,
     paint: {
       "circle-radius": 6,
-      "circle-color": ["case", isStart, "#22c55e", "#ffffff"],
-      "circle-stroke-color": ["case", isStart, "#ffffff", "#0b0d0c"],
+      "circle-color": ["case", isStart, MAP_COLORS.lime, MAP_COLORS.forest],
+      "circle-stroke-color": ["case", isStart, MAP_COLORS.forest, MAP_COLORS.ivory],
       "circle-stroke-width": 3,
     },
   };
@@ -917,14 +1035,8 @@ function renderRoute(geojson, request = null) {
   } else {
     if (source) removeSource(ROUTE_SOURCE);
     map.addSource(ROUTE_SOURCE, { type: "geojson", data: geojson });
-    if (!map.getLayer(ROUTE_BASELINE)) {
-      map.addLayer(routeLayer("baseline", "#94a3b8", 3, 0.95));
-    }
-    if (!map.getLayer(ROUTE_SCENIC_GLOW)) {
-      map.addLayer(routeScenicGlowLayer());
-    }
-    if (!map.getLayer(ROUTE_SCENIC)) {
-      map.addLayer(routeLayer("scenic", "#22c55e", 4.5, 1));
+    for (const [id, routeKind, paint] of ROUTE_LINE_LAYERS) {
+      if (!map.getLayer(id)) map.addLayer(routeLineLayer(id, routeKind, paint));
     }
   }
   const connectorSource = map.getSource(ROUTE_ENDPOINT_SOURCE);
@@ -1015,9 +1127,7 @@ function clearRoute() {
   setPublicRouteStatus("Enter start/end coordinates or choose address suggestions, then plan a route.");
   removeLayer(ROUTE_MARKERS);
   removeLayer(ROUTE_ENDPOINT_CONNECTORS);
-  removeLayer(ROUTE_SCENIC);
-  removeLayer(ROUTE_SCENIC_GLOW);
-  removeLayer(ROUTE_BASELINE);
+  for (const [id] of [...ROUTE_LINE_LAYERS].reverse()) removeLayer(id);
   removeSource(ROUTE_MARKER_SOURCE);
   removeSource(ROUTE_ENDPOINT_SOURCE);
   removeSource(ROUTE_SOURCE);
@@ -1937,14 +2047,18 @@ async function main() {
   setPublicRouteStatus("Loading supported region capabilities…");
   const replaySharedRequest = sharedRequestPending;
   const startupRequestId = routeRequestSequence;
+  document.documentElement?.style.setProperty("--scenic-ramp", SCENIC_RAMP_CSS);
+  const scheme = preferredBasemapScheme();
   map = new maplibregl.Map({
     container: "map",
-    style: BASEMAP_STYLE_URLS[preferredBasemapScheme()],
     center: [0, 0],
     zoom: DEFAULTS.zoom,
     attributionControl: true,
     dragRotate: false,
     pitchWithRotate: false,
+  });
+  map.setStyle(BASEMAP_STYLE_URLS[scheme], {
+    transformStyle: (_previous, next) => muteBasemapStyle(next, scheme),
   });
   map.addControl(
     new maplibregl.NavigationControl({ visualizePitch: false, showCompass: false }),
@@ -2057,7 +2171,7 @@ async function main() {
       id: HEATMAP_FILL,
       type: "raster",
       source: HEATMAP_SOURCE,
-      paint: { "raster-opacity": 0.6, "raster-resampling": "nearest" },
+      paint: { "raster-opacity": 0.85, "raster-resampling": "linear" },
     }, beforeId);
     const inspectorReady = Boolean(heatmap.scoreGrid);
     installHeatmapInspector(heatmap);

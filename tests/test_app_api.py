@@ -624,7 +624,9 @@ def test_heatmap_image_preserves_z14_tile_grid(tmp_path, monkeypatch) -> None:
     assert response.headers["x-scenic-tile-zoom"] == "14"
     image = Image.open(io.BytesIO(response.content))
     assert image.size == (3, 1)
-    assert image.getpixel((0, 0)) != image.getpixel((2, 0))
+    assert image.getpixel((0, 0)) == app_api.scenic_heatmap_rgba(0.0) == (20, 44, 34, 0)
+    assert image.getpixel((2, 0)) == app_api.scenic_heatmap_rgba(1.0)
+    assert image.getpixel((2, 0)) == (245, 235, 95, 235)
     assert image.getpixel((1, 0))[3] == 0
 
     score_response = TestClient(create_app()).get(
@@ -640,6 +642,35 @@ def test_heatmap_image_preserves_z14_tile_grid(tmp_path, monkeypatch) -> None:
     low, absent, high = struct.unpack("<3f", score_response.content)
     assert (low, high) == (2.0, 6.0)
     assert math.isnan(absent)
+
+
+def test_scenic_heatmap_ramp_is_monotonic_and_matches_viewer() -> None:
+    import re
+
+    scores = [index / 200 for index in range(201)]
+    colours = [app_api.scenic_heatmap_rgba(score) for score in scores]
+    alphas = [colour[3] for colour in colours]
+    # Rec. 709 luma rises with score, as does alpha, so the ramp never folds back.
+    lumas = [0.2126 * r + 0.7152 * g + 0.0722 * b for r, g, b, _ in colours]
+    assert alphas == sorted(alphas) and alphas[0] == 0 and alphas[-1] == 235
+    assert lumas == sorted(lumas)
+    assert app_api.scenic_heatmap_rgba(-1.0) == colours[0]
+    assert app_api.scenic_heatmap_rgba(2.0) == colours[-1]
+    for score, rgb, alpha in app_api.SCENIC_HEATMAP_RAMP:
+        assert app_api.scenic_heatmap_rgba(score) == (*rgb, alpha)
+
+    viewer = (
+        Path(__file__).resolve().parents[1] / "apps/new_england_north/viewer.js"
+    ).read_text(encoding="utf-8")
+    block = re.search(r"const SCENIC_RAMP = \[(.*?)\n\];", viewer, re.S)
+    assert block is not None
+    viewer_stops = [
+        (float(score), tuple(bytes.fromhex(hex_rgb)), int(alpha))
+        for score, hex_rgb, alpha in re.findall(
+            r"\[([\d.]+), \"#([0-9a-f]{6})\", (\d+)\]", block.group(1)
+        )
+    ]
+    assert viewer_stops == list(app_api.SCENIC_HEATMAP_RAMP)
 
 
 def test_search_suggest_and_retrieve_contract(monkeypatch) -> None:

@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Scenic Drive phone mockups</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:ital,wght@0,400;0,500;0,600;0,700;1,500&display=swap">
+<style>
+  /* The canvas around the pieces, never the pieces themselves. */
+  :root { --canvas: #e9e9ec; --canvas-ink: #6e6e73; }
+  /* The taste's values, named by role. Pieces use these, so they can be lifted in one go. */
+  :root {
+    --taste-ground: #F7F8F2;        /* Ivory: sheet, pills, floating controls */
+    --taste-ink: #171B19;           /* Charcoal: titles, times, icons */
+    --taste-ink-soft: #5B5F5A;      /* metadata, placeholder */
+    --taste-line: #E3E5DE;          /* 1px hairline on resting cards */
+    --taste-primary: #142C22;       /* Forest: primary action, selected chip, pins */
+    --taste-selected: #E0E9D8;      /* Sage: selected card, quiet round buttons */
+    --taste-selected-line: #367652; /* Fern: the selected card's line */
+    --taste-scenic: #BCEB69;        /* Lime: the route; the dark theme's primary */
+    --taste-ground-dark: #171B19;   /* Charcoal: dark sheet; dark cards sit in Forest */
+    --taste-sans: "Google Sans", system-ui, sans-serif;
+    --taste-radius: 20px;           /* cards; pills 999px, sheet top 28px */
+    --taste-float: 0 2px 8px rgb(20 44 34 / .18), 0 1px 2px rgb(20 44 34 / .10);
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · Scenic Drive (phone map app)
+Source:   three AI phone mockups: mock-1-light.webp (882×1568, 2× of a 441pt phone, primary), mock-dark-a/-b.webp (744×1568) · 2026-12-10
+          source.webp is the reference: not committed, remove it before sharing
+Feels:    the map is the picture; lush shaded greens, one lime route, quiet ivory pills floating over it, nothing loud in the chrome
+Rules:    - Ink #171B19 / #5B5F5A on Ivory #F7F8F2; one Forest #142C22 fill per row (primary or selected chip), never pure black
+          - Google Sans, no tracking: title 700 18/24, time 700 17/22, action 600 16, label 500 12, meta 400 13/18
+          - Floating controls are Ivory with a soft Forest-tinted shadow (2px 8px at 18%), no border; pills 999, cards 20, sheet 28
+          - Selected = Sage #E0E9D8 fill + 1.5px Fern #367652 line; at rest a 1px #E3E5DE hairline; size and type never change
+          - Route: Lime #BCEB69 7px with a 2.5px white core, a 1.5px #4FB126 edge and a 26px lime glow; the only bright line
+          - Dark: Charcoal sheet, Forest cards, Lime primary with Charcoal label, cream #E6E1C0 map controls; olive map, glow 50%
+Swaps:    the mockups' face (an image model's Google-Sans-like humanist sans) → Google Sans from Google Fonts (OFL);
+          measured UI greens snapped to the owner's palette (button #1C5328 → Forest, selected #E7F3E3 → Sage, ground #F3F6F0 → Ivory)
+Avoid:    saturated colour in the chrome, grey or black shadows, borders on floating pills, square corners, weights above 700,
+          photos, avatars or buttons that do nothing; the scenic yellow anywhere but the map and its legend
+Read by eye: shadow blur and opacity, focus rings (the mocks show none), hover and press states, the dark mocks' sizes (their text is garbled)
+-->
+
+<!-- Source: the primary mockup, whole, at 1× (half its pixels). -->
+<template id="source" data-name="Source · light phone mockup, 882×1568 at 2×" data-w="489">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink-soft); font: 400 13px/18px var(--taste-sans); }
+    .wrap { padding: 24px; }
+    img { display: block; width: 441px; height: 784px; border-radius: 28px; }
+    p { margin: 12px 0 0; }
+  </style>
+  <div class="wrap">
+    <img src="source.webp" alt="The light phone mockup: shaded green terrain map with a lime route, ivory search pill and chips, and an ivory bottom sheet with three route cards">
+    <p>mock-1-light.webp · 882×1568 px, a 441pt phone at 2× · AI-generated reference, kept for comparison only</p>
+  </div>
+</template>
+
+<!-- Palette: light then dark, each band as wide as its share; below, a key per colour. -->
+<template id="palette" data-name="Palette · light map and ivory chrome, dark olive and charcoal" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 400 12px/16px var(--taste-sans); }
+    .wrap { padding: 28px; display: grid; gap: 14px; }
+    h3 { margin: 6px 0 0; font: 600 13px/18px var(--taste-sans); }
+    .strip { display: flex; height: 88px; border-radius: 20px; overflow: hidden; }
+    .strip div { min-width: 6px; }
+    .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 16px; }
+    .keys i { display: block; height: 28px; border-radius: 10px; margin-bottom: 6px; box-shadow: inset 0 0 0 1px rgb(23 27 25 / .08); }
+    .hex { font-weight: 500; font-variant-numeric: tabular-nums; }
+    .role { color: var(--taste-ink-soft); }
+    .pal { color: var(--taste-selected-line); font-weight: 500; }
+  </style>
+  <div class="wrap">
+    <h3>Light · mock 1</h3>
+    <div class="strip">
+      <div style="flex:34;background:#F7F8F2"></div><div style="flex:20;background:#225B28"></div><div style="flex:14;background:#3A772E"></div><div style="flex:10;background:#16471F"></div><div style="flex:7;background:#61943D"></div><div style="flex:4;background:#1B7267"></div><div style="flex:3.4;background:#FDED0A"></div><div style="flex:2.5;background:#E0E9D8"></div><div style="flex:2;background:#142C22"></div><div style="flex:1.2;background:#BCEB69"></div><div style="flex:1;background:#171B19"></div><div style="flex:.6;background:#367652"></div><div style="flex:.3;background:#F5623F"></div><div style="flex:.3;background:#1D83FF"></div>
+    </div>
+    <div class="keys">
+      <div><i style="background:#F7F8F2"></i><span class="hex">#F7F8F2</span> <span class="pal">Ivory</span><div class="role">ground: sheet, pills, round buttons · 34%</div></div>
+      <div><i style="background:#225B28"></i><span class="hex">#225B28</span><div class="role">map: forest canopy · 20%</div></div>
+      <div><i style="background:#3A772E"></i><span class="hex">#3A772E</span><div class="role">map: sunlit slopes · 14%</div></div>
+      <div><i style="background:#16471F"></i><span class="hex">#16471F</span><div class="role">map: shade side of ridges · 10%</div></div>
+      <div><i style="background:#61943D"></i><span class="hex">#61943D</span><div class="role">map: meadow, open ground · 7%</div></div>
+      <div><i style="background:#1B7267"></i><span class="hex">#1B7267</span><div class="role">map: lake water · 4%</div></div>
+      <div><i style="background:#FDED0A"></i><span class="hex">#FDED0A</span><div class="role">scenic glow, legend top; map only · 3%</div></div>
+      <div><i style="background:#E0E9D8"></i><span class="hex">#E0E9D8</span> <span class="pal">Sage</span><div class="role">selected card, quiet round button</div></div>
+      <div><i style="background:#142C22"></i><span class="hex">#142C22</span> <span class="pal">Forest</span><div class="role">primary, selected chip, pins</div></div>
+      <div><i style="background:#BCEB69"></i><span class="hex">#BCEB69</span> <span class="pal">Lime</span><div class="role">the route, both themes</div></div>
+      <div><i style="background:#171B19"></i><span class="hex">#171B19</span> <span class="pal">Charcoal</span><div class="role">ink; #5B5F5A for metadata</div></div>
+      <div><i style="background:#367652"></i><span class="hex">#367652</span> <span class="pal">Fern</span><div class="role">selected card line, focus</div></div>
+      <div><i style="background:#E3E5DE"></i><span class="hex">#E3E5DE</span><div class="role">hairline on resting cards</div></div>
+      <div><i style="background:#4FB126"></i><span class="hex">#4FB126</span><div class="role">route edge (measured route body)</div></div>
+      <div><i style="background:#F5623F"></i><span class="hex">#F5623F</span><div class="role">destination pin</div></div>
+      <div><i style="background:#1D83FF"></i><span class="hex">#1D83FF</span><div class="role">your location dot</div></div>
+    </div>
+    <h3>Dark · mocks A and B</h3>
+    <div class="strip">
+      <div style="flex:28;background:#171B19"></div><div style="flex:12;background:#142C22"></div><div style="flex:14;background:#708057"></div><div style="flex:13;background:#8DA06F"></div><div style="flex:11;background:#5A6649"></div><div style="flex:7;background:#E6E1C0"></div><div style="flex:6;background:#E9EC5C"></div><div style="flex:5;background:#BCEB69"></div><div style="flex:3;background:#A6C5C8"></div>
+    </div>
+    <div class="keys">
+      <div><i style="background:#171B19"></i><span class="hex">#171B19</span> <span class="pal">Charcoal</span><div class="role">dark sheet (measured #1E2C28) · 28%</div></div>
+      <div><i style="background:#142C22"></i><span class="hex">#142C22</span> <span class="pal">Forest</span><div class="role">dark cards (measured #1B261D) · 12%</div></div>
+      <div><i style="background:#708057"></i><span class="hex">#708057</span><div class="role">dark map: olive slopes · 14%</div></div>
+      <div><i style="background:#8DA06F"></i><span class="hex">#8DA06F</span><div class="role">dark map: lit ridges · 13%</div></div>
+      <div><i style="background:#5A6649"></i><span class="hex">#5A6649</span><div class="role">dark map: valleys · 11%</div></div>
+      <div><i style="background:#E6E1C0"></i><span class="hex">#E6E1C0</span><div class="role">cream map controls, search · 7%</div></div>
+      <div><i style="background:#E9EC5C"></i><span class="hex">#E9EC5C</span><div class="role">dark scenic glow, ~50% · 6%</div></div>
+      <div><i style="background:#BCEB69"></i><span class="hex">#BCEB69</span> <span class="pal">Lime</span><div class="role">primary, score rings, grab handle</div></div>
+      <div><i style="background:#A6C5C8"></i><span class="hex">#A6C5C8</span><div class="role">dark map: water</div></div>
+    </div>
+  </div>
+</template>
+
+<!-- Fonts: one family, four weights. -->
+<template id="fonts" data-name="Fonts · Google Sans, four weights" data-w="560">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .card { padding: 28px; display: grid; grid-template-columns: auto 1fr; gap: 6px 28px; align-items: end; }
+    .aa { font-size: 112px; line-height: .8; font-weight: 700; }
+    .set { font-size: 15px; line-height: 22px; color: var(--taste-ink-soft); word-break: break-all; }
+    .weights { grid-column: 1 / -1; margin-top: 22px; border-top: 1px solid var(--taste-line); }
+    .weights div { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--taste-line); font-size: 22px; }
+    .weights span { font-size: 12px; font-weight: 400; color: var(--taste-ink-soft); }
+    .name { grid-column: 1 / -1; margin-top: 14px; font-size: 13px; line-height: 18px; color: var(--taste-ink-soft); }
+  </style>
+  <div class="card">
+    <div class="aa">Ag</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 · ↑ km min</div>
+    <div class="weights">
+      <div style="font-weight:700">Over Harrow Notch <span>700 · sheet title, times</span></div>
+      <div style="font-weight:600">Over Harrow Notch <span>600 · primary action, legend title</span></div>
+      <div style="font-weight:500">Over Harrow Notch <span>500 · chips, card labels, map labels</span></div>
+      <div style="font-weight:400">Over Harrow Notch <span>400 · placeholder, distances, notes</span></div>
+    </div>
+    <div class="name">Google Sans (OFL, Google Fonts) · read from the mockups' letterforms: single-storey g, round geometric bowls, open a and e, round dots</div>
+  </div>
+</template>
+
+<!-- Type scale: every style in use, largest first, at its real size. -->
+<template id="type-scale" data-name="Type scale · sheet title to legend note" data-w="680">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .row { display: grid; grid-template-columns: 1fr 230px; align-items: baseline; gap: 24px; padding: 12px 28px; border-top: 1px solid var(--taste-line); }
+    .row:first-child { border-top: 0; padding-top: 28px; }
+    .row:last-child { padding-bottom: 28px; }
+    .label { font-size: 12px; line-height: 16px; color: var(--taste-ink-soft); font-variant-numeric: tabular-nums; }
+    .soft { color: var(--taste-ink-soft); }
+    .map { background: #3A772E; border-top: 0; }
+    .map span:first-child { color: #fff; text-shadow: 0 1px 3px rgb(20 44 34 / .55); }
+    .map .label { color: #E0E9D8; }
+  </style>
+  <div class="row"><span style="font: 700 18px/24px var(--taste-sans)">Over Harrow Notch</span><span class="label">sheet title · 700 · 18/24 · 0</span></div>
+  <div class="row"><span style="font: 700 17px/22px var(--taste-sans)">1 h 06 min</span><span class="label">route time · 700 · 17/22 · 0</span></div>
+  <div class="row"><span style="font: 600 16px/20px var(--taste-sans)">Begin the drive</span><span class="label">primary action · 600 · 16/20 · 0</span></div>
+  <div class="row"><span class="soft" style="font: 400 13px/18px var(--taste-sans)">Look up a town, trailhead or lake</span><span class="label">placeholder, input · 400 · 13/18 · 0</span></div>
+  <div class="row"><span style="font: 500 12px/16px var(--taste-sans)">Skip the interstate</span><span class="label">chip, card label · 500 · 12/16 · 0</span></div>
+  <div class="row"><span class="soft" style="font: 400 13px/18px var(--taste-sans)">Ridge loop · 61.8 km · ↑ 540 m</span><span class="label">metadata · 400 · 13/18 · 0</span></div>
+  <div class="row"><span style="font: 600 12px/16px var(--taste-sans)">Views</span><span class="label">legend title · 600 · 12/16 · 0</span></div>
+  <div class="row"><span class="soft" style="font: 400 10px/13px var(--taste-sans)">(worth a detour)</span><span class="label">legend note · 400 · 10/13 · 0</span></div>
+  <div class="row map"><span style="font: 500 12px/15px var(--taste-sans)">Gullwing Overlook</span><span class="label">map label · 500 · 12/15 · 0, white</span></div>
+  <div class="row map"><span style="font: italic 500 12px/15px var(--taste-sans); letter-spacing: .2em">Tamsin Lake</span><span class="label">water label · 500 italic · 12/15 · 0.2em</span></div>
+</template>
+
+<!-- Signature: the shaded terrain with its scenic glow and the lime route with a white core. Drawn in SVG. -->
+<template id="signature" data-name="Signature · shaded terrain, scenic glow and the lime route" data-w="960" data-h="540">
+  <style>
+    :host { display: block; height: 100%; background: #225B28; overflow: hidden; font-family: var(--taste-sans); }
+    svg { display: block; width: 100%; height: 100%; }
+    .lbl { font: 500 12px/1 var(--taste-sans); fill: #fff; paint-order: stroke; stroke: rgb(20 44 34 / .45); stroke-width: 3px; stroke-linejoin: round; }
+    .water { font: italic 500 12px/1 var(--taste-sans); letter-spacing: .2em; fill: #E8F2EC; }
+  </style>
+  <svg viewBox="0 0 960 540" role="img" aria-label="A shaded green mountain map: yellow-green scenic glow along the valleys, a lake on the right, and a lime route with a white core winding from a blue location dot up to a red destination pin">
+    <defs>
+      <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="26"/></filter>
+      <filter id="soft-s" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>
+      <filter id="rock" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.5"/></filter>
+      <filter id="relief" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+        <feTurbulence type="fractalNoise" baseFrequency="0.0055 0.011" numOctaves="4" seed="23" result="ridges"/>
+        <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="3" seed="8" result="canopy"/>
+        <feComposite in="ridges" in2="canopy" operator="arithmetic" k2=".82" k3=".18" result="height"/>
+        <feDiffuseLighting in="height" surfaceScale="16" diffuseConstant="1.05" lighting-color="#ffffff" result="shade">
+          <feDistantLight azimuth="215" elevation="42"/>
+        </feDiffuseLighting>
+        <feComposite in="SourceGraphic" in2="shade" operator="arithmetic" k1="1.12" k2=".2" k3="0" k4="0"/>
+      </filter>
+      <filter id="glow" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="7"/></filter>
+      <filter id="drop" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0F2414" flood-opacity=".45"/></filter>
+      <radialGradient id="lake" cx="45%" cy="40%" r="70%"><stop offset="0" stop-color="#1E7D70"/><stop offset="1" stop-color="#11625A"/></radialGradient>
+      <path id="pin" d="M0 0c-2-6-11-10-11-20a11 11 0 1 1 22 0c0 10-9 14-11 20z"/>
+      <path id="route" d="M300 490 C292 455 312 432 304 405 S272 370 288 346 S360 330 400 326 S480 300 520 282 S560 250 566 222 S556 176 584 150 S660 118 700 96 S722 76 736 70"/>
+    </defs>
+
+    <!-- terrain: colour zones under one low light; ridges run on the diagonal -->
+    <g filter="url(#relief)" transform="rotate(-30 480 270)">
+      <rect x="-320" y="-420" width="1600" height="1380" fill="#2E6B2C"/>
+      <g filter="url(#soft)">
+        <ellipse cx="60" cy="40" rx="260" ry="110" fill="#16471F"/>
+        <ellipse cx="520" cy="-40" rx="320" ry="90" fill="#1D5424"/>
+        <ellipse cx="900" cy="80" rx="200" ry="120" fill="#225B28"/>
+        <ellipse cx="180" cy="470" rx="260" ry="110" fill="#16471F"/>
+        <ellipse cx="600" cy="560" rx="280" ry="90" fill="#225B28"/>
+        <ellipse cx="460" cy="250" rx="200" ry="60" fill="#3A772E"/>
+        <ellipse cx="820" cy="420" rx="240" ry="90" fill="#61943D"/>
+        <ellipse cx="300" cy="230" rx="160" ry="50" fill="#61943D"/>
+      </g>
+      <!-- bare rock on the high summit, and the scenic glow: both under the same light -->
+      <g transform="rotate(30 480 270)">
+        <path d="M146 112 L182 62 L198 80 L222 38 L246 70 L262 62 L304 114 L272 104 L248 122 L228 100 L206 120 L184 104z" fill="#D9D3C0" filter="url(#rock)"/>
+        <g filter="url(#soft)">
+          <use href="#route" stroke="#D7E03A" stroke-width="70" fill="none"/>
+          <ellipse cx="620" cy="250" rx="120" ry="50" fill="#F2EC2A"/>
+          <ellipse cx="320" cy="330" rx="80" ry="38" fill="#F4EA22"/>
+          <ellipse cx="700" cy="110" rx="90" ry="34" fill="#C8DC34"/>
+          <ellipse cx="790" cy="300" rx="70" ry="36" fill="#9CBF3E"/>
+          <ellipse cx="120" cy="300" rx="70" ry="28" fill="#9CBF3E"/>
+        </g>
+      </g>
+    </g>
+    <!-- a little light added along the corridor so the glow reads as luminous -->
+    <use href="#route" stroke="#6E6A0C" stroke-width="60" fill="none" style="mix-blend-mode: screen" filter="url(#soft)" opacity=".6"/>
+
+    <!-- lake with its bright shore -->
+    <path d="M716 352 C736 330 770 336 790 322 C812 306 846 318 870 308 C900 296 930 306 960 300 L960 470 C930 486 900 478 872 492 C842 506 812 488 790 478 C766 466 744 470 730 450 C716 430 736 410 722 392 C710 376 704 366 716 352z" fill="none" stroke="#B6D23A" stroke-width="14" opacity=".8" filter="url(#rock)"/>
+    <path d="M716 352 C736 330 770 336 790 322 C812 306 846 318 870 308 C900 296 930 306 960 300 L960 470 C930 486 900 478 872 492 C842 506 812 488 790 478 C766 466 744 470 730 450 C716 430 736 410 722 392 C710 376 704 366 716 352z" fill="url(#lake)" stroke="#CFE48A" stroke-width="1.5" stroke-opacity=".7"/>
+    <text class="water" x="800" y="400">Tamsin</text><text class="water" x="822" y="420">Lake</text>
+
+    <!-- roads and trails -->
+    <g fill="none" stroke-linecap="round">
+      <path d="M0 470 C120 455 210 470 300 492 S520 520 620 480 S690 380 700 300 S820 250 960 236" stroke="rgb(20 44 34 / .25)" stroke-width="5"/>
+      <path d="M0 470 C120 455 210 470 300 492 S520 520 620 480 S690 380 700 300 S820 250 960 236" stroke="#C4C8BF" stroke-width="3"/>
+      <path d="M560 0 C540 40 500 70 470 120" stroke="rgb(20 44 34 / .25)" stroke-width="4"/>
+      <path d="M560 0 C540 40 500 70 470 120" stroke="#C4C8BF" stroke-width="2.4"/>
+      <path d="M120 230 C170 260 240 250 300 210 S380 150 440 170" stroke="#F7F8F2" stroke-width="1.4" stroke-dasharray="3 4" opacity=".85"/>
+      <path d="M520 160 C560 200 600 180 650 220 S700 300 690 360" stroke="#F7F8F2" stroke-width="1.4" stroke-dasharray="3 4" opacity=".8"/>
+      <path d="M140 540 C160 480 130 420 170 360" stroke="#F7F8F2" stroke-width="1.4" stroke-dasharray="3 4" opacity=".75"/>
+    </g>
+
+    <!-- the route: glow, edge, lime body, white core -->
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <use href="#route" stroke="#BCEB69" stroke-width="26" opacity=".5" filter="url(#glow)"/>
+      <use href="#route" stroke="#0F2414" stroke-width="10" opacity=".35" transform="translate(0 2)"/>
+      <use href="#route" stroke="#4FB126" stroke-width="10"/>
+      <use href="#route" stroke="#BCEB69" stroke-width="7"/>
+      <use href="#route" stroke="#FFFFFF" stroke-width="2.5"/>
+    </g>
+
+    <!-- pins: Forest with a white rim; the destination in red -->
+    <g filter="url(#drop)">
+      <g transform="translate(288 346)"><use href="#pin" fill="#142C22" stroke="#fff" stroke-width="2"/><circle cy="-20" r="4.2" fill="none" stroke="#fff" stroke-width="2"/></g>
+      <g transform="translate(566 222)"><use href="#pin" fill="#142C22" stroke="#fff" stroke-width="2"/><path d="M-5 -24h10v8h-10z" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></g>
+      <g transform="translate(736 70)"><use href="#pin" fill="#F5623F" stroke="#fff" stroke-width="2"/><circle cy="-20" r="4" fill="#fff"/></g>
+      <path d="M212 158 l-8 -12 h16z" fill="#F7F8F2" transform="translate(0 -14)"/>
+    </g>
+    <circle cx="300" cy="490" r="8.5" fill="#1D83FF" stroke="#fff" stroke-width="3" filter="url(#drop)"/>
+
+    <!-- labels -->
+    <text class="lbl" x="212" y="160" text-anchor="middle">Harrow Peak</text>
+    <text class="lbl" x="212" y="176" text-anchor="middle">1,904 m</text>
+    <text class="lbl" x="666" y="200" text-anchor="middle">Gullwing</text>
+    <text class="lbl" x="666" y="216" text-anchor="middle">Overlook</text>
+  </svg>
+</template>
+
+<!-- Search field: rest with placeholder, and focused with a value and its clear button. -->
+<template id="search" data-name="Search field · rest and focused, on the map" data-w="480">
+  <style>
+    :host { display: block; background: radial-gradient(120% 140% at 20% 10%, #3A772E, #225B28 55%, #16471F); font-family: var(--taste-sans); }
+    .wrap { padding: 24px; display: grid; gap: 14px; }
+    label { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px 0 14px; border-radius: 999px;
+            background: var(--taste-ground); box-shadow: var(--taste-float); color: var(--taste-ink); cursor: text; }
+    label:focus-within { box-shadow: var(--taste-float), 0 0 0 2px var(--taste-scenic); }
+    input { flex: 1; min-width: 0; border: 0; background: none; font: 400 13px/18px var(--taste-sans); color: var(--taste-ink); padding: 0; }
+    input::placeholder { color: var(--taste-ink-soft); }
+    input:focus-visible { outline: none; }
+    button { width: 28px; height: 28px; border-radius: 999px; border: 0; display: grid; place-items: center; background: transparent; color: var(--taste-ink-soft); cursor: pointer; transition: background-color 120ms; }
+    button:hover { background: var(--taste-selected); color: var(--taste-ink); }
+    button:focus-visible { outline: 2px solid var(--taste-selected-line); outline-offset: 1px; }
+    svg { flex: none; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+  <div class="wrap">
+    <label><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <input aria-label="Destination" placeholder="Look up a town, trailhead or lake"></label>
+    <label class="is-focus" style="box-shadow: var(--taste-float), 0 0 0 2px var(--taste-scenic)"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <input aria-label="Destination, focused" value="Gullwing Overlook, Harrow Notch">
+      <button type="button" aria-label="Clear destination"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></label>
+  </div>
+</template>
+
+<!-- Chips: one toggle in every state, over the map. -->
+<template id="chips" data-name="Chips · toggle at rest, hover, selected and focus" data-w="600">
+  <style>
+    :host { display: block; background: radial-gradient(120% 160% at 80% 0%, #61943D, #3A772E 40%, #225B28); font-family: var(--taste-sans); }
+    .grid { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 10px 10px; padding: 24px; align-items: center; }
+    .label { font: 500 11px/14px var(--taste-sans); color: #E0E9D8; padding-left: 4px; }
+    button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px 0 11px; border-radius: 999px; border: 0;
+             font: 500 12px/16px var(--taste-sans); color: var(--taste-ink); background: var(--taste-ground); box-shadow: var(--taste-float);
+             cursor: pointer; white-space: nowrap; transition: background-color 120ms, color 120ms; }
+    button:hover, button.is-hover { background: var(--taste-selected); }
+    button[aria-pressed="true"] { background: var(--taste-primary); color: var(--taste-ground); font-weight: 600; box-shadow: var(--taste-float), inset 0 0 0 1px rgb(247 248 242 / .7); }
+    button:focus-visible, button.is-focus { outline: 2px solid var(--taste-scenic); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+  <div class="grid">
+    <span class="label">rest</span><span class="label">hover</span><span class="label">selected</span><span class="label">focus</span>
+    <button type="button" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19 9.5 8l4 6.5 2.5-3.5L21 19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Back roads</button>
+    <button type="button" aria-pressed="false" class="is-hover"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19 9.5 8l4 6.5 2.5-3.5L21 19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Back roads</button>
+    <button type="button" aria-pressed="true"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19 9.5 8l4 6.5 2.5-3.5L21 19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Back roads</button>
+    <button type="button" aria-pressed="false" class="is-focus"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19 9.5 8l4 6.5 2.5-3.5L21 19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Back roads</button>
+  </div>
+</template>
+<script>
+  taste.setup('chips', (root) => {
+    const on = (e) => { const b = e.target.closest('button'); if (b) b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') === 'true' ? 'false' : 'true') }
+    root.addEventListener('click', on)
+    return () => root.removeEventListener('click', on)
+  })
+</script>
+
+<!-- Route option cards on the ivory sheet: selected, rest, hover. -->
+<template id="route-cards" data-name="Route cards · selected, rest and hover on the sheet" data-w="500">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-sans); color: var(--taste-ink); }
+    .row { display: grid; grid-template-columns: repeat(3, 139px); gap: 11px; padding: 24px 24px 12px; }
+    .label { display: grid; grid-template-columns: repeat(3, 139px); gap: 11px; padding: 0 24px 24px; font: 400 11px/14px var(--taste-sans); color: var(--taste-ink-soft); }
+    .label span { padding-left: 4px; }
+    button { all: unset; box-sizing: border-box; height: 87px; padding: 14px 15px; border-radius: var(--taste-radius); display: grid; align-content: start;
+             background: rgb(255 255 255 / .55); box-shadow: inset 0 0 0 1px var(--taste-line); cursor: pointer; transition: background-color 120ms, box-shadow 120ms; }
+    button:hover, button.is-hover { background: #FFFFFF; box-shadow: inset 0 0 0 1px #D4D8CF; }
+    button[aria-pressed="true"] { background: var(--taste-selected); box-shadow: inset 0 0 0 1.5px var(--taste-selected-line); }
+    button:focus-visible { outline: 2px solid var(--taste-selected-line); outline-offset: 2px; }
+    .kind { display: flex; align-items: center; gap: 7px; font: 500 12px/16px var(--taste-sans); }
+    [aria-pressed="true"] .kind { color: var(--taste-primary); }
+    .kind svg { flex: none; }
+    .time { margin-top: 6px; font: 700 17px/22px var(--taste-sans); }
+    .meta { margin-top: 3px; font: 400 13px/18px var(--taste-sans); color: var(--taste-ink-soft); white-space: nowrap; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+  <div class="row" role="group" aria-label="Route options">
+    <button type="button" aria-pressed="true"><span class="kind"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19C5 10 10 5 20 4c0 10-5 15-14 15z" fill="var(--taste-primary)"/><path d="M4 20c4-5 7-8 11-11" stroke="#E0E9D8" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>Most scenic</span><span class="time">1 h 06 min</span><span class="meta">61.8 km · ↑ 540 m</span></button>
+    <button type="button" aria-pressed="false"><span class="kind"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Fastest</span><span class="time">48 min</span><span class="meta">52.3 km · ↑ 210 m</span></button>
+    <button type="button" aria-pressed="false" class="is-hover"><span class="kind"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3 5 14h6l-1 7 8-11h-6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Fastest</span><span class="time">48 min</span><span class="meta">52.3 km · ↑ 210 m</span></button>
+  </div>
+  <div class="label"><span>selected</span><span>rest</span><span>hover</span></div>
+</template>
+<script>
+  taste.setup('route-cards', (root) => {
+    const pick = (e) => { const b = e.target.closest('.row button'); if (!b) return; root.querySelectorAll('.row button').forEach((x) => x.setAttribute('aria-pressed', String(x === b))) }
+    root.addEventListener('click', pick)
+    return () => root.removeEventListener('click', pick)
+  })
+</script>
+
+<!-- Primary action with its quiet round neighbour, light and dark, every state. -->
+<template id="primary-button" data-name="Button · primary on ivory and charcoal, every state" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-sans); }
+    .band { display: grid; grid-template-columns: repeat(5, auto); justify-content: start; gap: 10px 14px; padding: 24px; align-items: center; }
+    .dark { background: var(--taste-ground-dark); }
+    .label { font: 400 11px/14px var(--taste-sans); color: var(--taste-ink-soft); padding-left: 4px; }
+    .dark .label { color: #9AA39C; }
+    .primary { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 48px; padding: 0 26px 0 22px; border: 0; border-radius: 999px;
+               font: 600 16px/20px var(--taste-sans); color: var(--taste-ground); background: var(--taste-primary); cursor: pointer;
+               transition: background-color 140ms, transform 140ms; }
+    .primary:hover, .primary.is-hover { background: #1E3B2E; }
+    .primary:active, .primary.is-press { transform: scale(.98); background: #0E2119; }
+    .primary:focus-visible, .primary.is-focus { outline: 2px solid var(--taste-selected-line); outline-offset: 3px; }
+    .primary:disabled { background: var(--taste-selected); color: #8C948C; cursor: default; }
+    .dark .primary { color: var(--taste-ink); background: var(--taste-scenic); }
+    .dark .primary:hover, .dark .primary.is-hover { background: #C9F27F; }
+    .dark .primary:active, .dark .primary.is-press { background: #A9D85A; }
+    .dark .primary:focus-visible, .dark .primary.is-focus { outline-color: #E6E1C0; }
+    .dark .primary:disabled { background: #26322C; color: #6B746E; }
+    .round { width: 48px; height: 48px; border-radius: 999px; border: 0; display: grid; place-items: center; background: var(--taste-selected); color: var(--taste-ink); cursor: pointer; transition: background-color 140ms; }
+    .round:hover { background: #D3DECA; }
+    .round:focus-visible { outline: 2px solid var(--taste-selected-line); outline-offset: 3px; }
+    .dark .round { background: var(--taste-primary); color: #E6E1C0; }
+    .dark .round:hover { background: #1E3B2E; }
+    .dark .round:focus-visible { outline-color: #E6E1C0; }
+    @media (prefers-reduced-motion: reduce) { .primary, .round { transition: none; } }
+  </style>
+  <div class="band">
+    <span class="label">rest</span><span class="label">hover</span><span class="label">press</span><span class="label">focus</span><span class="label">disabled</span>
+    <button class="primary" type="button"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4 4 10.5l7 2.5 2.5 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>Begin</button>
+    <button class="primary is-hover" type="button">Begin</button>
+    <button class="primary is-press" type="button">Begin</button>
+    <button class="primary is-focus" type="button">Begin</button>
+    <button class="primary" type="button" disabled>Begin</button>
+    <span></span><span></span><span></span><span class="label">quiet round</span><button class="round" type="button" aria-label="Route settings"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="7" r="2.2" fill="var(--taste-selected)" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="12" r="2.2" fill="var(--taste-selected)" stroke="currentColor" stroke-width="1.8"/><circle cx="14" cy="17" r="2.2" fill="var(--taste-selected)" stroke="currentColor" stroke-width="1.8"/></svg></button>
+  </div>
+  <div class="band dark">
+    <span class="label">rest</span><span class="label">hover</span><span class="label">press</span><span class="label">focus</span><span class="label">disabled</span>
+    <button class="primary" type="button"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Begin</button>
+    <button class="primary is-hover" type="button">Begin</button>
+    <button class="primary is-press" type="button">Begin</button>
+    <button class="primary is-focus" type="button">Begin</button>
+    <button class="primary" type="button" disabled>Begin</button>
+  </div>
+</template>
+
+<!-- Round map buttons and the scenery legend, floating on the map. -->
+<template id="map-controls" data-name="Map buttons and scenery legend · floating on the map" data-w="420">
+  <style>
+    :host { display: block; background: radial-gradient(90% 120% at 30% 30%, #3A772E, #225B28 55%, #16471F); font-family: var(--taste-sans); color: var(--taste-ink); }
+    .wrap { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 28px; }
+    .legend { width: 80px; box-sizing: border-box; padding: 9px 9px 10px; border-radius: 12px; background: var(--taste-ground); box-shadow: var(--taste-float); }
+    .legend h4 { margin: 0 0 8px; font: 600 12px/16px var(--taste-sans); }
+    .scale { display: grid; grid-template-columns: 10px 1fr; column-gap: 8px; }
+    .ramp { grid-row: 1 / 3; height: 60px; border-radius: 5px; background: linear-gradient(#FDED0A, #BBD717 22%, #5DA82B 58%, #1B6631); }
+    .scale p { margin: 0; font: 500 10px/12px var(--taste-sans); }
+    .scale p span { display: block; font-weight: 400; color: var(--taste-ink-soft); }
+    .scale p + p { align-self: end; }
+    .stack { display: grid; gap: 12px; }
+    .states { display: grid; grid-template-columns: repeat(3, auto); gap: 8px 12px; align-items: center; justify-items: center; }
+    .label { font: 500 10px/12px var(--taste-sans); color: #E0E9D8; }
+    button { width: 38px; height: 38px; border-radius: 999px; border: 0; display: grid; place-items: center; background: var(--taste-ground); color: var(--taste-ink);
+             box-shadow: var(--taste-float); cursor: pointer; transition: background-color 120ms, transform 120ms; }
+    button:hover, button.is-hover { background: var(--taste-selected); }
+    button:active, button.is-press { transform: scale(.94); }
+    button:focus-visible, button.is-focus { outline: 2px solid var(--taste-scenic); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
+  </style>
+  <div class="wrap">
+    <div class="legend" role="img" aria-label="Scenery legend: yellow is high, deep green is low">
+      <h4>Views</h4>
+      <div class="scale"><span class="ramp"></span><p>High<span>(worth a detour)</span></p><p>Low<span>(just a road)</span></p></div>
+    </div>
+    <div class="stack">
+      <div class="states">
+        <span class="label">rest</span><span class="label">hover</span><span class="label">focus</span>
+        <button type="button" aria-label="Centre on me"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4 4 10.5l7 2.5 2.5 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+        <button type="button" aria-label="Centre on me, hover" class="is-hover"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4 4 10.5l7 2.5 2.5 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+        <button type="button" aria-label="Centre on me, focus" class="is-focus"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4 4 10.5l7 2.5 2.5 7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+        <button type="button" aria-label="Map layers"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 8 4.5-8 4.5-8-4.5zM4 12.5l8 4.5 8-4.5M4 16.5l8 4.5 8-4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg></button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<!-- Corners and depth: the radii and the three depths, as tiles. -->
+<template id="corners" data-name="Corners and depth · pill, card, sheet, float" data-w="560">
+  <style>
+    :host { display: block; background: linear-gradient(#3A772E 0 50%, var(--taste-ground) 50%); font: 500 11px/14px var(--taste-sans); color: var(--taste-ink-soft); }
+    .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px 18px; padding: 28px; align-items: end; }
+    .t { display: grid; gap: 8px; justify-items: start; }
+    .map .t span { color: #E0E9D8; }
+    .pill { width: 104px; height: 32px; border-radius: 999px; background: var(--taste-ground); box-shadow: var(--taste-float); }
+    .round { width: 38px; height: 38px; border-radius: 999px; background: var(--taste-ground); box-shadow: var(--taste-float); }
+    .legend { width: 80px; height: 64px; border-radius: 12px; background: var(--taste-ground); box-shadow: var(--taste-float); }
+    .sheet { width: 110px; height: 64px; border-radius: 28px 28px 0 0; background: var(--taste-ground); box-shadow: 0 -6px 24px rgb(20 44 34 / .14); position: relative; }
+    .sheet::before { content: ""; position: absolute; left: 50%; top: 8px; width: 44px; height: 5px; margin-left: -22px; border-radius: 999px; background: #BFC3BC; }
+    .card { width: 104px; height: 64px; border-radius: 20px; background: rgb(255 255 255 / .55); box-shadow: inset 0 0 0 1px var(--taste-line); }
+    .sel { width: 104px; height: 64px; border-radius: 20px; background: var(--taste-selected); box-shadow: inset 0 0 0 1.5px var(--taste-selected-line); }
+    .wide { width: 104px; height: 48px; border-radius: 999px; background: var(--taste-primary); }
+    .quiet { width: 48px; height: 48px; border-radius: 999px; background: var(--taste-selected); }
+  </style>
+  <div class="grid map">
+    <div class="t"><div class="pill"></div><span>pill, floats</span></div>
+    <div class="t"><div class="round"></div><span>round, floats</span></div>
+    <div class="t"><div class="legend"></div><span>legend, floats</span></div>
+    <div class="t"><div class="sheet"></div><span>sheet, lifts</span></div>
+  </div>
+  <div class="grid">
+    <div class="t"><div class="card"></div><span>card, hairline</span></div>
+    <div class="t"><div class="sel"></div><span>card, selected</span></div>
+    <div class="t"><div class="wide"></div><span>primary, flat</span></div>
+    <div class="t"><div class="quiet"></div><span>quiet, flat</span></div>
+  </div>
+</template>
+
+<!-- Dark: the sheet over the olive map the way the dark mocks set it. -->
+<template id="dark-sheet" data-name="Sheet · dark, two routes with scenic scores" data-w="420">
+  <style>
+    :host { display: block; background: radial-gradient(60% 50% at 30% 6%, rgb(233 236 92 / .55), transparent 70%), radial-gradient(40% 40% at 85% 2%, rgb(233 236 92 / .4), transparent 70%), linear-gradient(#8DA06F, #708057 50px, #5A6649); font-family: var(--taste-sans); color: #F7F8F2; }
+    .sheet { margin-top: 64px; padding: 10px 16px 18px; border-radius: 28px 28px 0 0; background: var(--taste-ground-dark); box-shadow: 0 -6px 24px rgb(0 0 0 / .3); }
+    .grab { width: 36px; height: 4px; margin: 0 auto 14px; border-radius: 999px; background: var(--taste-scenic); }
+    h3 { margin: 0 4px; font: 700 18px/24px var(--taste-sans); }
+    .sub { margin: 2px 4px 14px; font: 400 13px/18px var(--taste-sans); color: #A9B1AA; }
+    .list { display: grid; gap: 10px; }
+    button.route { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 12px 16px 12px 12px;
+                   border-radius: var(--taste-radius); background: var(--taste-primary); cursor: pointer; transition: box-shadow 120ms; }
+    button.route[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--taste-scenic); }
+    button.route:hover { background: #1A3529; }
+    button.route:focus-visible { outline: 2px solid #E6E1C0; outline-offset: 2px; }
+    .score { width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center; font: 700 15px/1 var(--taste-sans); color: var(--taste-ink);
+             background: radial-gradient(circle, var(--taste-scenic) 0 15px, #8EB64A 16px 18px, var(--taste-scenic) 19px); }
+    .score.low { background: radial-gradient(circle, #3A4A40 0 15px, #2B3A31 16px 18px, #5D6B60 19px); color: #E6E1C0; }
+    .kind { display: block; font: 500 12px/16px var(--taste-sans); color: var(--taste-scenic); }
+    .low + span .kind { color: #A9B1AA; }
+    .name { display: block; font: 400 13px/18px var(--taste-sans); color: #C9CFC9; }
+    .time { font: 700 17px/22px var(--taste-sans); }
+    .actions { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
+    .go { display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 28px 0 22px; border: 0; border-radius: 999px; background: var(--taste-scenic); color: var(--taste-ink); font: 600 16px/20px var(--taste-sans); cursor: pointer; transition: background-color 140ms; }
+    .go:hover { background: #C9F27F; }
+    .go:focus-visible, .ctl:focus-visible { outline: 2px solid #E6E1C0; outline-offset: 3px; }
+    .ctl { width: 44px; height: 44px; border-radius: 999px; border: 0; display: grid; place-items: center; background: #E6E1C0; color: var(--taste-ink); cursor: pointer; }
+    @media (prefers-reduced-motion: reduce) { button.route, .go { transition: none; } }
+  </style>
+  <div class="sheet">
+    <div class="grab" aria-hidden="true"></div>
+    <h3>Through Wrenfield Gap</h3>
+    <p class="sub">From Alder Mill · two ways there</p>
+    <div class="list" role="group" aria-label="Routes">
+      <button class="route" type="button" aria-pressed="true"><span class="score">8.6</span><span><span class="kind">Scenic</span><span class="name">River road, two lookouts</span></span><span class="time">1 h 14</span></button>
+      <button class="route" type="button" aria-pressed="false"><span class="score low">4.9</span><span><span class="kind">Fastest</span><span class="name">Highway 9 the whole way</span></span><span class="time">52 min</span></button>
+    </div>
+    <div class="actions">
+      <button class="go" type="button"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Drive the scenic way</button>
+      <button class="ctl" type="button" aria-label="Map layers"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 8 4.5-8 4.5-8-4.5zM4 12.5l8 4.5 8-4.5M4 16.5l8 4.5 8-4.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg></button>
+    </div>
+  </div>
+</template>
+<script>
+  taste.setup('dark-sheet', (root) => {
+    const pick = (e) => { const b = e.target.closest('button.route'); if (!b) return; root.querySelectorAll('button.route').forEach((x) => x.setAttribute('aria-pressed', String(x === b))) }
+    root.addEventListener('click', pick)
+    return () => root.removeEventListener('click', pick)
+  })
+</script>
+
+<!-- Application: a desktop side panel the mocks never drew, made from the values and rules only. -->
+<template id="application" data-name="Application · desktop route comparison panel" data-w="440">
+  <style>
+    :host { display: block; background: linear-gradient(100deg, #225B28, #3A772E 60%, #61943D); font-family: var(--taste-sans); color: var(--taste-ink); }
+    .panel { margin: 24px; padding: 20px; border-radius: 28px; background: var(--taste-ground); box-shadow: var(--taste-float); display: grid; gap: 16px; }
+    header h3 { margin: 0; font: 700 18px/24px var(--taste-sans); }
+    header p { margin: 2px 0 0; font: 400 13px/18px var(--taste-sans); color: var(--taste-ink-soft); }
+    .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; }
+    .col { all: unset; box-sizing: border-box; padding: 14px 15px; border-radius: var(--taste-radius); background: rgb(255 255 255 / .55); box-shadow: inset 0 0 0 1px var(--taste-line); cursor: pointer; display: grid; gap: 2px; transition: background-color 120ms; }
+    .col:hover { background: #fff; }
+    .col[aria-pressed="true"] { background: var(--taste-selected); box-shadow: inset 0 0 0 1.5px var(--taste-selected-line); }
+    .col:focus-visible { outline: 2px solid var(--taste-selected-line); outline-offset: 2px; }
+    .kind { font: 500 12px/16px var(--taste-sans); }
+    .col[aria-pressed="true"] .kind { color: var(--taste-primary); }
+    .time { font: 700 17px/22px var(--taste-sans); margin-top: 4px; }
+    .meta { font: 400 13px/18px var(--taste-sans); color: var(--taste-ink-soft); }
+    dl { margin: 0; display: grid; grid-template-columns: 1fr auto auto; gap: 0 16px; font: 400 13px/18px var(--taste-sans); }
+    dt, dd { margin: 0; padding: 8px 0; border-top: 1px solid var(--taste-line); }
+    dt { color: var(--taste-ink-soft); }
+    dd { text-align: right; font-variant-numeric: tabular-nums; }
+    dd.s { font-weight: 500; }
+    .bar { display: inline-block; width: 44px; height: 6px; border-radius: 999px; background: var(--taste-line); vertical-align: middle; margin-right: 8px; overflow: hidden; }
+    .bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #1B6631, #5DA82B, #FDED0A); }
+    .detour { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; font: 500 12px/16px var(--taste-sans); }
+    .detour output { font: 400 13px/18px var(--taste-sans); color: var(--taste-ink-soft); font-variant-numeric: tabular-nums; }
+    input[type=range] { -webkit-appearance: none; appearance: none; height: 4px; border-radius: 999px; background: linear-gradient(90deg, var(--taste-selected-line) var(--p, 40%), var(--taste-line) 0); }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 999px; background: var(--taste-ground); box-shadow: var(--taste-float), inset 0 0 0 1.5px var(--taste-selected-line); cursor: pointer; }
+    input[type=range]:focus-visible { outline: 2px solid var(--taste-selected-line); outline-offset: 6px; }
+    .foot { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
+    .go { height: 48px; border: 0; border-radius: 999px; background: var(--taste-primary); color: var(--taste-ground); font: 600 16px/20px var(--taste-sans); cursor: pointer; transition: background-color 140ms; }
+    .go:hover { background: #1E3B2E; }
+    .chip { display: inline-flex; align-items: center; height: 48px; padding: 0 16px; border-radius: 999px; border: 0; font: 500 12px/16px var(--taste-sans); background: var(--taste-selected); color: var(--taste-ink); cursor: pointer; }
+    .chip[aria-pressed="true"] { background: var(--taste-primary); color: var(--taste-ground); font-weight: 600; }
+    .go:focus-visible, .chip:focus-visible { outline: 2px solid var(--taste-selected-line); outline-offset: 3px; }
+    @media (prefers-reduced-motion: reduce) { .col, .go { transition: none; } }
+  </style>
+  <section class="panel" aria-label="Compare routes">
+    <header><h3>Alder Mill to Wrenfield Gap</h3><p>Two ways there, side by side</p></header>
+    <div class="cols" role="group" aria-label="Routes">
+      <button class="col" type="button" aria-pressed="true"><span class="kind">Scenic</span><span class="time">1 h 14 min</span><span class="meta">68.2 km</span></button>
+      <button class="col" type="button" aria-pressed="false"><span class="kind">Fastest</span><span class="time">52 min</span><span class="meta">57.9 km</span></button>
+    </div>
+    <dl>
+      <dt>Scenery</dt><dd class="s"><span class="bar"><i style="width:86%"></i></span>8.6</dd><dd><span class="bar"><i style="width:49%"></i></span>4.9</dd>
+      <dt>Extra time</dt><dd class="s">+22 min</dd><dd>–</dd>
+      <dt>Extra distance</dt><dd class="s">+10.3 km</dd><dd>–</dd>
+    </dl>
+    <label class="detour">Detour <input type="range" min="1" max="3" step="0.1" value="1.8" aria-label="Longest detour"> <output>1.8×</output></label>
+    <div class="foot"><button class="go" type="button">Plan this route</button><button class="chip" type="button" aria-pressed="false">Skip the interstate</button></div>
+  </section>
+</template>
+<script>
+  taste.setup('application', (root) => {
+    const range = root.querySelector('input[type=range]'), out = root.querySelector('output')
+    const sync = () => { range.style.setProperty('--p', ((range.value - range.min) / (range.max - range.min)) * 100 + '%'); out.textContent = Number(range.value).toFixed(1) + '×' }
+    const click = (e) => {
+      const col = e.target.closest('.col'); if (col) root.querySelectorAll('.col').forEach((x) => x.setAttribute('aria-pressed', String(x === col)))
+      const chip = e.target.closest('.chip'); if (chip) chip.setAttribute('aria-pressed', chip.getAttribute('aria-pressed') === 'true' ? 'false' : 'true')
+    }
+    sync(); range.addEventListener('input', sync); root.addEventListener('click', click)
+    return () => { range.removeEventListener('input', sync); root.removeEventListener('click', click) }
+  })
+</script>
+</body>
+</html>

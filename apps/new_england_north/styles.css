@@ -1,60 +1,81 @@
 /* Scenic Drive — New England North viewer.
-   Map-first chrome after AP Transit: the map carries the colour, the UI stays
-   small, flat and quiet — a bottom dock, round floating buttons, plain type. */
+   The map is the identity: muted terrain, a yellow-to-green scenic overlay and a
+   lime route. Chrome stays few, compact and rounded — ivory pills and cards on the
+   light theme (Forest primary), charcoal and forest surfaces on the dark theme
+   (Lime primary), cream floating map buttons in both, Google Sans type. */
 
 :root {
-  --ink: #111113;
-  --ink-2: #3a3a3f;
-  --muted: #6e6e76;
-  --faint: #a1a1a8;
-  --line: rgba(0, 0, 0, 0.08);
-  --line-strong: rgba(0, 0, 0, 0.14);
-  --chrome: rgba(246, 246, 248, 0.9);
-  --chrome-solid: #f6f6f8;
-  --float: rgba(255, 255, 255, 0.94);
-  --field: rgba(118, 118, 128, 0.14);
-  --field-hover: rgba(118, 118, 128, 0.2);
-  --tile: rgba(118, 118, 128, 0.1);
-  --primary-bg: #111113;
-  --primary-ink: #ffffff;
-  --pill-bg: #0c0c0d;
-  --pill-ink: #f5f5f7;
-  --shadow: 0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.1);
-  --scenic: #22c55e;
-  --fastest: #94a3b8;
+  --forest: #142c22;
+  --fern: #367652;
+  --lime: #bceb69;
+  --sage: #e0e9d8;
+  --ivory: #f7f8f2;
+  --charcoal: #171b19;
+  --ink: var(--charcoal);
+  --ink-2: #2f3b34;
+  --muted: #56625a;
+  --faint: #8c978f;
+  --line: rgba(20, 44, 34, 0.1);
+  --line-strong: rgba(20, 44, 34, 0.18);
+  --surface: var(--ivory);
+  --surface-2: rgba(255, 255, 255, 0.6);
+  --selected-bg: var(--sage);
+  --selected-line: var(--fern);
+  --chrome: rgba(247, 248, 242, 0.94);
+  --chrome-solid: var(--ivory);
+  --float: rgba(247, 248, 242, 0.95);
+  --field: rgba(20, 44, 34, 0.055);
+  --field-hover: rgba(20, 44, 34, 0.09);
+  --tile: rgba(20, 44, 34, 0.05);
+  --primary-bg: var(--forest);
+  --primary-ink: var(--ivory);
+  --pill-bg: var(--ivory);
+  --pill-ink: var(--charcoal);
+  --shadow: 0 10px 30px rgba(20, 44, 34, 0.16), 0 1px 3px rgba(20, 44, 34, 0.12);
+  --scenic: var(--lime);
+  --fastest: #9aa89c;
   --end: #ffffff;
-  --good: #16a34a;
-  --warn: #ea580c;
-  --danger: #dc2626;
-  --focus: 0 0 0 2px var(--chrome-solid), 0 0 0 4px #3b82f6;
+  --good: var(--fern);
+  --warn: #a8500f;
+  --danger: #b3261e;
+  --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--fern);
+  --r-pill: 999px;
+  --r-card: 20px;
+  --r-sheet: 28px;
   --edge: 16px;
   --ease: cubic-bezier(0.25, 0.8, 0.25, 1);
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
-  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Roboto Mono", Menlo, monospace;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --ink: #f5f5f7;
-    --ink-2: #d1d1d6;
-    --muted: #98989f;
-    --faint: #636369;
-    --line: rgba(255, 255, 255, 0.08);
-    --line-strong: rgba(255, 255, 255, 0.14);
-    --chrome: rgba(20, 20, 22, 0.88);
-    --chrome-solid: #161618;
-    --float: rgba(28, 28, 30, 0.92);
-    --field: rgba(118, 118, 128, 0.24);
-    --field-hover: rgba(118, 118, 128, 0.32);
-    --tile: rgba(255, 255, 255, 0.06);
-    --primary-bg: #f5f5f7;
-    --primary-ink: #0c0c0d;
-    --shadow: 0 8px 28px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
-    --good: #30d158;
-    --warn: #ff9f0a;
-    --danger: #ff453a;
+    --ink: #eef1e7;
+    --ink-2: #cfd7c8;
+    --muted: #a0ab9f;
+    --faint: #6d786f;
+    --line: rgba(247, 248, 242, 0.09);
+    --line-strong: rgba(247, 248, 242, 0.16);
+    --surface: var(--charcoal);
+    --surface-2: var(--forest);
+    --selected-bg: var(--forest);
+    --selected-line: var(--lime);
+    --chrome: rgba(23, 27, 25, 0.94);
+    --chrome-solid: var(--charcoal);
+    --float: rgba(23, 27, 25, 0.92);
+    --field: rgba(247, 248, 242, 0.07);
+    --field-hover: rgba(247, 248, 242, 0.11);
+    --tile: rgba(247, 248, 242, 0.05);
+    --primary-bg: var(--lime);
+    --primary-ink: var(--charcoal);
+    --pill-bg: #ecebd9;
+    --pill-ink: var(--charcoal);
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+    --good: var(--lime);
+    --warn: #f0a24a;
+    --danger: #ff8a7a;
+    --focus: 0 0 0 2px var(--surface), 0 0 0 4px var(--lime);
     color-scheme: dark;
   }
 }
@@ -75,10 +96,10 @@ body {
   margin: 0;
   overflow: hidden;
   color: var(--ink);
-  background: var(--chrome-solid);
-  font-family: var(--font);
+  background: var(--surface);
+  font-family: var(--font-sans);
   font-size: 14px;
-  line-height: 1.35;
+  line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
@@ -104,7 +125,7 @@ dialog {
 button {
   border: 0;
   cursor: pointer;
-  transition: background-color 0.15s var(--ease), opacity 0.15s var(--ease), transform 0.15s var(--ease);
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease), transform 0.15s var(--ease);
 }
 
 button:active:not(:disabled) {
@@ -148,11 +169,11 @@ button:disabled {
 }
 
 #map .maplibregl-canvas:focus-visible {
-  outline: 2px solid #3b82f6;
-  outline-offset: -2px;
+  outline: 3px solid var(--selected-line);
+  outline-offset: -3px;
 }
 
-/* Round floating map buttons, stacked above the dock (bottom-right). */
+/* Round cream map buttons, stacked above the dock (bottom-right). */
 .maplibregl-ctrl-bottom-right {
   right: max(env(safe-area-inset-right), 0px);
   bottom: var(--dock-h, 180px);
@@ -168,19 +189,17 @@ button:disabled {
 .maplibregl-ctrl-group:not(:empty) {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   background: none;
   box-shadow: none;
 }
 
 .maplibregl-ctrl-group button {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
-  background-color: var(--float);
+  background-color: var(--pill-bg);
   box-shadow: var(--shadow);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
 }
 
 .maplibregl-ctrl-group button + button {
@@ -188,7 +207,7 @@ button:disabled {
 }
 
 .maplibregl-ctrl-group button:not(:disabled):hover {
-  background-color: var(--chrome-solid);
+  background-color: var(--sage);
 }
 
 .maplibregl-ctrl-group button:focus:first-child,
@@ -198,81 +217,77 @@ button:disabled {
 
 .maplibregl-ctrl.maplibregl-ctrl-attrib {
   order: 2;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--float);
-  color: var(--muted);
+  padding: 2px 10px;
+  border-radius: var(--r-pill);
+  background: var(--pill-bg);
+  color: color-mix(in srgb, var(--pill-ink) 72%, var(--pill-bg));
   font-size: 10px;
 }
 
 .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact {
   padding: 0;
-  background: var(--float);
+  background: var(--pill-bg);
 }
 
 .maplibregl-ctrl.maplibregl-ctrl-attrib.maplibregl-compact-show {
-  padding: 2px 28px 2px 8px;
+  padding: 2px 28px 2px 10px;
 }
 
 .maplibregl-ctrl-attrib a {
-  color: var(--ink-2);
+  color: var(--pill-ink);
 }
 
-@media (prefers-color-scheme: dark) {
-  .maplibregl-ctrl button .maplibregl-ctrl-icon,
-  .maplibregl-ctrl-attrib-button {
-    filter: invert(1);
-  }
-}
-
-/* ---------- Top floats: menu (left), brand (centre), score (right) ---------- */
+/* ---------- Top floats: menu + brand (left), score (right) ---------- */
 
 .brand-pill {
   position: absolute;
   top: calc(var(--edge) + env(safe-area-inset-top));
-  left: 50%;
+  left: calc(var(--edge) + 52px + env(safe-area-inset-left));
   z-index: 15;
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
-  padding: 0 12px 0 10px;
-  border-radius: 999px;
+  height: 42px;
+  padding: 0 16px 0 14px;
+  border-radius: var(--r-pill);
   background: var(--pill-bg);
   color: var(--pill-ink);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
-  transform: translateX(-50%);
+  box-shadow: var(--shadow);
   white-space: nowrap;
 }
 
 .brand-mark {
   flex: none;
+  color: var(--forest);
+}
+
+.brand-road {
+  stroke: var(--fern);
 }
 
 .brand-name {
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 /* API status renders as a dot; its text stays for assistive tech. */
 .status-chip {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   overflow: hidden;
   border-radius: 50%;
-  background: #636369;
+  background: var(--faint);
   color: transparent;
   font-size: 0;
 }
 
 .status-chip.ok {
-  background: var(--scenic);
+  background: var(--fern);
 }
 
 .status-chip.warn {
-  background: #ff9f0a;
+  background: #d9822b;
 }
 
 .inspector {
@@ -283,28 +298,27 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: min(360px, 40vw);
-  height: 36px;
-  padding: 0 14px 0 10px;
-  border-radius: 999px;
-  background: var(--float);
+  max-width: min(380px, 40vw);
+  height: 42px;
+  padding: 0 16px 0 12px;
+  border-radius: var(--r-pill);
+  background: var(--pill-bg);
+  color: var(--pill-ink);
   box-shadow: var(--shadow);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   pointer-events: none;
 }
 
 .inspector-swatch {
   flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: conic-gradient(from 210deg, #22c55e, #a3e635, #facc15, #f97316, #22c55e);
+  width: 10px;
+  height: 22px;
+  border-radius: var(--r-pill);
+  background: var(--scenic-ramp);
 }
 
 .inspector strong {
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -312,7 +326,7 @@ button:disabled {
 #inspectorCoords {
   min-width: 0;
   overflow: hidden;
-  color: var(--muted);
+  color: color-mix(in srgb, var(--pill-ink) 72%, var(--pill-bg));
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
@@ -335,19 +349,23 @@ button:disabled {
 .dev-panel summary {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
-  background: var(--float);
+  background: var(--pill-bg);
+  color: var(--pill-ink);
   box-shadow: var(--shadow);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   list-style: none;
   cursor: pointer;
+  transition: background-color 0.15s var(--ease);
 }
 
 .dev-panel summary::-webkit-details-marker {
   display: none;
+}
+
+.dev-panel summary:hover {
+  background: var(--sage);
 }
 
 .dev-panel[open] summary {
@@ -371,10 +389,10 @@ button:disabled {
   margin-top: 10px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px;
+  padding: 18px;
   border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--chrome-solid);
+  border-radius: var(--r-card);
+  background: var(--surface);
   box-shadow: var(--shadow);
   animation: drop 0.18s var(--ease) both;
 }
@@ -398,20 +416,24 @@ button:disabled {
 
 .stat-label {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 
 select {
   width: 100%;
-  height: 36px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--field);
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
   font-size: 13px;
+}
+
+select:not(:disabled):hover {
+  border-color: var(--line-strong);
 }
 
 .drawer-note {
@@ -427,17 +449,18 @@ select {
   justify-content: space-between;
   gap: 12px;
   font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
 }
 
 input[role="switch"] {
   position: relative;
   flex: none;
-  width: 40px;
-  height: 24px;
+  width: 42px;
+  height: 26px;
   margin: 0;
-  border-radius: 999px;
-  background: var(--field-hover);
+  border-radius: var(--r-pill);
+  background: var(--line-strong);
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
@@ -447,21 +470,22 @@ input[role="switch"] {
 input[role="switch"]::before {
   content: "";
   position: absolute;
-  top: 2px;
-  left: 2px;
+  top: 3px;
+  left: 3px;
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 0.2s var(--ease);
+  background: var(--ivory);
+  box-shadow: 0 1px 3px rgba(20, 44, 34, 0.3);
+  transition: transform 0.2s var(--ease), background-color 0.2s var(--ease);
 }
 
 input[role="switch"]:checked {
-  background: var(--scenic);
+  background: var(--primary-bg);
 }
 
 input[role="switch"]:checked::before {
+  background: var(--primary-ink);
   transform: translateX(16px);
 }
 
@@ -474,7 +498,7 @@ input[role="switch"]:checked::before {
 
 .drawer-section h2 {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .drawer-section-header {
@@ -485,15 +509,17 @@ input[role="switch"]:checked::before {
 }
 
 .btn-secondary {
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 999px;
-  background: var(--field);
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
   font-size: 12px;
   font-weight: 600;
 }
 
 .btn-secondary:not(:disabled):hover {
+  border-color: var(--line-strong);
   background: var(--field-hover);
 }
 
@@ -508,8 +534,8 @@ input[role="switch"]:checked::before {
 }
 
 .route-output code {
-  padding: 1px 4px;
-  border-radius: 4px;
+  padding: 1px 5px;
+  border-radius: 6px;
   background: var(--field);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -531,9 +557,10 @@ input[role="switch"]:checked::before {
 }
 
 .training-metrics div {
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--tile);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
 }
 
 .training-metrics span {
@@ -546,11 +573,11 @@ input[role="switch"]:checked::before {
 
 .training-metrics strong {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Bottom dock ---------- */
+/* ---------- Route dock ---------- */
 
 .dock {
   position: absolute;
@@ -562,15 +589,14 @@ input[role="switch"]:checked::before {
   gap: 10px;
   padding: 14px max(20px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   border-top: 1px solid var(--line);
-  background: var(--chrome);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  background: var(--surface);
+  color: var(--ink);
 }
 
 .dock-summary {
   display: flex;
   align-items: center;
-  gap: 32px;
+  gap: 10px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
@@ -582,34 +608,45 @@ input[role="switch"]:checked::before {
 }
 
 .dock-place strong {
-  font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .link-btn {
-  white-space: nowrap;
   justify-self: start;
   padding: 0;
   background: none;
-  color: var(--muted);
-  font-size: 12px;
+  color: var(--selected-line);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .link-btn:hover {
-  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .dock > * {
   min-width: 0;
 }
 
+/* Route chips echo the comparison cards: the drawn scenic route reads as selected. */
 .dock-route {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
+  padding: 8px 16px 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+}
+
+.dock-route:has(.route-badge.scenic) {
+  border: 1.5px solid var(--selected-line);
+  background: var(--selected-bg);
 }
 
 .dock-route-text {
@@ -619,7 +656,7 @@ input[role="switch"]:checked::before {
 
 .dock-route-text strong {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -636,16 +673,17 @@ input[role="switch"]:checked::before {
   display: grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  color: #0c0c0d;
+  color: var(--charcoal);
   font-size: 11px;
-  font-weight: 750;
+  font-weight: 700;
 }
 
 .route-badge.scenic {
   background: var(--scenic);
+  box-shadow: inset 0 0 0 1.5px rgba(20, 44, 34, 0.25);
 }
 
 .route-badge.fastest {
@@ -654,6 +692,7 @@ input[role="switch"]:checked::before {
 
 .dock-status {
   overflow: hidden;
+  padding: 0 4px;
   color: var(--muted);
   font-size: 12px;
   text-overflow: ellipsis;
@@ -667,7 +706,7 @@ input[role="switch"]:checked::before {
 .dock-form {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .dock-inputs {
@@ -683,20 +722,21 @@ input[role="switch"]:checked::before {
   flex: 1;
   align-items: center;
   min-width: 0;
-  height: 40px;
-  padding: 0 6px 0 12px;
-  border-radius: 10px;
-  background: var(--field);
-  transition: background-color 0.15s var(--ease);
+  height: 44px;
+  padding: 0 6px 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
 }
 
 .field:hover {
-  background: var(--field-hover);
+  border-color: var(--line-strong);
 }
 
 .field:focus-within {
-  background: var(--field-hover);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
+  border-color: var(--selected-line);
+  box-shadow: 0 0 0 1px var(--selected-line);
 }
 
 .field-icon {
@@ -704,11 +744,11 @@ input[role="switch"]:checked::before {
   flex: none;
   place-items: center;
   width: 18px;
-  margin-right: 8px;
+  margin-right: 10px;
 }
 
 .field.from .field-icon {
-  color: #3b82f6;
+  color: var(--selected-line);
 }
 
 .field.to .field-icon {
@@ -724,6 +764,7 @@ input[role="switch"]:checked::before {
   background: transparent;
   outline: none;
   font-size: 15px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
 }
@@ -734,6 +775,7 @@ input[role="switch"]:checked::before {
 
 .field input::placeholder {
   color: var(--muted);
+  font-weight: 400;
 }
 
 .field input[aria-invalid="true"] {
@@ -744,8 +786,8 @@ input[role="switch"]:checked::before {
   display: grid;
   flex: none;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   border-radius: 50%;
   background: none;
@@ -753,6 +795,7 @@ input[role="switch"]:checked::before {
 }
 
 .input-clear:hover {
+  background: var(--field);
   color: var(--ink);
 }
 
@@ -760,15 +803,16 @@ input[role="switch"]:checked::before {
 .address-suggestions {
   position: absolute;
   right: 0;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + 10px);
   left: 0;
   z-index: 30;
   display: none;
   max-height: min(320px, 45dvh);
   overflow-y: auto;
+  padding: 6px;
   border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--chrome-solid);
+  border-radius: var(--r-card);
+  background: var(--surface);
   box-shadow: var(--shadow);
 }
 
@@ -782,7 +826,7 @@ input[role="switch"]:checked::before {
   gap: 2px;
   width: 100%;
   padding: 10px 14px;
-  border-bottom: 1px solid var(--line);
+  border-radius: 14px;
   background: transparent;
   color: var(--ink);
   font-size: 14px;
@@ -790,16 +834,20 @@ input[role="switch"]:checked::before {
   cursor: pointer;
 }
 
-.address-suggestion:last-child,
-.address-suggestion-status:last-child {
-  border-bottom: 0;
+.address-suggestion strong {
+  font-weight: 600;
 }
 
-.address-suggestion:hover,
+.address-suggestion:hover {
+  outline: none;
+  background: var(--field);
+}
+
 .address-suggestion:focus,
 .address-suggestion[aria-selected="true"] {
   outline: none;
-  background: var(--field);
+  background: var(--selected-bg);
+  box-shadow: inset 0 0 0 1.5px var(--selected-line);
 }
 
 .address-suggestion small {
@@ -821,8 +869,8 @@ input[role="switch"]:checked::before {
   width: 10px;
   height: 10px;
   margin-right: 8px;
-  border: 2px solid var(--field-hover);
-  border-top-color: var(--ink);
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--selected-line);
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
 }
@@ -844,22 +892,24 @@ input[role="switch"]:checked::before {
   min-width: 0;
   align-items: center;
   gap: 10px;
-  height: 40px;
-  padding: 0 12px;
-  border-radius: 10px;
-  background: var(--field);
+  height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
   cursor: pointer;
 }
 
 .detour-label {
   color: var(--muted);
   font-size: 13px;
+  font-weight: 500;
 }
 
 .detour-value {
-  min-width: 38px;
+  min-width: 40px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -867,7 +917,7 @@ input[role="switch"]:checked::before {
 input[type="range"] {
   width: 110px;
   min-width: 48px;
-  height: 20px;
+  height: 22px;
   margin: 0;
   background: transparent;
   cursor: pointer;
@@ -876,38 +926,42 @@ input[type="range"] {
 }
 
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 3px;
-  border-radius: 999px;
+  height: 4px;
+  border-radius: var(--r-pill);
   background: var(--line-strong);
 }
 
 input[type="range"]::-moz-range-track {
-  height: 3px;
-  border-radius: 999px;
+  height: 4px;
+  border-radius: var(--r-pill);
   background: var(--line-strong);
 }
 
 input[type="range"]::-moz-range-progress {
-  height: 3px;
-  background: var(--ink);
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--primary-bg);
 }
 
 input[type="range"]::-webkit-slider-thumb {
-  width: 16px;
-  height: 16px;
-  margin-top: -6.5px;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border: 2px solid var(--surface);
   border-radius: 50%;
-  background: var(--ink);
+  background: var(--primary-bg);
+  box-shadow: 0 1px 3px rgba(20, 44, 34, 0.3);
   appearance: none;
   -webkit-appearance: none;
 }
 
 input[type="range"]::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
-  border: 0;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--surface);
   border-radius: 50%;
-  background: var(--ink);
+  background: var(--primary-bg);
+  box-shadow: 0 1px 3px rgba(20, 44, 34, 0.3);
 }
 
 input[type="range"]:focus-visible {
@@ -918,26 +972,42 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   box-shadow: var(--focus);
 }
 
+input[type="range"]:focus-visible::-moz-range-thumb {
+  box-shadow: var(--focus);
+}
+
+/* Avoid-highways chip: sage with a fern edge when on, like a selected card. */
 .toggle-pill {
   display: flex;
   flex: none;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 14px 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  color: var(--muted);
+  height: 44px;
+  padding: 0 16px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--ink-2);
   font-size: 13px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), color 0.15s var(--ease);
+}
+
+.toggle-pill:hover {
+  border-color: var(--line-strong);
 }
 
 .toggle-pill:has(input:checked) {
-  border-color: transparent;
-  background: var(--field);
+  border-color: var(--selected-line);
+  background: var(--selected-bg);
   color: var(--ink);
+  font-weight: 600;
+}
+
+.toggle-pill:has(input:focus-visible) {
+  box-shadow: var(--focus);
 }
 
 .toggle-pill input {
@@ -945,67 +1015,71 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   display: grid;
   flex: none;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   margin: 0;
-  border: 1.5px solid var(--faint);
+  border: 1.5px solid var(--muted);
   border-radius: 50%;
   cursor: pointer;
   appearance: none;
   -webkit-appearance: none;
 }
 
+.toggle-pill input:focus-visible {
+  box-shadow: none;
+}
+
 .toggle-pill input:checked {
-  border-color: var(--scenic);
-  background: var(--scenic);
+  border-color: var(--selected-line);
+  background: var(--selected-line);
 }
 
 .toggle-pill input:checked::after {
   content: "";
   width: 4px;
-  height: 7px;
+  height: 8px;
   margin-top: -2px;
-  border-right: 1.75px solid #0c0c0d;
-  border-bottom: 1.75px solid #0c0c0d;
+  border-right: 2px solid var(--surface);
+  border-bottom: 2px solid var(--surface);
   transform: rotate(45deg);
 }
 
 .btn-primary {
   flex: none;
-  height: 40px;
-  padding: 0 20px;
-  border-radius: 10px;
+  height: 44px;
+  padding: 0 26px;
+  border-radius: var(--r-pill);
   background: var(--primary-bg);
   color: var(--primary-ink);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .btn-primary:not(:disabled):hover {
-  opacity: 0.88;
+  background: color-mix(in srgb, var(--primary-bg) 86%, var(--ink));
 }
 
 .btn-primary:disabled {
-  background: var(--field);
-  color: var(--faint);
+  background: var(--field-hover);
+  color: var(--muted);
 }
 
-/* ---------- Route details sheet ---------- */
+/* ---------- Route details panel ---------- */
 
 #routeResultsDialog {
   position: fixed;
   inset: calc(var(--edge) + env(safe-area-inset-top)) var(--edge) auto auto;
-  width: min(380px, calc(100vw - 2 * var(--edge)));
+  width: min(400px, calc(100vw - 2 * var(--edge)));
   max-width: none;
-  max-height: calc(100dvh - var(--dock-h, 180px) - 2 * var(--edge) - env(safe-area-inset-top));
+  max-height: calc(100dvh - var(--dock-h, 180px) - 3 * var(--edge) - env(safe-area-inset-top));
   margin: 0;
   padding: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--chrome-solid);
+  border-radius: var(--r-sheet);
+  background: var(--surface);
   box-shadow: var(--shadow);
   color: var(--ink);
 }
@@ -1020,8 +1094,8 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 
 .sheet {
   display: grid;
-  gap: 18px;
-  padding: 18px;
+  gap: 12px;
+  padding: 20px;
 }
 
 .sheet-grabber {
@@ -1033,12 +1107,12 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding-bottom: 4px;
 }
 
 .sheet-header h2 {
-  font-family: var(--font-display);
-  font-size: 26px;
-  font-weight: 600;
+  font-size: 24px;
+  font-weight: 700;
   letter-spacing: -0.02em;
 }
 
@@ -1046,8 +1120,8 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border-radius: 50%;
   background: var(--field);
@@ -1058,14 +1132,19 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   background: var(--field-hover);
 }
 
+/* Route comparison cards: the scenic route is the selected one. */
 .route-block {
   display: grid;
-  gap: 10px;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
 }
 
-.route-block + .route-block {
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+.route-block[data-route-kind="scenic"] {
+  border: 1.5px solid var(--selected-line);
+  background: var(--selected-bg);
 }
 
 .route-block-header {
@@ -1076,7 +1155,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 
 .route-block-header h3 {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .route-block-header p {
@@ -1087,7 +1166,7 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 4px 10px;
 }
 
 .stat-grid > div {
@@ -1095,26 +1174,22 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--tile);
 }
 
 .stat-grid dt,
 .diag-list dt {
   overflow: hidden;
   color: var(--muted);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
+  font-size: 11px;
+  font-weight: 500;
   text-overflow: ellipsis;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
 .stat-grid dd {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1129,23 +1204,26 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   grid-column: 1 / -1;
   align-items: baseline;
   justify-content: space-between;
-  padding: 6px 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
 }
 
 #routeResultsDialog.verbose .stat-grid > .route-detail-metric dd {
   font-size: 13px;
+  font-weight: 600;
 }
 
 .route-diagnostics {
   display: grid;
   gap: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
 }
 
 .route-diagnostics h3 {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .diag-list > div {
@@ -1155,6 +1233,10 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   gap: 12px;
   padding: 6px 0;
   border-bottom: 1px solid var(--line);
+}
+
+.diag-list > div:last-child {
+  border-bottom: 0;
 }
 
 .diag-list dd {
@@ -1175,7 +1257,8 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 
 .btn-block {
   width: 100%;
-  height: 44px;
+  height: 48px;
+  margin-top: 4px;
   font-size: 15px;
 }
 
@@ -1202,6 +1285,31 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* ---------- Desktop: the dock floats as one rounded card over the map ---------- */
+
+@media (min-width: 761px) {
+  .dock {
+    right: calc(var(--edge) + env(safe-area-inset-right));
+    bottom: calc(var(--edge) + env(safe-area-inset-bottom));
+    left: calc(var(--edge) + env(safe-area-inset-left));
+    max-width: 1080px;
+    margin-inline: auto;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-sheet);
+    box-shadow: var(--shadow);
+  }
+
+  .dock-summary,
+  .dock-status {
+    padding-inline: 6px;
+  }
+
+  .maplibregl-ctrl-bottom-right {
+    bottom: calc(var(--dock-h, 180px) + var(--edge));
   }
 }
 
@@ -1232,114 +1340,181 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
 
 /* ---------- Phone ---------- */
 
+/* The dock becomes a bottom sheet with a drawn grab handle, the route details
+   dialog rises over it as a second sheet, and every float and map button grows
+   to a 44px touch target. */
 @media (max-width: 760px) {
   :root {
     --edge: 12px;
   }
 
-  .dock {
-    gap: 10px;
-    padding: 12px max(14px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
-    border-top: 0;
-    border-radius: 18px 18px 0 0;
-    box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.18);
-  }
-
-  .dock-summary {
-    gap: 16px;
-    padding-bottom: 10px;
-  }
-
-  /* Phone: the two routes lead; the place name yields to a details link. */
-  .dock-place {
-    order: 3;
-    margin: 0 0 0 auto;
-  }
-
-  .dock-place strong {
-    display: none;
-  }
-
-  .link-btn {
-    height: 32px;
-    padding: 0 12px;
-    border-radius: 999px;
-    background: var(--field);
-    color: var(--ink);
-    font-weight: 600;
-  }
-
-  .dock-route {
-    gap: 6px;
-  }
-
-  .dock-route-text strong {
-    font-size: 14px;
-  }
-
-  .dock-route-text span {
-    font-size: 11px;
-  }
-
-  .dock-form {
-    gap: 8px;
-  }
-
-  .dock-inputs {
-    gap: 6px;
-  }
-
-  .field {
-    padding-left: 10px;
-  }
-
-  .field-icon {
-    margin-right: 6px;
-  }
-
-  .input-clear {
-    width: 24px;
-  }
-
-  .dock-options {
-    flex-basis: 100%;
-    gap: 6px;
-  }
-
-  .toggle-pill {
-    padding: 0 12px 0 10px;
-  }
-
-  .btn-primary {
-    flex-basis: 100%;
+  /* Top floats: menu and map buttons grow to 44px touch targets; the brand and
+     score pills stay centred on the menu button's row. */
+  .dev-panel summary,
+  .maplibregl-ctrl-group button {
+    width: 44px;
     height: 44px;
-    font-size: 15px;
+  }
+
+  .brand-pill,
+  .inspector {
+    top: calc(var(--edge) + 1px + env(safe-area-inset-top));
   }
 
   .inspector {
-    max-width: calc(50vw - 70px);
-    padding: 0 12px 0 10px;
+    max-width: calc(50vw - 72px);
+    padding: 0 14px 0 12px;
   }
 
   #inspectorCoords {
     display: none;
   }
 
-  .brand-pill {
-    left: calc(var(--edge) + 50px + env(safe-area-inset-left));
-    transform: none;
+  /* ---- Route sheet ---- */
+
+  .dock {
+    gap: 8px;
+    padding: 20px max(16px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    border-top: 0;
+    border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.16);
   }
 
-  .maplibregl-ctrl-bottom-right .maplibregl-ctrl {
-    margin-right: var(--edge);
+  .dock::before {
+    content: "";
+    position: absolute;
+    top: 7px;
+    left: 50%;
+    width: 36px;
+    height: 5px;
+    border-radius: var(--r-pill);
+    background: var(--line-strong);
+    transform: translateX(-50%);
   }
+
+  /* Summary: title row, then the two routes as option cards. */
+  .dock-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .dock-place {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0;
+  }
+
+  .dock-place strong {
+    overflow: hidden;
+    font-size: 15px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Details becomes a compact pill button. */
+  .link-btn {
+    flex: none;
+    height: 32px;
+    padding: 0 14px;
+    border-radius: var(--r-pill);
+    background: var(--field);
+    color: var(--ink);
+  }
+
+  /* Half-width cards: badge and distance share the first line, the meta runs
+     the full card width beneath so it does not need to wrap. */
+  .dock-route {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 8px;
+    padding: 8px 10px;
+  }
+
+  .dock-route-text {
+    display: contents;
+  }
+
+  .dock-route-text strong {
+    align-self: center;
+    font-size: 14px;
+  }
+
+  .dock-route-text span {
+    grid-column: 1 / -1;
+    font-size: 11px;
+  }
+
+  /* Status and errors wrap on a phone instead of being cut off. */
+  .dock-status {
+    white-space: normal;
+  }
+
+  .dock-inputs {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .field {
+    flex: none;
+  }
+
+  /* 16px keeps iOS from zooming the page when a field takes focus. */
+  .field input {
+    font-size: 16px;
+  }
+
+  .input-clear {
+    width: 36px;
+    height: 36px;
+  }
+
+  /* Suggestions open upward over the sheet, clear of the top floats, so they
+     stay visible above the on-screen keyboard. */
+  .address-suggestions {
+    max-height: min(300px, calc(100dvh - var(--dock-h, 280px) - 72px - env(safe-area-inset-top)));
+    overscroll-behavior: contain;
+  }
+
+  .address-suggestion,
+  .address-suggestion-status {
+    align-content: center;
+    min-height: 48px;
+  }
+
+  .dock-options {
+    flex: 1 1 100%;
+    gap: 6px;
+  }
+
+  .detour {
+    gap: 8px;
+    padding: 0 14px;
+  }
+
+  .toggle-pill {
+    padding: 0 14px 0 12px;
+  }
+
+  .btn-primary {
+    flex: 1 1 100%;
+    height: 48px;
+    font-size: 16px;
+  }
+
+  /* ---- Route details sheet ---- */
 
   #routeResultsDialog {
     inset: auto 0 0 0;
     width: 100%;
-    max-height: min(86dvh, calc(100dvh - 60px));
-    border-width: 1px 0 0;
-    border-radius: 18px 18px 0 0;
+    max-height: calc(100dvh - 64px - env(safe-area-inset-top));
+    border-width: 0;
+    border-radius: var(--r-sheet) var(--r-sheet) 0 0;
   }
 
   #routeResultsDialog[open] {
@@ -1347,11 +1522,10 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   }
 
   #routeResultsDialog::backdrop {
-    background: rgba(0, 0, 0, 0.2);
+    background: rgba(0, 0, 0, 0.28);
   }
 
   .sheet {
-    gap: 14px;
     padding: 8px 16px calc(16px + env(safe-area-inset-bottom));
   }
 
@@ -1360,16 +1534,91 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
     justify-self: center;
     width: 36px;
     height: 5px;
-    border-radius: 999px;
+    border-radius: var(--r-pill);
     background: var(--line-strong);
   }
 
   .sheet-header h2 {
-    font-size: 24px;
+    font-size: 22px;
+  }
+
+  .sheet-header .icon-btn {
+    width: 40px;
+    height: 40px;
   }
 
   .region-controls {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Wide phones and small tablets: the two route cards sit side by side. */
+@media (min-width: 600px) and (max-width: 760px) {
+  .sheet {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sheet > :not(.route-block) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Short screens: the zoom buttons sit in a row so the stack clears the top
+   floats above a tall sheet. */
+@media (max-width: 760px) and (max-height: 640px) {
+  .maplibregl-ctrl-group:not(:empty) {
+    flex-direction: row;
+  }
+}
+
+/* Landscape phones: inputs side by side, options and action share one row. */
+@media (max-width: 760px) and (max-height: 500px) {
+  .dock {
+    gap: 6px;
+    padding-top: 18px;
+  }
+
+  .dock-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+
+  .dock-place {
+    grid-column: 3;
+    order: 3;
+  }
+
+  .dock-place strong {
+    display: none;
+  }
+
+  .dock-inputs {
+    flex-direction: row;
+  }
+
+  .field {
+    flex: 1;
+  }
+
+  .dock-options {
+    flex: 1 1 auto;
+  }
+
+  .btn-primary {
+    flex: none;
+    height: 44px;
+    padding: 0 24px;
+  }
+}
+
+/* Very small phones: the brand pill tightens so it clears the score pill. */
+@media (max-width: 359px) {
+  .brand-pill {
+    gap: 6px;
+    padding: 0 12px 0 10px;
+  }
+
+  .brand-name {
+    font-size: 13px;
   }
 }
 

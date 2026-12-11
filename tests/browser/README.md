@@ -50,7 +50,7 @@ Environment:
 
 | Scenario | What it proves |
 | --- | --- |
-| startup | MapLibre canvas, controls and attribution render. Region, training and heatmap status populate. The default form is ready. The validated route appears as green WebGL pixels. |
+| startup | MapLibre canvas, controls and attribution render. Region, training and heatmap status populate. The default form is ready. The validated route appears as lime WebGL pixels. |
 | coordinate submit | The POST body matches the form. The comparison dialog shows the expected metrics and focus. The route is drawn on the map. |
 | deferred-render Share | After a prior route succeeds, basemap tile responses are held and the real map is zoomed, so `map.isStyleLoaded()` returns false. A new request then stays in "Waiting for the map…" with Share disabled ("Share pending…"). Once the tiles are released, the new route renders and the copied share URL contains the new coordinates, not the prior ones. |
 | shared URL replay | `?start=&end=&max_detour=&avoid_highways=` restores the inputs, replays exactly that request without loading the validated route, and shares the same URL again. |

@@ -36,8 +36,8 @@ async function submitCoordinates(page, start, end) {
 
 const km = (value) => `${value.toFixed(1)} km`;
 
-/** Count scenic-route-green pixels in a screenshot of the real WebGL map. */
-async function scenicGreenPixels(page) {
+/** Count scenic-route lime pixels in a screenshot of the real WebGL map. */
+async function scenicRoutePixels(page) {
   const png = await page.locator("#map").screenshot();
   return page.evaluate(async (base64) => {
     const blob = await (await fetch(`data:image/png;base64,${base64}`)).blob();
@@ -49,7 +49,7 @@ async function scenicGreenPixels(page) {
     let count = 0;
     for (let i = 0; i < data.length; i += 4) {
       const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
-      if (g > 150 && g > r + 50 && g > b + 25) count += 1;
+      if (g > 200 && r > 150 && r < g && b < 150 && g > b + 80) count += 1;
     }
     return count;
   }, png.toString("base64"));
@@ -97,7 +97,7 @@ test.describe("desktop", () => {
     await expect(page.locator("#avoidHighways")).toBeChecked();
     await expect(page.locator("#routeResultsDialog")).not.toHaveAttribute("open");
     // The validated startup route is drawn by WebGL on the real map.
-    await expect.poll(() => scenicGreenPixels(page)).toBeGreaterThan(50);
+    await expect.poll(() => scenicRoutePixels(page)).toBeGreaterThan(50);
   });
 
   test("coordinate submit opens the route comparison dialog", async ({ page }) => {
@@ -130,7 +130,7 @@ test.describe("desktop", () => {
 
     await page.locator("#closeRouteDialogBtn").click();
     await expect(dialog).toBeHidden();
-    await expect.poll(() => scenicGreenPixels(page)).toBeGreaterThan(50);
+    await expect.poll(() => scenicRoutePixels(page)).toBeGreaterThan(50);
   });
 
   test("deferred render keeps Share disabled until the NEW route is displayed", async ({ page, tiles }) => {

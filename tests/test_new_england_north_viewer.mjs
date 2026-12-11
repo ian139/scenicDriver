@@ -12,10 +12,14 @@ const installEnd = viewerSource.indexOf("\n\nasync function planRoute", installS
 assert.ok(installStart >= 0 && installEnd > installStart);
 const installSource = viewerSource.slice(installStart, installEnd);
 
-const routeStart = viewerSource.indexOf("function routeLayer");
+const routeStart = viewerSource.indexOf("const ROUTE_LINE_LAYERS");
 const routeEnd = viewerSource.indexOf("\n\nfunction clearRoute", routeStart);
 assert.ok(routeStart >= 0 && routeEnd > routeStart);
-const routeSource = viewerSource.slice(routeStart, routeEnd);
+const mapColorsStart = viewerSource.indexOf("const MAP_COLORS");
+const mapColorsEnd = viewerSource.indexOf("\n// Scenic overlay ramp", mapColorsStart);
+assert.ok(mapColorsStart >= 0 && mapColorsEnd > mapColorsStart);
+const routeSource = `${viewerSource.slice(mapColorsStart, mapColorsEnd)}
+${viewerSource.slice(routeStart, routeEnd)}`;
 const failureStart = viewerSource.indexOf("function routeFailurePresentation");
 const failureEnd = viewerSource.indexOf("\n\nconst REASON_PROSE", failureStart);
 assert.ok(failureStart >= 0 && failureEnd > failureStart);
@@ -60,6 +64,7 @@ function makeRouteOutputHarness() {
     ROUTE_SOURCE: "route-source",
     ROUTE_BASELINE: "route-baseline",
     ROUTE_SCENIC: "route-scenic",
+    ROUTE_SCENIC_CORE: "route-scenic-core",
     ROUTE_ENDPOINT_SOURCE: "route-endpoint-source",
     ROUTE_ENDPOINT_CONNECTORS: "route-endpoint-connectors",
     ROUTE_SCENIC_GLOW: "route-scenic-glow",
@@ -575,6 +580,7 @@ function makeRouteHarness() {
     ROUTE_SOURCE: "route-source",
     ROUTE_BASELINE: "route-baseline",
     ROUTE_SCENIC: "route-scenic",
+    ROUTE_SCENIC_CORE: "route-scenic-core",
     ROUTE_ENDPOINT_SOURCE: "route-endpoint-source",
     ROUTE_ENDPOINT_CONNECTORS: "route-endpoint-connectors",
     ROUTE_SCENIC_GLOW: "route-scenic-glow",
@@ -634,31 +640,40 @@ test("route rendering preserves long road geometry and installs separate endpoin
       },
     },
   ]);
-  assert.equal(harness.layers.size, 5);
+  assert.equal(harness.layers.size, 6);
   assert.equal(harness.layers.has("route-baseline-casing"), false);
   assert.deepEqual(
-    Array.from(harness.layers.keys()).slice(0, 3),
-    ["route-baseline", "route-scenic-glow", "route-scenic"]
+    Array.from(harness.layers.keys()).slice(0, 4),
+    ["route-baseline", "route-scenic-glow", "route-scenic", "route-scenic-core"]
   );
   const glow = harness.layers.get("route-scenic-glow").paint;
-  assert.equal(glow["line-color"], "#22c55e");
+  assert.equal(glow["line-color"], "#142c22");
   assert.equal(glow["line-width"], 14);
-  assert.equal(glow["line-opacity"], 0.28);
-  assert.equal(glow["line-blur"], 8);
+  assert.equal(glow["line-opacity"], 0.4);
+  assert.equal(glow["line-blur"], 6);
   const scenicPaint = harness.layers.get("route-scenic").paint;
-  assert.equal(scenicPaint["line-color"], "#22c55e");
-  assert.equal(scenicPaint["line-width"], 4.5);
+  assert.equal(scenicPaint["line-color"], "#bceb69");
+  assert.equal(scenicPaint["line-width"], 6);
+  const corePaint = harness.layers.get("route-scenic-core").paint;
+  assert.equal(corePaint["line-color"], "#ffffff");
+  assert.equal(corePaint["line-width"], 2);
+  assert.ok(corePaint["line-width"] < scenicPaint["line-width"]);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(harness.layers.get("route-scenic-core").filter)),
+    ["==", ["get", "route_kind"], "scenic"]
+  );
   const baselinePaint = harness.layers.get("route-baseline").paint;
-  assert.equal(baselinePaint["line-color"], "#94a3b8");
+  assert.equal(baselinePaint["line-color"], "#9aa89c");
   assert.equal(baselinePaint["line-width"], 3);
+  assert.ok(baselinePaint["line-width"] < scenicPaint["line-width"]);
   assert.deepEqual(Array.from(baselinePaint["line-dasharray"]), [1.2, 1.8]);
   const markerPaint = harness.layers.get("route-markers").paint;
   assert.equal(markerPaint["circle-radius"], 6);
   assert.equal(markerPaint["circle-stroke-width"], 3);
-  assert.deepEqual(JSON.parse(JSON.stringify(markerPaint["circle-color"])), ["case", ["==", ["get", "marker_kind"], "start"], "#22c55e", "#ffffff"]);
-  assert.deepEqual(JSON.parse(JSON.stringify(markerPaint["circle-stroke-color"])), ["case", ["==", ["get", "marker_kind"], "start"], "#ffffff", "#0b0d0c"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(markerPaint["circle-color"])), ["case", ["==", ["get", "marker_kind"], "start"], "#bceb69", "#142c22"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(markerPaint["circle-stroke-color"])), ["case", ["==", ["get", "marker_kind"], "start"], "#142c22", "#f7f8f2"]);
   assert.equal(harness.layers.get("route-endpoint-connectors").paint["line-width"], 2);
-  assert.equal(harness.layers.get("route-endpoint-connectors").paint["line-color"], "#f59e0b");
+  assert.equal(harness.layers.get("route-endpoint-connectors").paint["line-color"], "#367652");
   const markers = harness.sources.get("route-marker-source").data.features;
   assert.deepEqual(Array.from(markers, (f) => f.properties.marker_kind), ["start", "end"]);
   assert.deepEqual(Array.from(markers[1].geometry.coordinates), [-75.197, 40.043]);
@@ -1440,9 +1455,20 @@ test("grid failure preserves image source and explicitly disables only the score
 test("startup constructs basemap and initiates independent resources concurrently with deadlines", async () => {
   const harness = makeStartupHarness();
   assert.ok(harness.map);
-  assert.equal(harness.map.options.style, "https://tiles.openfreemap.org/styles/liberty");
+  assert.equal(harness.map.options.style, undefined);
+  assert.equal(harness.map.styleCalls.length, 1);
+  assert.equal(harness.map.styleCalls[0].style, "https://tiles.openfreemap.org/styles/liberty");
+  const fetched = { version: 8, sources: {}, layers: [{ id: "bg", type: "background" }] };
+  assert.equal(
+    harness.map.styleCalls[0].options.transformStyle(undefined, fetched).layers[0].paint["background-color"],
+    "#eef1e6"
+  );
   const dark = makeStartupHarness("", { matchMedia: () => ({ matches: true, addEventListener() {} }) });
-  assert.equal(dark.map.options.style, "https://tiles.openfreemap.org/styles/dark");
+  assert.equal(dark.map.styleCalls[0].style, "https://tiles.openfreemap.org/styles/dark");
+  assert.equal(
+    dark.map.styleCalls[0].options.transformStyle(undefined, fetched).layers[0].paint["background-color"],
+    "#18201b"
+  );
   assert.deepEqual(Array.from(harness.map.options.center), [0, 0]);
   assert.equal(harness.map.options.zoom, 1);
   harness.map.emit("resize");
@@ -1489,20 +1515,57 @@ test("a color-scheme change swaps the basemap and keeps heatmap and route layers
   });
   styleRequest.resolve({ ok: true, json: async () => basemap("dark") });
   await tick(0);
-  assert.equal(harness.map.styleCalls.length, 0);
+  assert.equal(harness.map.styleCalls.length, 1);
   lightRequest.resolve({ ok: true, json: async () => basemap("light") });
   await tick(0);
-  assert.equal(harness.map.styleCalls.length, 1);
-  const { style } = harness.map.styleCalls[0];
+  assert.equal(harness.map.styleCalls.length, 2);
+  const { style } = harness.map.styleCalls[1];
+  assert.equal(style.layers[0].paint["background-color"], "#eef1e6");
+  assert.equal(style.layers.find((layer) => layer.id === "light-labels").paint["text-color"], "#171b19");
   const ids = style.layers.map((layer) => layer.id);
   assert.equal(ids[0], "light-bg");
   assert.ok(ids.indexOf("scenic-heatmap-fill") < ids.indexOf("light-labels"));
-  for (const id of ["route-baseline", "route-scenic-glow", "route-scenic", "route-markers"]) {
+  for (const id of ["route-baseline", "route-scenic-glow", "route-scenic", "route-scenic-core", "route-markers"]) {
     assert.ok(ids.indexOf(id) > ids.indexOf("light-labels"), id);
   }
   for (const id of ["scenic-heatmap-source", "route-source", "route-marker-source", "base"]) {
     assert.ok(style.sources[id], id);
   }
+});
+
+test("basemap muting recolours known roles, thins roads and leaves unknown layers alone", () => {
+  const harness = makeStartupHarness();
+  const style = {
+    version: 8,
+    sources: {},
+    layers: [
+      { id: "park", type: "fill", "source-layer": "park", paint: { "fill-color": "#d8e8c8", "fill-outline-color": "#5fd064" } },
+      { id: "landcover_wood", type: "fill", "source-layer": "landcover", paint: { "fill-opacity": 0.4 } },
+      { id: "water", type: "fill", "source-layer": "water" },
+      { id: "road_minor_casing", type: "line", "source-layer": "transportation", paint: { "line-width": { base: 1.2, stops: [[12, 0.5], [20, 13]] } } },
+      { id: "road_minor", type: "line", "source-layer": "transportation", paint: { "line-width": ["interpolate", ["linear"], ["zoom"], 5, 2, 10, 4] } },
+      { id: "railway_dashline", type: "line", "source-layer": "transportation", paint: { "line-color": "#0c0c0c" } },
+      { id: "water_name", type: "symbol", "source-layer": "water_name", paint: {} },
+      { id: "natural_earth", type: "raster", source: "ne2_shaded" },
+      { id: "mystery", type: "line", "source-layer": "unknown", paint: { "line-color": "#123456" } },
+    ],
+  };
+  const muted = harness.context.muteBasemapStyle(style, "light");
+  const paint = (id) => JSON.parse(JSON.stringify(muted.layers.find((layer) => layer.id === id).paint));
+  assert.deepEqual(paint("park"), { "fill-color": "#d3e2c4", "fill-outline-color": "#d3e2c4" });
+  assert.deepEqual(paint("landcover_wood"), { "fill-opacity": 0.4, "fill-color": "#bed5ae" });
+  assert.equal(paint("water")["fill-color"], "#a3c6c2");
+  assert.deepEqual(paint("road_minor_casing")["line-width"].stops, [[12, 0.35], [20, 13 * 0.7]]);
+  assert.equal(paint("road_minor_casing")["line-color"], "#d3d9cb");
+  assert.deepEqual(paint("road_minor")["line-width"], ["interpolate", ["linear"], ["zoom"], 5, 2 * 0.7, 10, 4 * 0.7]);
+  assert.equal(paint("road_minor")["line-color"], "#fdfdf9");
+  assert.equal(paint("railway_dashline")["line-color"], "#eef1e6");
+  assert.equal(paint("water_name")["text-color"], "#3b6863");
+  assert.equal(paint("water_name")["text-halo-color"], "rgba(247, 248, 242, 0.9)");
+  assert.equal(paint("natural_earth")["raster-saturation"], -0.6);
+  assert.equal(muted.layers.at(-1), style.layers.at(-1));
+  assert.equal(style.layers[0].paint["fill-color"], "#d8e8c8");
+  assert.equal(harness.context.muteBasemapStyle({ version: 8 }, "dark").layers.length, 0);
 });
 
 test("unknown region metadata keeps every planning control disabled and forbids planning", async () => {

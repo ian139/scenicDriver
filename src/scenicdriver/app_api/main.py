@@ -2002,6 +2002,43 @@ class _PublicRouteCache:
         return Response(content=body, media_type="application/json")
 
 
+# Scenic overlay ramp: (normalized score, RGB, alpha). Forest/Fern lows fade
+# out so low-scenic land shows the basemap; Lime rises to a warm yellow top.
+# Colour and alpha both rise monotonically. The viewer's SCENIC_RAMP in
+# apps/new_england_north/viewer.js mirrors these stops for its legend swatch.
+SCENIC_HEATMAP_RAMP: tuple[tuple[float, tuple[int, int, int], int], ...] = (
+    (0.0, (20, 44, 34), 0),
+    (0.3, (54, 118, 82), 72),
+    (0.6, (134, 196, 92), 150),
+    (0.8, (188, 235, 105), 200),
+    (1.0, (245, 235, 95), 235),
+)
+
+
+def scenic_heatmap_rgba(value: float) -> tuple[int, int, int, int]:
+    """Map a normalized scenic score (clamped to [0, 1]) to an RGBA ramp colour."""
+    value = max(0.0, min(1.0, value))
+    for (lower_value, lower_rgb, lower_alpha), (
+        upper_value,
+        upper_rgb,
+        upper_alpha,
+    ) in zip(SCENIC_HEATMAP_RAMP, SCENIC_HEATMAP_RAMP[1:]):
+        if value < upper_value:
+            ratio = (value - lower_value) / (upper_value - lower_value)
+            red, green, blue = (
+                round(lower + (upper - lower) * ratio)
+                for lower, upper in zip(lower_rgb, upper_rgb)
+            )
+            return (
+                red,
+                green,
+                blue,
+                round(lower_alpha + (upper_alpha - lower_alpha) * ratio),
+            )
+    _, top_rgb, top_alpha = SCENIC_HEATMAP_RAMP[-1]
+    return (*top_rgb, top_alpha)
+
+
 @lru_cache(maxsize=4)
 def _load_heatmap_png(
     report_path: str, identity: tuple[int, int, int, int, int]
@@ -2011,35 +2048,13 @@ def _load_heatmap_png(
     payload = _parse_heatmap_artifact(report_path, identity)
     zoom, min_x, min_y, width, height = payload["_grid_extent"]
     norm_min, norm_max = payload["summary"]["min"], payload["summary"]["max"]
-    image = Image.new("RGBA", (width, height))
+    # Absent cells take the transparent low-end colour so linear resampling in
+    # the viewer fades edges toward Forest rather than black.
+    image = Image.new("RGBA", (width, height), scenic_heatmap_rgba(0.0))
     pixels = image.load()
-    stops = (
-        (0.0, (43, 104, 95)),
-        (0.35, (135, 166, 93)),
-        (0.6, (226, 183, 91)),
-        (0.78, (215, 118, 66)),
-        (1.0, (145, 54, 51)),
-    )
-
-    def score_color(score: float) -> tuple[int, int, int, int]:
-        value = max(0.0, min(1.0, (score - norm_min) / (norm_max - norm_min)))
-        for index in range(1, len(stops)):
-            lower_value, lower_color = stops[index - 1]
-            upper_value, upper_color = stops[index]
-            if value <= upper_value:
-                ratio = (value - lower_value) / (upper_value - lower_value)
-                return (
-                    *(
-                        round(lower + (upper - lower) * ratio)
-                        for lower, upper in zip(lower_color, upper_color)
-                    ),
-                    210,
-                )
-        return (*stops[-1][1], 210)
-
     for tile in payload["tiles"]:
-        pixels[int(tile["x"]) - min_x, int(tile["y"]) - min_y] = score_color(
-            float(tile["scenic_score"])
+        pixels[int(tile["x"]) - min_x, int(tile["y"]) - min_y] = scenic_heatmap_rgba(
+            (float(tile["scenic_score"]) - norm_min) / (norm_max - norm_min)
         )
     output = io.BytesIO()
     image.save(output, format="PNG", optimize=True)

@@ -95,6 +95,10 @@ export const test = base.extend({
           });
         }
         if (BASEMAP_TILE.test(url)) return tiles.handle(route);
+        // The web font stylesheet is stubbed empty: text falls back to system-ui.
+        if (url.startsWith("https://fonts.googleapis.com/css2?")) {
+          return route.fulfill({ status: 200, contentType: "text/css", body: "" });
+        }
         blocked.push(url);
         return route.abort("blockedbyclient");
       });
